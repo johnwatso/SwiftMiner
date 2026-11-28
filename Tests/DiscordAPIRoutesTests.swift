@@ -249,7 +249,10 @@ final class DiscordAPIRoutesTests: XCTestCase {
                     claimedDrops: 1,
                     subscriptionRequiredDropCount: 3,
                     requiresSubscription: true,
-                    boxArtURL: "https://example.com/box.jpg"
+                    boxArtURL: "https://example.com/box.jpg",
+                    rewards: [WebCampaignReward(id: "reward-1", name: "Launch Reward",
+                                                imageURL: "https://example.com/reward.png",
+                                                isClaimed: true, isClaimable: false)]
                 )
             ]
         }
@@ -268,6 +271,13 @@ final class DiscordAPIRoutesTests: XCTestCase {
         XCTAssertEqual(campaigns.first?["subscriptionRequiredDropCount"] as? Int, 3)
         XCTAssertEqual(campaigns.first?["requiresSubscription"] as? Bool, true)
         XCTAssertEqual(campaigns.first?["boxArtURL"] as? String, "https://example.com/box.jpg")
+        let rewards = try XCTUnwrap(campaigns.first?["rewards"] as? [[String: Any]])
+        XCTAssertEqual(rewards.first?["id"] as? String, "reward-1")
+        XCTAssertEqual(rewards.first?["name"] as? String, "Launch Reward")
+        XCTAssertEqual(rewards.first?["imageURL"] as? String, "https://example.com/reward.png")
+        XCTAssertEqual(rewards.first?["isClaimed"] as? Bool, true)
+        XCTAssertEqual(rewards.first?["isClaimable"] as? Bool, false)
+
     }
 
     func testDiscordProjectionUsesLinkedTwitchRuntimeState() async throws {

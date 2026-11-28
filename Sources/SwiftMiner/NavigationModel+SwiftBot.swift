@@ -390,7 +390,17 @@ extension NavigationModel {
             claimedDrops: campaign.drops.filter(\.isClaimed).count,
             subscriptionRequiredDropCount: subscriptionRequiredDrops.count,
             requiresSubscription: !subscriptionRequiredDrops.isEmpty && campaign.eligibleDrops.isEmpty,
-            boxArtURL: campaign.game.boxArtURL?.absoluteString
+            boxArtURL: campaign.game.boxArtURL?.absoluteString,
+            rewards: campaign.drops.map { drop in
+                WebCampaignReward(
+                    id: drop.id,
+                    name: drop.name.isEmpty ? (drop.reward?.name ?? "") : drop.name,
+                    imageURL: WebCampaignReward.artworkURL(drop.imageURL)
+                        ?? WebCampaignReward.artworkURL(drop.reward?.imageURL),
+                    isClaimed: drop.isClaimed,
+                    isClaimable: drop.isClaimable
+                )
+            }
         )
     }
 

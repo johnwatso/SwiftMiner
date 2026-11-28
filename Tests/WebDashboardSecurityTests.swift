@@ -418,8 +418,8 @@ final class WebDashboardSecurityTests: XCTestCase {
         XCTAssertTrue(WebDashboardAssets.appJS.contains("Paid Twitch sub required"))
         // Sub-gated campaigns are their own exception card and never leak into
         // the Up Next decision; the render order is asserted alongside the other
-        // exceptions in testActionableExceptionsSitBetweenConfigurationAndHistory.
-        XCTAssertTrue(WebDashboardAssets.appJS.contains("${minerStateCard(p)}${activationCard(p)}${prioritiesCard(p)}"))
+        // exceptions in testActionableExceptionsRemainAvailableBelowDashboard.
+        XCTAssertTrue(WebDashboardAssets.appJS.contains("${activationCard(p)}<div class=\"dashboard-grid\">${prioritiesCard(p)}"))
     }
 
     func testDashboardUsesPrioritySourcePickerForMultipleMiners() {
@@ -448,7 +448,7 @@ final class WebDashboardSecurityTests: XCTestCase {
         XCTAssertTrue(js.contains("short: 'Personal'"))
         XCTAssertTrue(js.contains("id=\"changeprioritysource\""))
         // Change and View priorities stay distinct actions.
-        XCTAssertTrue(js.contains("View priorities →"))
+        XCTAssertTrue(js.contains("View all priorities →"))
         // Wired on full render only, or the in-place personal refresh would
         // stack a second listener on each save.
         XCTAssertTrue(js.contains("function wirePrioritySource()"))
@@ -615,7 +615,7 @@ final class WebDashboardSecurityTests: XCTestCase {
         XCTAssertTrue(js.contains("data-completed-filter=\"${value}\" aria-pressed=\"${chosen}\""))
         XCTAssertTrue(js.contains("${option('priorities', 'Priorities')}${option('all', 'All games')}"))
         XCTAssertTrue(js.contains("No priority games completed yet."))
-        // Both the card and the full-history modal honour the choice.
+        // Both the card and the dedicated history page honour the choice.
         XCTAssertEqual(js.components(separatedBy: "${view.filterable ? completedDropsChooser() : ''}").count - 1, 2)
     }
 
@@ -627,20 +627,15 @@ final class WebDashboardSecurityTests: XCTestCase {
         XCTAssertTrue(js.contains("id=\"manageexclusions\""))
     }
 
-    /// The preview is a fixed-size strip over the effective list, not the list.
+    /// The portrait preview stays bounded over the effective priority list.
     func testPriorityPreviewSummarisesTheEffectiveList() {
         let js = WebDashboardAssets.appJS
         XCTAssertTrue(js.contains("function priorityPreviewGames(p)"))
         XCTAssertTrue(js.contains("if (source === 'personal') return (p.personalPriorityGames || []).slice();"))
         XCTAssertTrue(js.contains("if (source === 'globalAndPersonal') return (p.priorityGames || []).slice();"))
-        XCTAssertTrue(js.contains("games.slice(0, wide).forEach"))
-        // The strip fills the column it is in rather than a fixed four, and
-        // both widths ship in the markup so CSS alone decides between them —
-        // including the two "+N" labels, which count different remainders.
-        XCTAssertTrue(js.contains("const PRIORITY_PREVIEW_TILES = { wide: 8, narrow: 4 };"))
-        XCTAssertTrue(js.contains("overflow(narrow, 'at-narrow') + overflow(wide, 'at-wide')"))
-        XCTAssertTrue(WebDashboardAssets.appHTML.contains(".global-priority-artwork .priority-art-wide,"))
-        XCTAssertTrue(WebDashboardAssets.appHTML.contains(".global-priority-artwork .priority-art-more.at-narrow { display: none; }"))
+        XCTAssertTrue(js.contains("games.slice(0, PRIORITY_PREVIEW_LIMIT).map"))
+        XCTAssertTrue(js.contains("const PRIORITY_PREVIEW_LIMIT = 4;"))
+        XCTAssertTrue(WebDashboardAssets.appHTML.contains("aspect-ratio: 3 / 4; object-fit: contain"))
         // No resize handling: the strip must not re-render the card.
         XCTAssertFalse(js.contains("addEventListener('resize'"))
         XCTAssertTrue(js.contains("priority-art-more"))
@@ -661,14 +656,12 @@ final class WebDashboardSecurityTests: XCTestCase {
         XCTAssertTrue(WebDashboardAssets.appJS.contains("detail.push('Checked ' + checked)"))
     }
 
-    /// The miner page is a status read, top to bottom: who → what now → what
-    /// next → why → what happened. A card that drifts out of that order (or a
-    /// second card repeating one of them) is the regression this catches.
+    /// The account and status share a header, while removal lives in the menu.
     func testMinerDetailFollowsTheStatusFirstHierarchy() {
         let js = WebDashboardAssets.appJS
-        XCTAssertTrue(js.contains("${minerIdentity(p)}${minerStateCard(p)}"))
-        XCTAssertTrue(js.contains("${dropsCard(p)}${accountRemovalCard(p)}"))
-        XCTAssertTrue(js.contains("Recent Completed Drops"))
+        XCTAssertTrue(js.contains("class=\"account-status-header\""))
+        XCTAssertTrue(js.contains("insertAdjacentHTML('afterbegin', accountRemovalMenuItem(p))"))
+        XCTAssertTrue(js.contains("<h3>Completed Drops</h3>"))
         // One consolidated Priorities card, not a global card plus a personal card.
         XCTAssertTrue(js.contains("function prioritiesCard(p)"))
         XCTAssertFalse(js.contains("function globalCard(p)"))
@@ -726,9 +719,9 @@ final class WebDashboardSecurityTests: XCTestCase {
     /// Issues and subscription-gated campaigns are conditional exceptions: they
     /// sit together after the configuration, share one chrome, and never claim
     /// the status accent that belongs to Current Status.
-    func testActionableExceptionsSitBetweenConfigurationAndHistory() {
+    func testActionableExceptionsRemainAvailableBelowDashboard() {
         let js = WebDashboardAssets.appJS
-        XCTAssertTrue(js.contains("${prioritiesCard(p)}${issuesCard(p)}${subscriptionRequiredCard()}${dropsCard(p)}"))
+        XCTAssertTrue(js.contains("${dropsCard(p)}</div>${issuesCard(p)}${subscriptionRequiredCard()}"))
         XCTAssertTrue(js.contains("section-card exception-card\" id=\"route-issues\""))
         XCTAssertTrue(js.contains("section-card exception-card\" id=\"route-subscription\""))
         // Both return early when there is nothing to report, so no empty space
@@ -753,7 +746,7 @@ final class WebDashboardSecurityTests: XCTestCase {
         XCTAssertTrue(WebDashboardAssets.appJS.contains("function priorityArtworkURL(p, game)"))
         XCTAssertTrue(WebDashboardAssets.appJS.contains("priorityGameArtwork"))
         XCTAssertTrue(WebDashboardAssets.appJS.contains("global-priority-artwork"))
-        XCTAssertTrue(WebDashboardAssets.appJS.contains("View shared priorities"))
+        XCTAssertTrue(WebDashboardAssets.appJS.contains("View all priorities"))
         XCTAssertTrue(WebDashboardAssets.appJS.contains("function globalPrioritiesModal(p)"))
         XCTAssertTrue(WebDashboardAssets.appJS.contains("aria-modal=\"true\""))
     }
@@ -1342,6 +1335,96 @@ final class WebDashboardSecurityTests: XCTestCase {
     }
 
     // MARK: - Helpers
+
+    func testCompletedRowsDistinguishPartialAndUnknownTotals() throws {
+        let context = try XCTUnwrap(JSContext())
+        let script = WebDashboardAssets.appJS
+        let start = try XCTUnwrap(script.range(of: "function completedTitle(c)"))
+        let end = try XCTUnwrap(script.range(of: "function readCompletedDropsFilter()"))
+        context.evaluateScript("function esc(s) { return String(s || ''); } function agoText() { return ''; }")
+        context.evaluateScript(String(script[start.lowerBound..<end.lowerBound]))
+        let partial = context.evaluateScript("completedRow({game:'Game', claimedDrops:4, totalDrops:6})")?.toString() ?? ""
+        XCTAssertTrue(partial.contains("4 / 6 rewards claimed"))
+        XCTAssertEqual(partial.components(separatedBy: "4 / 6").count - 1, 1)
+        XCTAssertFalse(partial.contains("completed-tally"))
+        XCTAssertTrue(partial.contains("Partially claimed"))
+        XCTAssertFalse(partial.contains("is-complete"))
+        let complete = context.evaluateScript("completedRow({game:'Game', claimedDrops:6, totalDrops:6})")?.toString() ?? ""
+        XCTAssertTrue(complete.contains("✓ Completed"))
+        let unknown = context.evaluateScript("completedRow({game:'Game', claimedDrops:0, totalDrops:0})")?.toString() ?? ""
+        XCTAssertFalse(unknown.contains("is-complete"))
+        XCTAssertNil(context.exception)
+    }
+
+    func testCompletedRewardThumbnailsValidateArtworkAndDistinguishClaimStates() throws {
+        let context = try XCTUnwrap(JSContext())
+        let script = WebDashboardAssets.appJS
+        let start = try XCTUnwrap(script.range(of: "function completedTitle(c)"))
+        let end = try XCTUnwrap(script.range(of: "function readCompletedDropsFilter()"))
+        context.evaluateScript("""
+            function esc(s) { return String(s || '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;'); }
+            function agoText() { return ''; }
+            function URL(s) { if (typeof s !== 'string' || !s.startsWith('https://')) throw Error('invalid'); this.protocol = 'https:'; this.href = s; }
+            """)
+        context.evaluateScript(String(script[start.lowerBound..<end.lowerBound]))
+        let html = context.evaluateScript("""
+            completedRow({game:'Game', claimedDrops:1, totalDrops:3, rewards:[
+              {name:'<img onerror=alert(1)>', imageURL:'https://example.com/reward.png', isClaimed:true},
+              {name:'Second', imageURL:'javascript:alert(1)', isClaimed:false, isClaimable:true},
+              {name:'Third', imageURL:null, isClaimed:false}
+            ]})
+            """)?.toString() ?? ""
+        XCTAssertTrue(html.contains("https://example.com/reward.png"))
+        XCTAssertTrue(html.contains("&lt;img onerror=alert(1)>"))
+        XCTAssertFalse(html.contains("<img onerror="))
+        XCTAssertFalse(html.contains("javascript:"))
+        XCTAssertTrue(html.contains("is-claimed"))
+        XCTAssertTrue(html.contains("Ready to claim"))
+        XCTAssertTrue(html.contains("Unclaimed"))
+        XCTAssertTrue(html.contains("reward-placeholder"))
+        let legacy = context.evaluateScript("completedRow({game:'Legacy', claimedDrops:2, totalDrops:2})")?.toString() ?? ""
+        XCTAssertFalse(legacy.contains("completed-rewards"))
+        XCTAssertTrue(legacy.contains("✓ Completed"))
+        XCTAssertNil(context.exception)
+    }
+
+    func testCompletedHistoryPaginationClampsAfterHistoryChanges() throws {
+        let context = try XCTUnwrap(JSContext())
+        let script = WebDashboardAssets.appJS
+        let start = try XCTUnwrap(script.range(of: "function completedDropsPageHTML(p)"))
+        let end = try XCTUnwrap(script.range(of: "function wireCompletedDrops()"))
+        context.evaluateScript("""
+            var completedDropsPage = 2;
+            const COMPLETED_PAGE_SIZE = 20;
+            function completedDropsView(p) { return {rows: p.rows, filterable: false, prioritiesOnly: false}; }
+            function completedRow(c) { return '<article>' + c + '</article>'; }
+            """)
+        context.evaluateScript(String(script[start.lowerBound..<end.lowerBound]))
+        let lastPage = context.evaluateScript("completedDropsPageHTML({rows:Array.from({length:47}, (_, i) => i), dropsClaimedThisWeek:27})")?.toString() ?? ""
+        XCTAssertEqual(lastPage.components(separatedBy: "<article>").count - 1, 7)
+        XCTAssertTrue(lastPage.contains("Page 3 of 3"))
+        let shortened = context.evaluateScript("completedDropsPageHTML({rows:[1], dropsClaimedThisWeek:27})")?.toString() ?? ""
+        XCTAssertEqual(context.evaluateScript("completedDropsPage")?.toInt32(), 0)
+        XCTAssertTrue(shortened.contains("<article>1</article>"))
+        XCTAssertFalse(shortened.contains("history-pagination"))
+        XCTAssertNil(context.exception)
+    }
+
+    func testCompletedDropsRoutesRetainMinerContext() throws {
+        let context = try XCTUnwrap(JSContext())
+        let script = WebDashboardAssets.appJS
+        let start = try XCTUnwrap(script.range(of: "function parseRoute()"))
+        let end = try XCTUnwrap(script.range(of: "function routeKey(r)"))
+        context.evaluateScript("var location = { hash: '#/miner/account-2/drops' };")
+        context.evaluateScript(String(script[start.lowerBound..<end.lowerBound]))
+        XCTAssertEqual(context.evaluateScript("parseRoute().name")?.toString(), "drops")
+        XCTAssertEqual(context.evaluateScript("parseRoute().id")?.toString(), "account-2")
+        context.evaluateScript("location.hash = '#/drops'")
+        XCTAssertEqual(context.evaluateScript("parseRoute().name")?.toString(), "drops")
+        context.evaluateScript("location.hash = '#/miner/account-2'")
+        XCTAssertEqual(context.evaluateScript("parseRoute().name")?.toString(), "miner")
+        XCTAssertNil(context.exception)
+    }
 
     /// A single bad quote in the embedded dashboard JS once shipped a
     /// SyntaxError that broke the whole web UI ("Loading…" forever). Parse the

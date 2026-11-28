@@ -1239,4 +1239,79 @@ final class MinerActivitySnapshotTests: XCTestCase {
         XCTAssertTrue(summary.requiresSubscription)
         XCTAssertEqual(summary.subscriptionRequiredDropCount, 1)
     }
+    func testWebRewardProjectionUsesIsolatedPersistedAccountSnapshots() async throws {
+        let accountA = "web-rewards-a-\(UUID().uuidString)"
+        let accountB = "web-rewards-b-\(UUID().uuidString)"
+        defer {
+            for account in [accountA, accountB] {
+                CampaignDiskCache.clear(accountId: account)
+                InventoryDiskCache.clear(accountId: account)
+            }
+        }
+        let now = Date()
+        func campaign(claimFirst: Bool) -> Campaign {
+            Campaign(
+                id: "shared-campaign", name: "Launch Rewards",
+                game: Game(id: "game", name: "Reward Game"), status: .expired,
+                startDate: now.addingTimeInterval(-7200), endDate: now.addingTimeInterval(-60),
+                drops: [
+                    Drop(id: "reward-1", name: "First Reward", requiredMinutes: 60,
+                         reward: Reward(id: "benefit-1", type: .inGame, name: "First Reward",
+                                        description: "", imageURL: URL(string: "https://example.com/reward.png")),
+                         isClaimed: claimFirst),
+                    Drop(id: "reward-2", name: "Second Reward", requiredMinutes: 60,
+                         progress: Progress(dropId: "reward-2", campaignId: "shared-campaign",
+                                            currentMinutes: 60, requiredMinutes: 60), isClaimed: !claimFirst),
+                    Drop(id: "reward-3", name: "Third Reward", requiredMinutes: 60)
+                ], isAccountConnected: true
+            )
+        }
+        let first = campaign(claimFirst: true)
+        let second = campaign(claimFirst: false)
+        CampaignDiskCache.save(campaigns: [first], accountId: accountA)
+        CampaignDiskCache.save(campaigns: [second], accountId: accountB)
+        let auth = TwitchAuthService(clientId: "test-client", tokenStore: TestTokenStore())
+        let client = TwitchAPIClient(authService: auth, clientId: "test-client", persistsCampaignCaches: false)
+        func snapshot(_ account: String) async -> [CampaignViewData] {
+            let inventory = InventoryService(apiClient: client)
+            await inventory.setAccountId(account)
+            let service = CampaignDataService(apiClient: client, inventoryService: inventory, accountId: account)
+            return await service.allCampaigns()
+        }
+        let a = await snapshot(accountA)
+        let b = await snapshot(accountB)
+        let recentA = NavigationProjectionStateProvider.completedCampaignProjections(a, excludedGames: [], limit: 10)
+        let recentB = NavigationProjectionStateProvider.completedCampaignProjections(b, excludedGames: [], limit: 10)
+        XCTAssertEqual(recentA.count, 1, "Ended partial campaigns with claims remain visible")
+        XCTAssertEqual(recentA.first?.claimedDrops, 1)
+        XCTAssertEqual(recentA.first?.totalDrops, 3)
+        XCTAssertEqual(recentA.first?.rewards?.map(\.isClaimed), [true, false, false])
+        XCTAssertEqual(recentB.first?.rewards?.map(\.isClaimed), [false, true, false])
+        XCTAssertEqual(recentA.first?.rewards?.map(\.isClaimable), [false, true, false])
+        XCTAssertEqual(recentA.first?.rewards?.first?.imageURL, "https://example.com/reward.png")
+        XCTAssertTrue(NavigationProjectionStateProvider.completedCampaignProjections(
+            a, excludedGames: ["Reward Game"], limit: 10).isEmpty)
+        XCTAssertTrue(NavigationProjectionStateProvider.completedCampaignProjections(
+            a, excludedGames: [], limit: 0).isEmpty)
+
+        let summaryA = NavigationModel.webCampaignSummary(from: first)
+        let summaryB = NavigationModel.webCampaignSummary(from: second)
+        XCTAssertEqual(summaryA.rewards?.map(\.isClaimed), [true, false, false])
+        XCTAssertEqual(summaryB.rewards?.map(\.isClaimed), [false, true, false])
+        XCTAssertEqual(summaryA.rewards?.map(\.id), ["reward-1", "reward-2", "reward-3"])
+    }
+
+    func testLegacyWebCampaignRecordsDecodeWithoutRewards() throws {
+        let recent = DiscordUserProjection.RecentCampaign(
+            campaignId: "legacy", campaignName: "Old Campaign", game: "Game", claimedDrops: 2, totalDrops: 3)
+        let encoder = JSONEncoder()
+        let data = try encoder.encode(recent)
+        XCTAssertNil(try JSONDecoder().decode(DiscordUserProjection.RecentCampaign.self, from: data).rewards)
+        let summary = WebCampaignSummary(campaignId: "legacy", campaignName: "Old Campaign", game: "Game",
+                                         status: "available", startsAt: Date(), endsAt: Date(),
+                                         dropCount: 3, claimedDrops: 2, boxArtURL: nil)
+        XCTAssertNil(try JSONDecoder().decode(WebCampaignSummary.self, from: encoder.encode(summary)).rewards)
+        XCTAssertNil(WebCampaignReward.artworkURL(URL(string: "http://example.com/image.png")))
+    }
+
 }

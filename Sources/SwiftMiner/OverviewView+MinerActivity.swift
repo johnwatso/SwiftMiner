@@ -53,26 +53,15 @@ extension OverviewView {
             } else {
                 let orderedIds = miners.map(\.accountId)
 
-                // Fit the whole fleet across the available width when readable.
-                // Larger fleets scroll sideways instead of adding another row.
-                ViewThatFits(in: .horizontal) {
+                // Keep cards at a readable width; overflow scrolls across the tray.
+                MinerActivityScrollRow {
                     HStack(alignment: .top, spacing: 14) {
                         ForEach(miners) { miner in
                             minerCard(for: miner, orderedIds: orderedIds)
-                                .frame(minWidth: 268, idealWidth: 268, maxWidth: .infinity)
+                                .frame(width: 300)
                         }
                     }
                     .padding(6)
-
-                    MinerActivityScrollRow {
-                        HStack(alignment: .top, spacing: 14) {
-                            ForEach(miners) { miner in
-                                minerCard(for: miner, orderedIds: orderedIds)
-                                    .frame(width: 300)
-                            }
-                        }
-                        .padding(6)
-                    }
                 }
                 .padding(.horizontal, 8)
                 .padding(.top, 9)

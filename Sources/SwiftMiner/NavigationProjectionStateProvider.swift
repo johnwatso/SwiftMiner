@@ -379,28 +379,27 @@ final class NavigationProjectionStateProvider: ProjectionStateProvider, @uncheck
         forAccountId accountId: String,
         limit: Int
     ) async -> [DiscordUserProjection.RecentCampaign] {
-        guard let model, model.minerForAccount(accountId) != nil else { return [] }
-        let campaigns = await model.minerManager.dataCoordinator.allCampaigns()
-        let now = Date()
-        // Built once: the predicate below runs for every campaign the account has.
-        let excluded = GameMatchIndex(
-            gamePreferences: [],
-            priorityGames: [],
-            excludedGames: Settings.shared.excludedGames
+        guard let model, let miner = model.minerForAccount(accountId),
+              let service = await model.minerManager.dataCoordinator.getDataService(for: miner.id) else { return [] }
+        // Account-local persisted/cache snapshot only. Fleet aggregates can contain
+        // another account's successful claims and must never back a self-service API.
+        let campaigns = await service.allCampaigns()
+        return Self.completedCampaignProjections(
+            campaigns, excludedGames: Settings.shared.excludedGames(forAccountId: accountId), limit: limit
         )
-        let completed = campaigns.filter {
-            // This is the same completion predicate the native Drops filter
-            // uses. Some campaigns (such as THE FINALS) reach complete reward
-            // progress while their raw inventory flag still lags behind.
-            Self.shouldIncludeInCompletedCampaigns($0, excluded: excluded)
-                && !$0.isExpired(now: now)
-                && ($0.combinedProgressFraction >= 0.995 || $0.isCompleted)
-        }
-        return GameAggregateBuilder.buildDrops(from: completed, now: now)
+    }
+
+    @MainActor
+    static func completedCampaignProjections(
+        _ accountCampaigns: [CampaignViewData], excludedGames: [String], limit: Int
+    ) -> [DiscordUserProjection.RecentCampaign] {
+        let excluded = GameMatchIndex(gamePreferences: [], priorityGames: [], excludedGames: excludedGames)
+        return accountCampaigns
+            .filter { shouldIncludeInCompletedCampaigns($0, excluded: excluded) }
             .sorted {
-                $0.gameName.localizedCaseInsensitiveCompare($1.gameName) == .orderedAscending
+                if $0.endDate != $1.endDate { return $0.endDate > $1.endDate }
+                return $0.id < $1.id
             }
-            .compactMap { $0.campaigns.first?.campaign }
             .prefix(max(limit, 0))
             .map(Self.recentCampaignProjection)
     }
@@ -443,7 +442,14 @@ final class NavigationProjectionStateProvider: ProjectionStateProvider, @uncheck
             completedAt: nil,
             claimedDrops: campaign.dropsClaimed,
             totalDrops: campaign.totalDrops,
-            boxArtURL: campaign.artworkURL?.absoluteString
+            boxArtURL: campaign.artworkURL?.absoluteString,
+            rewards: campaign.drops.isEmpty ? nil : campaign.drops.map { drop in
+                WebCampaignReward(
+                    id: drop.id, name: drop.name,
+                    imageURL: WebCampaignReward.artworkURL(drop.imageURL),
+                    isClaimed: drop.isClaimed, isClaimable: drop.isClaimable
+                )
+            }
         )
     }
 

@@ -250,6 +250,8 @@ public struct DiscordUserProjection: Codable, Sendable {
         public let totalDrops: Int
         /// Twitch box art for the game, when known.
         public let boxArtURL: String?
+        /// Absent in historical records whose individual reward detail was not retained.
+        public let rewards: [WebCampaignReward]?
 
         public init(
             campaignId: String,
@@ -258,7 +260,8 @@ public struct DiscordUserProjection: Codable, Sendable {
             completedAt: Date? = nil,
             claimedDrops: Int,
             totalDrops: Int,
-            boxArtURL: String? = nil
+            boxArtURL: String? = nil,
+            rewards: [WebCampaignReward]? = nil
         ) {
             self.campaignId = campaignId
             self.campaignName = campaignName
@@ -267,6 +270,7 @@ public struct DiscordUserProjection: Codable, Sendable {
             self.claimedDrops = claimedDrops
             self.totalDrops = totalDrops
             self.boxArtURL = boxArtURL
+            self.rewards = rewards
         }
     }
 

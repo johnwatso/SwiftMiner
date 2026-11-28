@@ -154,6 +154,29 @@ public struct PriorityUpdateResponse: Codable, Sendable {
     }
 }
 
+/// One cached timed reward. Claim flags always belong to the requested Twitch account.
+public struct WebCampaignReward: Codable, Sendable {
+    /// Stable Twitch timed-drop ID (also available when benefit metadata is missing).
+    public let id: String
+    public let name: String
+    public let imageURL: String?
+    public let isClaimed: Bool
+    public let isClaimable: Bool
+
+    public init(id: String, name: String, imageURL: String?, isClaimed: Bool, isClaimable: Bool) {
+        self.id = id
+        self.name = name
+        self.imageURL = imageURL
+        self.isClaimed = isClaimed
+        self.isClaimable = !isClaimed && isClaimable
+    }
+
+    public static func artworkURL(_ url: URL?) -> String? {
+        guard let url, url.scheme?.lowercased() == "https", url.host != nil else { return nil }
+        return url.absoluteString
+    }
+}
+
 public struct WebCampaignSummary: Codable, Sendable {
     public let campaignId: String
     public let campaignName: String
@@ -166,6 +189,8 @@ public struct WebCampaignSummary: Codable, Sendable {
     public let subscriptionRequiredDropCount: Int
     public let requiresSubscription: Bool
     public let boxArtURL: String?
+    /// Nil for legacy campaign records without individual reward detail.
+    public let rewards: [WebCampaignReward]?
 
     public init(
         campaignId: String,
@@ -178,7 +203,8 @@ public struct WebCampaignSummary: Codable, Sendable {
         claimedDrops: Int,
         subscriptionRequiredDropCount: Int = 0,
         requiresSubscription: Bool = false,
-        boxArtURL: String?
+        boxArtURL: String?,
+        rewards: [WebCampaignReward]? = nil
     ) {
         self.campaignId = campaignId
         self.campaignName = campaignName
@@ -191,6 +217,7 @@ public struct WebCampaignSummary: Codable, Sendable {
         self.subscriptionRequiredDropCount = subscriptionRequiredDropCount
         self.requiresSubscription = requiresSubscription
         self.boxArtURL = boxArtURL
+        self.rewards = rewards
     }
 }
 
