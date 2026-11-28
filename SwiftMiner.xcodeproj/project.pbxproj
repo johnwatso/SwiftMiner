@@ -25,6 +25,7 @@
 		0DA97EF00308C1F2837F3394 /* LogExporterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 637C207EE3AF4206DA9F2C8F /* LogExporterTests.swift */; };
 		0F4C7F2D087B2AFAEBDBE260 /* PrimaryStateResolverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD5023EC681D53196C9F4350 /* PrimaryStateResolverTests.swift */; };
 		128800EABBA91C7AB6A9650D /* ApplicationsFolderInstaller.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0867B1993E51420263F10E5 /* ApplicationsFolderInstaller.swift */; };
+		1478C43FA04DBFD61D3A2CF9 /* WebInvitationCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7FFFB1DBFB7838C45C0E2A20 /* WebInvitationCoordinator.swift */; };
 		148D75EA08445E5C5EA0AB21 /* RemoteBrowserLoginCoordinatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 519C362797DC8D27C926E82A /* RemoteBrowserLoginCoordinatorTests.swift */; };
 		156A8D4734DACD633E3CC8BB /* MinerTableView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E783D8A8E6145DE8BED34EED /* MinerTableView.swift */; };
 		16A48EC43FA54297940427F8 /* DebugAvatarAnimeGirl.png in Resources */ = {isa = PBXBuildFile; fileRef = 4B06B0AF1E5A40294C3E5680 /* DebugAvatarAnimeGirl.png */; };
@@ -132,6 +133,7 @@
 		7012840D3FCF5269290EF9C4 /* MinerGameState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58CE4A1460AC0FDF90CDCAA5 /* MinerGameState.swift */; };
 		70A40F61574D0268FB01A919 /* DebugAvatarPixelPanda.png in Resources */ = {isa = PBXBuildFile; fileRef = 3663F6AAC34D5A6F09FC908E /* DebugAvatarPixelPanda.png */; };
 		70DFF1BC4D9B7A58CD83A78F /* MinerAvatarTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61B74A3F36B153B16AD6AD7B /* MinerAvatarTests.swift */; };
+		71C94AEA31114ED8510D143C /* WebInvitationCoordinatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBF9D335C0642B00D9C69B32 /* WebInvitationCoordinatorTests.swift */; };
 		721F3898D5426CC269E95FED /* OverviewArtworkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E485E21B35676BE29836C470 /* OverviewArtworkTests.swift */; };
 		731AA0E20ADE68E5DE6672E3 /* SecretStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54DD0C280A3E4F876D84D3C5 /* SecretStoreTests.swift */; };
 		743B0BB0EE0C477847518250 /* Logger.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7CE5B3372E6DE02DFFFB7CDE /* Logger.swift */; };
@@ -146,6 +148,7 @@
 		7CDC0528B7FE59F8756FFC72 /* Campaign.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6C4D73F0D9BE5537D245A73 /* Campaign.swift */; };
 		7DF44A97293F3825BC006F7C /* MinerManager+GameState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D15B4A8E728CF157B9C0866 /* MinerManager+GameState.swift */; };
 		7E402CB3D782A91832915A52 /* CampaignMetadataSharingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2CF7310267C5DADE83E23CE /* CampaignMetadataSharingTests.swift */; };
+		7F354ABBBDD46A222051C32C /* WebInvitationRoutesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9B7639D4AD8FB1610DAED27 /* WebInvitationRoutesTests.swift */; };
 		7F9C4D44E4AAD9AA2CE5339C /* SafariServices.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 54B8F3CCB93D2D63137E196A /* SafariServices.framework */; };
 		7FD7052F9AEE5FE29984CDF6 /* MinerStatePublicationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FD0314ADE0B514D1123204B /* MinerStatePublicationTests.swift */; };
 		8020CE941B8FDFA6F6E50A27 /* DebugAvatarPixelPandaDiscord.png in Resources */ = {isa = PBXBuildFile; fileRef = 761F9A6E040E9D6034DFEC8C /* DebugAvatarPixelPandaDiscord.png */; };
@@ -221,6 +224,7 @@
 		B16F074B9745C37F55F481B7 /* PubSubClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C67349DAA237D14A6C21D75 /* PubSubClient.swift */; };
 		B1F3DF5BB38FF41AC1825B54 /* RemoteBrowserSessionBundleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A6F54D0791742D8EE05F47D /* RemoteBrowserSessionBundleTests.swift */; };
 		B24995BC566B56EBF75CAE16 /* Settings+WebDashboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEAE41FAFC2755451A89172E /* Settings+WebDashboard.swift */; };
+		B2A5FE100EBE299682924498 /* WebInvitations.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAF93667D8CC3ACE6B5FAC60 /* WebInvitations.swift */; };
 		B5073D6F750D1504525FC42D /* MinerAttention.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0528E48497586BD35DE82149 /* MinerAttention.swift */; };
 		B5B0F32E53B7AE0C8F300E5F /* ChannelLivenessCacheTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A174CB07DBB49229CB2E6678 /* ChannelLivenessCacheTests.swift */; };
 		B603F5E2A9B3A2F756BC9FBB /* DiskCacheBudgetTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA74AE163E260BA68F2CAD87 /* DiskCacheBudgetTests.swift */; };
@@ -545,6 +549,7 @@
 		7D3A71B013A7CD5372F5BF6F /* AccountLinkDeliveryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountLinkDeliveryTests.swift; sourceTree = "<group>"; };
 		7D575B68B3F4BC9BD40DAD39 /* NetworkGuardTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkGuardTests.swift; sourceTree = "<group>"; };
 		7F4AF10ED2579F89DFEA9E0F /* OperatorBrowserLoginTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OperatorBrowserLoginTests.swift; sourceTree = "<group>"; };
+		7FFFB1DBFB7838C45C0E2A20 /* WebInvitationCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebInvitationCoordinator.swift; sourceTree = "<group>"; };
 		82BF51F236A3CA9B372DC12D /* DropsService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DropsService.swift; sourceTree = "<group>"; };
 		8427EF0E6F978B1E0CC98CD0 /* OperatorSessionRenewalCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OperatorSessionRenewalCoordinator.swift; sourceTree = "<group>"; };
 		849FAA0B3EF0FF79097EC216 /* AboutMetadataTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutMetadataTests.swift; sourceTree = "<group>"; };
@@ -586,6 +591,7 @@
 		A5BD1E13C13564BAF7ED49D7 /* DMLogStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DMLogStore.swift; sourceTree = "<group>"; };
 		A62D525DAD95E511F9DA6C90 /* MinerActivitySnapshotTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MinerActivitySnapshotTests.swift; sourceTree = "<group>"; };
 		A62EC84086B76B8E4E887B4D /* MinerEngine+DropProgress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MinerEngine+DropProgress.swift"; sourceTree = "<group>"; };
+		A9B7639D4AD8FB1610DAED27 /* WebInvitationRoutesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebInvitationRoutesTests.swift; sourceTree = "<group>"; };
 		AA337D3B4BF522E65F51DB29 /* ClaimServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaimServiceTests.swift; sourceTree = "<group>"; };
 		AA74AE163E260BA68F2CAD87 /* DiskCacheBudgetTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiskCacheBudgetTests.swift; sourceTree = "<group>"; };
 		AB66D4A9EB7F4E54D88D2EC0 /* AccountStateStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountStateStore.swift; sourceTree = "<group>"; };
@@ -664,8 +670,10 @@
 		E8AA7E5479C3A8C70111FF9A /* CampaignStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CampaignStore.swift; sourceTree = "<group>"; };
 		E99FD0C85997B76325EB0056 /* WebDashboardRoutes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebDashboardRoutes.swift; sourceTree = "<group>"; };
 		E9CAC7E3094D84D226B5273B /* popup.css */ = {isa = PBXFileReference; lastKnownFileType = text.css; path = popup.css; sourceTree = "<group>"; };
+		EAF93667D8CC3ACE6B5FAC60 /* WebInvitations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebInvitations.swift; sourceTree = "<group>"; };
 		EB9A5D80D3D77E386B961144 /* DMPreviewPayloadTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DMPreviewPayloadTests.swift; sourceTree = "<group>"; };
 		EBA1A5E3A980893167B1EA34 /* PersistenceFailureDiagnosticsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersistenceFailureDiagnosticsTests.swift; sourceTree = "<group>"; };
+		EBF9D335C0642B00D9C69B32 /* WebInvitationCoordinatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebInvitationCoordinatorTests.swift; sourceTree = "<group>"; };
 		ED1A226A04A8542F56E96CBF /* WebDashboardSecurityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebDashboardSecurityTests.swift; sourceTree = "<group>"; };
 		ED4E879166A2415E98157832 /* SwiftMinerCoreTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SwiftMinerCoreTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		ED592B61497F6348B65A5FED /* UnattendedHealth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnattendedHealth.swift; sourceTree = "<group>"; };
@@ -941,6 +949,7 @@
 				58A36134773E80941D41EB83 /* TwitchWebSessionProbe.swift */,
 				B867787CA22A6074C1C312B7 /* UnattendedHealthModel.swift */,
 				F86CAAFB40BE4E27C33FD6E3 /* UpToDateUserDriver.swift */,
+				7FFFB1DBFB7838C45C0E2A20 /* WebInvitationCoordinator.swift */,
 				B94A5A973E3B708093027C66 /* DebugAvatars */,
 				DFD96667CE7294FEC80F9D0E /* Resources */,
 				2E7021CD696E2108084C0A3E /* WebAssets */,
@@ -1056,6 +1065,7 @@
 				4FE0CD7343CBCA411699E72F /* WebDashboardConfig.swift */,
 				08DF07315C0614311FA1061E /* WebDashboardLoginAssets.swift */,
 				E99FD0C85997B76325EB0056 /* WebDashboardRoutes.swift */,
+				EAF93667D8CC3ACE6B5FAC60 /* WebInvitations.swift */,
 				33D3714930D449ED44CCC477 /* Models */,
 			);
 			path = SwiftMinerService;
@@ -1168,6 +1178,8 @@
 				41472EDA22183F56029E12DB /* WarningSuppressionTests.swift */,
 				AC39C0659C5D0936EE467992 /* WatchSessionManagerTests.swift */,
 				ED1A226A04A8542F56E96CBF /* WebDashboardSecurityTests.swift */,
+				EBF9D335C0642B00D9C69B32 /* WebInvitationCoordinatorTests.swift */,
+				A9B7639D4AD8FB1610DAED27 /* WebInvitationRoutesTests.swift */,
 			);
 			path = Tests;
 			sourceTree = "<group>";
@@ -1595,6 +1607,7 @@
 				943D5433D6782A731913FC45 /* WebDashboardConfig.swift in Sources */,
 				CC3FA6E8F8EE0FB229FEEDA0 /* WebDashboardLoginAssets.swift in Sources */,
 				9DC7F6F383550EBC1C634B61 /* WebDashboardRoutes.swift in Sources */,
+				B2A5FE100EBE299682924498 /* WebInvitations.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1680,6 +1693,7 @@
 				993E009D8152BEF03E38FB14 /* TwitchWebSessionProbe.swift in Sources */,
 				D5A6926B7FE2FD8EDEC43F28 /* UnattendedHealthModel.swift in Sources */,
 				B781D6B4860AC7E854163FD1 /* UpToDateUserDriver.swift in Sources */,
+				1478C43FA04DBFD61D3A2CF9 /* WebInvitationCoordinator.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1788,6 +1802,8 @@
 				C4765CF3DD0FB022C589ED72 /* WarningSuppressionTests.swift in Sources */,
 				EC44A554596615D41BC5DDC5 /* WatchSessionManagerTests.swift in Sources */,
 				38877DC310FC54C0E9676BC9 /* WebDashboardSecurityTests.swift in Sources */,
+				71C94AEA31114ED8510D143C /* WebInvitationCoordinatorTests.swift in Sources */,
+				7F354ABBBDD46A222051C32C /* WebInvitationRoutesTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

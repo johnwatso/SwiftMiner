@@ -774,7 +774,18 @@ final class WebDashboardSecurityTests: XCTestCase {
     }
 
     func testOperatorDetailShowsBackNavigationForDiscordAndLocalSessions() {
-        XCTAssertTrue(WebDashboardAssets.appJS.contains("if (OPERATOR_MINERS.length <= 1) return '';"))
+        let context = JSContext()!
+        let script = WebDashboardAssets.appJS
+        let start = script.range(of: "function operatorBackCard(p)")!
+        let end = script.range(of: "function accountRemovalMenuItem(p)")!
+        context.evaluateScript("var OPERATOR_MINERS = []; var SESSION = {provider:'discord'};")
+        context.evaluateScript(String(script[start.lowerBound..<end.lowerBound]))
+        XCTAssertEqual(context.evaluateScript("operatorBackCard({})")?.toString(), "")
+        context.evaluateScript("OPERATOR_MINERS = [{}];")
+        XCTAssertTrue(context.evaluateScript("operatorBackCard({})")?.toString()?.contains("backoverview") == true)
+        context.evaluateScript("SESSION.provider = 'local';")
+        XCTAssertTrue(context.evaluateScript("operatorBackCard({})")?.toString()?.contains("backoverview") == true)
+        XCTAssertNil(context.exception)
         XCTAssertTrue(WebDashboardAssets.appJS.contains("id=\"backoverview\""))
         XCTAssertFalse(WebDashboardAssets.appJS.contains("SESSION.provider === 'local') || OPERATOR_MINERS.length"))
     }
@@ -1385,6 +1396,67 @@ final class WebDashboardSecurityTests: XCTestCase {
         let legacy = context.evaluateScript("completedRow({game:'Legacy', claimedDrops:2, totalDrops:2})")?.toString() ?? ""
         XCTAssertFalse(legacy.contains("completed-rewards"))
         XCTAssertTrue(legacy.contains("✓ Completed"))
+        XCTAssertNil(context.exception)
+    }
+
+    func testInvitationDialogSeparatesExplicitDeliveryFromLinkCreationAndHandlesTerminalStates() throws {
+        let context = try XCTUnwrap(JSContext())
+        let script = WebDashboardAssets.appJS
+        let start = try XCTUnwrap(script.range(of: "function invitationDialog()"))
+        let end = try XCTUnwrap(script.range(of: "async function invitationRequest("))
+        context.evaluateScript("""
+            var SESSION = {invitations:{available:true, discordDelivery:false}};
+            var operatorInvitation = null, invitationBusy = false, invitationMembers = null;
+            var invitationMessage = '', invitationError = false;
+            function esc(s) { return String(s || '').replaceAll('<','&lt;').replaceAll('"','&quot;'); }
+            function shortDateTime() { return '11:30'; }
+            """)
+        context.evaluateScript(String(script[start.lowerBound..<end.lowerBound]))
+        let initial = context.evaluateScript("invitationDialog()")?.toString() ?? ""
+        XCTAssertTrue(initial.contains("Create invitation link"))
+        XCTAssertTrue(initial.contains("invitation-link-glyph"))
+        XCTAssertFalse(initial.contains("Send Discord invitation"))
+        context.evaluateScript("operatorInvitation = {id:'one', invitationURL:'https://example.com/#invitation=sample', status:'pending', delivery:'link'};")
+        let link = context.evaluateScript("invitationDialog()")?.toString() ?? ""
+        XCTAssertTrue(link.contains("Copy link"))
+        XCTAssertTrue(link.contains("Check connection"))
+        XCTAssertTrue(link.contains("Cancel invitation"))
+        XCTAssertFalse(link.contains("loadinvitationmembers"))
+        context.evaluateScript("SESSION.invitations.discordDelivery = true; invitationMembers = [{discordId:'one', displayName:'<Sam>'}];")
+        let discord = context.evaluateScript("invitationDialog()")?.toString() ?? ""
+        XCTAssertTrue(discord.contains("Send Discord invitation"))
+        XCTAssertTrue(discord.contains("&lt;Sam>"))
+        context.evaluateScript("operatorInvitation.status = 'expired';")
+        let expired = context.evaluateScript("invitationDialog()")?.toString() ?? ""
+        XCTAssertTrue(expired.contains("Invitation expired"))
+        XCTAssertFalse(expired.contains("Copy link"))
+        XCTAssertFalse(expired.contains("Send Discord invitation"))
+        XCTAssertFalse(expired.contains("mailto:"))
+        XCTAssertNil(context.exception)
+    }
+
+    func testOperatorMinerCardsUseAccountScopedActionsAndClampProgress() throws {
+        let context = try XCTUnwrap(JSContext())
+        let script = WebDashboardAssets.appJS
+        let start = try XCTUnwrap(script.range(of: "function operatorMinerCard(p)"))
+        let end = try XCTUnwrap(script.range(of: "function invitationDialog()"))
+        context.evaluateScript("""
+            function esc(s) { return String(s || '').replaceAll('<','&lt;').replaceAll('"','&quot;'); }
+            function minerId(p) { return p.account.twitchAccountId; }
+            function getStatusConfig(p) { return {headline:'Ready', kind:'idle', icon:'', subtitle:''}; }
+            function accountProfileImageURL() { return ''; }
+            function accountDisplayName(a) { return a.username; }
+            function accountSecondaryName() { return ''; }
+            function progressSummary() { return 'Ready to claim'; }
+            """)
+        context.evaluateScript(String(script[start.lowerBound..<end.lowerBound]))
+        let html = context.evaluateScript("operatorMinerCard({account:{twitchAccountId:'account-A', username:'<Sam>'}, activeCampaign:{game:'Game', progress:{pct:150}}, dropsClaimedThisWeek:3})")?.toString() ?? ""
+        XCTAssertTrue(html.contains("data-open-miner=\"account-A\""))
+        XCTAssertTrue(html.contains("data-account-id=\"account-A\""))
+        XCTAssertTrue(html.contains("width:100%"))
+        XCTAssertFalse(html.contains("width:150%"))
+        XCTAssertTrue(html.contains("&lt;Sam>"))
+        XCTAssertFalse(html.contains("role=\"button\""), "Each action is a real button without nested card interactions")
         XCTAssertNil(context.exception)
     }
 

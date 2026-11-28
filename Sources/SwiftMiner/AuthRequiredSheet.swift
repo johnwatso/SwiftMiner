@@ -1175,28 +1175,11 @@ struct AuthRequiredSheet: View {
             return
         }
 
-        let minerId: String
         do {
-            minerId = try navigation.minerManager.addAccount(account)
+            try navigation.addAndStartAccount(account)
         } catch {
             loginService.fail(message: error.localizedDescription)
             return
-        }
-
-        Task {
-            let settings = Settings.shared
-            try? await navigation.minerManager.startMiner(
-                minerId: minerId,
-                priorityGames: settings.priorityGames(forAccountId: account.id),
-                excludedGames: settings.excludedGames(forAccountId: account.id),
-                strategy: settings.miningStrategy,
-                enableBadgesEmotes: settings.enableBadgesEmotes,
-                showClaimNotifications: settings.showClaimNotifications && settings.allowsOperatorNotifications(),
-                avoidDuplicateStreams: settings.avoidDuplicateStreams,
-                antiStallRecoveryEnabled: settings.antiStallRecoveryEnabled,
-                prioritiseFollowedStreamers: settings.prioritiseFollowedStreamers,
-                failoverStreamers: settings.gameFailoverStreamers
-            )
         }
 
         scheduleSuccessDismissal()

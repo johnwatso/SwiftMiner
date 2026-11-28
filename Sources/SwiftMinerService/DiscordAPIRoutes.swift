@@ -340,6 +340,14 @@ public actor DiscordAPIRoutes {
     /// Active/upcoming campaign summaries for the web dashboard browser.
     public var onCampaignSummaries: (@Sendable (String) async -> [WebCampaignSummary])?
 
+    /// Operator invitations for the web dashboard; nil when the host app has not
+    /// wired them, in which case the dashboard reports them as unavailable.
+    public private(set) var invitationProvider: (any WebInvitationProvider)?
+
+    public func setInvitationProvider(_ provider: any WebInvitationProvider) {
+        self.invitationProvider = provider
+    }
+
     public func setOnKnownGames(_ handler: @escaping @Sendable () async -> [String]) {
         self.onKnownGames = handler
     }

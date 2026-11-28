@@ -250,6 +250,55 @@ public actor WebDashboardRoutes {
             }
         })
 
+        // Operator invitations. `members` is registered ahead of `:id` because
+        // the router takes the first pattern that matches.
+        await router.register(HTTPRoute(method: "GET", pattern: "/me/invitations/members") { req, _ in
+            await me.withSession(req) { s in
+                await me.withInvitationProvider(s) { provider async throws(WebInvitationError) in
+                    struct Members: Encodable { let members: [WebInvitationMember] }
+                    return .json(Members(members: try await provider.invitableMembers()))
+                }
+            }
+        })
+        await router.register(HTTPRoute(method: "POST", pattern: "/me/invitations") { req, _ in
+            await me.withSession(req, requireCSRF: true) { s in
+                await me.withInvitationProvider(s) { provider async throws(WebInvitationError) in
+                    let invitation = try await provider.createInvitation()
+                    await me.audit?("\(await me.actorName(s)) created a web invitation")
+                    return .json(invitation, statusCode: 201)
+                }
+            }
+        })
+        await router.register(HTTPRoute(method: "GET", pattern: "/me/invitations/:invitationId") { req, params in
+            await me.withSession(req) { s in
+                guard let id = params["invitationId"] else { return .badRequest }
+                return await me.withInvitationProvider(s) { provider async throws(WebInvitationError) in
+                    .json(try await provider.invitation(id: id))
+                }
+            }
+        })
+        await router.register(HTTPRoute(method: "POST", pattern: "/me/invitations/:invitationId/send") { req, params in
+            await me.withSession(req, requireCSRF: true) { s in
+                struct Body: Decodable { let discordId: String }
+                guard let id = params["invitationId"],
+                      let body = try? JSONDecoder().decode(Body.self, from: req.body) else { return .badRequest }
+                return await me.withInvitationProvider(s) { provider async throws(WebInvitationError) in
+                    let invitation = try await provider.sendInvitation(id: id, toDiscordId: body.discordId)
+                    await me.audit?("\(await me.actorName(s)) sent a web invitation through SwiftBot")
+                    return .json(invitation)
+                }
+            }
+        })
+        await router.register(HTTPRoute(method: "DELETE", pattern: "/me/invitations/:invitationId") { req, params in
+            await me.withSession(req, requireCSRF: true) { s in
+                guard let id = params["invitationId"] else { return .badRequest }
+                return await me.withInvitationProvider(s) { provider async throws(WebInvitationError) in
+                    try await provider.cancelInvitation(id: id)
+                    return .json(["ok": true])
+                }
+            }
+        })
+
         webLogger.info("Web dashboard routes registered (base=\(self.config.normalisedBase ?? "local-only", privacy: .public) discord=\(self.config.discordEnabled, privacy: .public) twitch=\(self.config.twitchEnabled, privacy: .public) local=\(self.config.localEnabled, privacy: .public))")
     }
 
@@ -734,6 +783,46 @@ public actor WebDashboardRoutes {
         return .html(WebDashboardAssets.appHTML)
     }
 
+    /// Invitations add accounts to the operator's fleet, so only the operator
+    /// may create, inspect or send them, whichever way they signed in.
+    private func isOperatorSession(_ s: WebSessionRecord) async -> Bool {
+        switch s.principalType {
+        case Self.localPrincipal:
+            return true
+        case WebProvider.twitch.rawValue:
+            return await apiRoutes.isOperatorTwitch(twitchId: s.principalId)
+        case WebProvider.discord.rawValue:
+            return await apiRoutes.isOperatorDiscord(discordId: s.principalId)
+        default:
+            return false
+        }
+    }
+
+    private func invitationAvailability(for s: WebSessionRecord) async -> WebInvitationAvailability {
+        guard await isOperatorSession(s) else { return .notOperator }
+        guard let provider = await apiRoutes.invitationProvider else {
+            return WebInvitationAvailability(available: false, discordDelivery: false, reason: "Invitations aren't available on this SwiftMiner.")
+        }
+        return await provider.availability()
+    }
+
+    private func withInvitationProvider(
+        _ s: WebSessionRecord,
+        _ body: (any WebInvitationProvider) async throws(WebInvitationError) -> HTTPResponse
+    ) async -> HTTPResponse {
+        guard await isOperatorSession(s) else {
+            return .error(code: "not_operator", message: "Only the operator can manage invitations.", statusCode: 403)
+        }
+        guard let provider = await apiRoutes.invitationProvider else {
+            return WebInvitationError.unavailable("Invitations aren't available on this SwiftMiner.").response
+        }
+        do {
+            return try await body(provider)
+        } catch {
+            return error.response
+        }
+    }
+
     private func handleSessionInfo(_ s: WebSessionRecord) async -> HTTPResponse {
         struct Info: Encodable {
             let provider: String
@@ -741,6 +830,7 @@ public actor WebDashboardRoutes {
             let allowsOperatorAccountRemoval: Bool
             let appVersion: String?
             let engineVersion: String
+            let invitations: WebInvitationAvailability
 
             enum CodingKeys: String, CodingKey {
                 case provider
@@ -748,6 +838,7 @@ public actor WebDashboardRoutes {
                 case allowsOperatorAccountRemoval = "allows_operator_account_removal"
                 case appVersion = "app_version"
                 case engineVersion = "engine_version"
+                case invitations
             }
         }
         #if DEBUG
@@ -760,7 +851,8 @@ public actor WebDashboardRoutes {
             csrfToken: s.csrfToken,
             allowsOperatorAccountRemoval: allowsOperatorAccountRemoval,
             appVersion: Self.runningAppVersion,
-            engineVersion: MinerEngineVersion.current
+            engineVersion: MinerEngineVersion.current,
+            invitations: await invitationAvailability(for: s)
         ))
     }
 

@@ -914,6 +914,76 @@ enum WebDashboardAssets {
         .completed-copy { align-self: center; }
         .completion-state { color: #d9bd96; font-size: 11px; font-weight: 600; text-align: right; }
         .completion-state.is-complete { color: #67db94; }
+        .shell { min-width: 0; }
+        #app, .miner-detail, .miner-detail > *, .account-status-header .miner-identity { min-width: 0; max-width: 100%; }
+        .operator-hero { display: flex; align-items: center; justify-content: space-between; gap: 28px; padding: 32px; border-radius: 24px; border-color: rgba(181,130,245,.35); background: radial-gradient(ellipse at 100% 0%, rgba(139,64,220,.22), transparent 65%), linear-gradient(115deg, rgba(109,51,172,.35), rgba(37,26,62,.85)); }
+        .operator-hero h2 { margin: 6px 0 8px; font-size: clamp(26px,3vw,36px); letter-spacing: -.035em; }
+        .operator-hero p { margin: 0; color: var(--muted); }
+        .operator-hero .eyebrow { color: #c3a1f7; }
+        .operator-invite { flex: 0 1 260px; text-align: right; }
+        .operator-invite p { font-size: 12px; margin-top: 10px; }
+        .operator-invite button { min-height: 46px; padding: 12px 22px; font-weight: 650; }
+        .operator-section { margin-top: 30px; }
+        .operator-section-head { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin: 0 0 20px; }
+        .operator-section-head h2 { margin: 0; font-size: 21px; letter-spacing: -.025em; }
+        .operator-section-head h2 span { font-size: 13px; color: #cfb3ef; padding: 3px 9px; border-radius: 8px; background: rgba(181,130,245,.12); margin-left: 7px; }
+        .operator-section-head p { margin: 6px 0 0; font-size: 13px; }
+        .operator-attention { font-size: 12px; color: #edc68b; white-space: nowrap; }
+        .operator-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 22px; }
+        .operator-miner-card { margin: 0; padding: 24px; border-radius: 24px; min-width: 0; display: flex; flex-direction: column; }
+        .operator-miner-heading { display: flex; gap: 13px; align-items: center; }
+        .operator-miner-avatar { width: 48px; height: 48px; font-weight: 650; }
+        .operator-miner-name { min-width: 0; flex: 1; }
+        .operator-miner-name h3 { margin: 0; font-size: 19px; overflow-wrap: anywhere; letter-spacing: -.025em; }
+        .operator-miner-name p { margin: 3px 0 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+        .operator-status { flex: none; font-size: 11px; color: #d5c5e9; border: 1px solid rgba(181,130,245,.2); padding: 5px 9px; border-radius: 20px; }
+        .operator-status.is-mining { color: #85e4a9; border-color: rgba(89,214,143,.25); background: rgba(52,199,89,.07); }
+        .operator-status.needs-attention { color: #edc68b; border-color: rgba(237,198,139,.25); }
+        .operator-miner-state { border-top: 1px solid var(--glass-stroke); padding: 22px 0; margin-top: 20px; flex: 1; }
+        .operator-game, .operator-resting { display: flex; align-items: center; gap: 16px; min-height: 85px; }
+        .operator-game > div, .operator-resting > div { min-width: 0; }
+        .operator-game img { width: 56px; height: 75px; border-radius: 10px; object-fit: cover; background: rgba(255,255,255,.04); flex: none; }
+        .operator-game h4, .operator-resting h4 { font-size: 19px; letter-spacing: -.02em; margin: 5px 0; overflow-wrap: anywhere; }
+        .operator-game p, .operator-resting p { color: var(--muted); font-size: 13px; margin: 0; overflow-wrap: anywhere; }
+        .operator-game .eyebrow { color: #85e4a9; font-size: 10px; }
+        .operator-resting .section-icon { width: 48px; height: 48px; flex: none; }
+        .operator-resting .section-icon svg { width: 24px; height: 24px; }
+        .operator-miner-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--glass-stroke); padding-top: 16px; }
+        .operator-miner-foot > span { font-size: 12px; color: var(--muted); }
+        .operator-miner-foot > div { display: flex; align-items: center; gap: 15px; }
+        .operator-miner-foot .btn-secondary { font-size: 12px; }
+        .operator-empty { padding: 28px; border-radius: 24px; grid-column: 1/-1; }
+        .invitation-dialog { width: min(100%,580px); }
+        .invitation-body > .btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 48px; padding: 14px 22px; font-size: 15px; line-height: 1.3; font-weight: 650; }
+        .invitation-link-glyph { width: 20px; height: 20px; flex: none; }
+        .invitation-dialog .modal-close { width: 36px; height: 36px; flex: none; border: 1px solid var(--glass-stroke); border-radius: 10px; background: var(--field); color: var(--text); font-size: 20px; cursor: pointer; }
+        .invitation-body { display: flex; flex-direction: column; gap: 16px; padding-top: 20px; }
+        .invitation-body p { margin: 5px 0 0; font-size: 13px; color: var(--muted); }
+        .invitation-intro { display: flex; gap: 16px; align-items: center; padding: 8px 0 10px; }
+        .invitation-intro .section-icon { flex: none; }
+        .invitation-link { display: flex; gap: 10px; }
+        .invitation-link input { flex: 1; min-width: 0; font: 12px/1.5 ui-monospace,monospace; }
+        .invitation-body .field-label { font-size: 12px; font-weight: 600; margin-bottom: -10px; }
+        .invitation-body input, .invitation-body select { color: var(--text); background: #251c37; border: 1px solid var(--field-stroke); border-radius: 10px; padding: 12px; max-width: 100%; }
+        .invitation-discord { display: flex; flex-direction: column; gap: 14px; border-top: 1px solid var(--glass-stroke); padding-top: 14px; }
+        .invitation-discord .text-action { text-align: left; }
+        .invitation-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+        .invitation-status { padding: 16px; border: 1px solid rgba(181,130,245,.2); background: rgba(181,130,245,.06); border-radius: 14px; font-size: 14px; }
+        .invitation-status.is-connected { border-color: rgba(89,214,143,.25); color: #85e4a9; }
+        @media (max-width: 800px) {
+          .operator-grid { grid-template-columns: minmax(0,1fr); }
+          .operator-hero { align-items: flex-start; flex-direction: column; gap: 22px; }
+          .operator-invite { flex: auto; text-align: left; }
+        }
+        @media (max-width: 560px) {
+          .operator-hero, .operator-miner-card { padding: 20px; border-radius: 20px; }
+          .operator-miner-heading { flex-wrap: wrap; }
+          .operator-status { margin-left: 61px; }
+          .operator-miner-foot { align-items: flex-start; flex-direction: column; }
+          .operator-miner-foot > div { justify-content: space-between; width: 100%; }
+          .operator-section-head { align-items: flex-start; flex-direction: column; gap: 10px; }
+          .invitation-link { flex-direction: column; }
+        }
         .completed-rewards { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 12px; list-style: none; padding: 0; margin: 0 0 3px; min-width: 0; }
         .completed-reward { width: 72px; min-width: 0; color: var(--muted); }
         .reward-thumbnail { width: 56px; height: 56px; position: relative; border-radius: 12px; background: rgba(255,255,255,.04); border: 1px solid var(--glass-stroke); }

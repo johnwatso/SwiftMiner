@@ -29,6 +29,12 @@ extension WebDashboardAssets {
     var accountRemovalAccountId = null;
     var accountRemovalReturnToOverview = false;
     var accountRemovalNotice = '';
+    let invitationsModalOpen = false;
+    let operatorInvitation = null;
+    let invitationMembers = null;
+    let invitationBusy = false;
+    let invitationMessage = '';
+    let invitationError = false;
     let OPERATOR_MINERS = [];
     let OPERATOR_STATE = { selectedMinerId: null };
 
@@ -271,9 +277,17 @@ extension WebDashboardAssets {
           headline: hasUnlinked ? 'Authentication required' : 'Needs attention',
           subtitle: p.issues && p.issues.length ? p.issues[0].message : 'Link your account to earn drops.',
           color: '#ff9f0a',
-          icon: `<svg class="status-svg" viewBox="0 0 24 24" fill="none" stroke="#ff9f0a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M1 1l22 22M16.72 11.06A10.94 10.94 0 0 1 19 12.5a12.92 12.92 0 0 1-3 5.5m-5.18-1.57A8 8 0 0 1 12 16.5m-1.78-8.24A10.94 10.94 0 0 1 12 8.16a12.92 12.92 0 0 1 3 5.5m-9-2.58A8 8 0 0 1 12 11.5"></path>
-            <circle cx="12" cy="12" r="2"></circle>
+          // A padlock for sign-in problems; a warning triangle for anything else.
+          icon: hasUnlinked
+            ? `<svg class="status-svg" viewBox="0 0 24 24" fill="none" stroke="#ff9f0a" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="10.5" width="16" height="11" rx="2.5"></rect>
+            <path d="M8 10.5V7a4 4 0 0 1 8 0v3.5"></path>
+            <path d="M12 15v2.5"></path>
+          </svg>`
+            : `<svg class="status-svg" viewBox="0 0 24 24" fill="none" stroke="#ff9f0a" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10.3 3.9 2.4 17.6A2 2 0 0 0 4.1 20.6h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"></path>
+            <path d="M12 9.5v4"></path>
+            <path d="M12 17h.01"></path>
           </svg>`
         };
       } else if (p.state === 'idle') {
@@ -295,10 +309,10 @@ extension WebDashboardAssets {
             ? 'Link Twitch to start mining.'
             : (sharedPriorityHandle(p) ? `Ask ${sharedPriorityHandle(p)} to finish setting this miner up.` : 'Ask whoever set up SwiftMiner to finish setting this miner up.'),
           color: '#8e8e93',
-          icon: `<svg class="status-svg" viewBox="0 0 24 24" fill="none" stroke="#8e8e93" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="10"></circle>
-            <line x1="12" y1="8" x2="12" y2="12"></line>
-            <line x1="12" y1="16" x2="12.01" y2="16"></line>
+          icon: `<svg class="status-svg" viewBox="0 0 24 24" fill="none" stroke="#8e8e93" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="10.5" width="16" height="11" rx="2.5"></rect>
+            <path d="M8 10.5V7a4 4 0 0 1 8 0v3.5"></path>
+            <path d="M12 15v2.5"></path>
           </svg>`
         };
       }
@@ -1476,7 +1490,7 @@ extension WebDashboardAssets {
     }
 
     function operatorBackCard(p) {
-      if (OPERATOR_MINERS.length <= 1) return '';
+      if (!OPERATOR_MINERS.length) return '';
       return `<button class="detail-back" id="backoverview" type="button" aria-label="Back to all miners">‹ All Miners</button>`;
     }
 
@@ -1984,6 +1998,125 @@ extension WebDashboardAssets {
       return p && p.account && p.account.twitchAccountId ? String(p.account.twitchAccountId) : '';
     }
 
+    function operatorMinerCard(p) {
+      const acc = p.account || {};
+      const id = minerId(p);
+      const cfg = getStatusConfig(p);
+      const campaign = p.activeCampaign;
+      const pr = campaign && campaign.progress || {};
+      const pct = Math.max(0, Math.min(100, Number(pr.pct || 0)));
+      const profile = accountProfileImageURL(acc);
+      const name = accountDisplayName(acc) || 'Account';
+      const initials = Array.from(name).slice(0, 2).join('').toUpperCase();
+      return `<article class="card operator-miner-card" data-miner-id="${esc(id)}">
+        <div class="operator-miner-heading">
+          <div class="operator-miner-avatar">${profile ? `<img src="${esc(profile)}" alt="" referrerpolicy="no-referrer">` : esc(initials)}</div>
+          <div class="operator-miner-name"><h3>${esc(name)}</h3>${accountSecondaryName(acc) ? `<p>${esc(accountSecondaryName(acc))}</p>` : '<p>Twitch account</p>'}</div>
+          <span class="operator-status ${campaign ? 'is-mining' : cfg.kind === 'blocked' || cfg.kind === 'error' || cfg.kind === 'offline' ? 'needs-attention' : ''}">${campaign ? 'Mining' : esc(cfg.headline)}</span>
+        </div>
+        <div class="operator-miner-state">
+          ${campaign ? `<div class="operator-game"><img alt="" loading="lazy" data-game="${esc(campaign.game)}" data-art="${esc(campaign.boxArtURL || '')}"><div><span class="eyebrow">Currently mining</span><h4>${esc(campaign.game)}</h4><p>${campaign.currentChannelName ? 'Watching ' + esc(campaign.currentChannelName) : esc(progressSummary(pr))}</p></div></div><div class="state-bar-row"><div class="bar"><i style="width:${pct}%"></i></div><strong class="state-percent">${pct}%</strong></div>` : `<div class="operator-resting"><span class="section-icon" aria-hidden="true">${cfg.icon}</span><div><h4>${esc(cfg.headline)}</h4><p>${esc(cfg.subtitle || 'Open this miner for its campaign details.')}</p></div></div>`}
+        </div>
+        <div class="operator-miner-foot"><span>${Number(p.dropsClaimedThisWeek || 0)} drops this week</span><div><button class="btn-secondary refresh-btn" data-account-id="${esc(id)}" type="button"><span class="refresh-label">Refresh</span></button><button class="text-action" data-open-miner="${esc(id)}" type="button">Open miner →</button></div></div>
+      </article>`;
+    }
+
+    function invitationDialog() {
+      const availability = SESSION && SESSION.invitations || {};
+      const invite = operatorInvitation;
+      const pending = invite && invite.status === 'pending';
+      const statuses = {pending:'Waiting for Twitch connection', connected:'Twitch account connected', expired:'Invitation expired', cancelled:'Invitation cancelled', failed:'Invitation could not be completed'};
+      const link = invite && invite.invitationURL || '';
+      return `<div class="modal-backdrop" id="invitationmodal"><section class="modal-card invitation-dialog" role="dialog" aria-modal="true" aria-labelledby="invitationtitle" tabindex="-1">
+        <div class="modal-header"><div class="copy"><div class="modal-title" id="invitationtitle">Invite someone</div><p class="modal-subtitle">Share a single-use link so someone can connect their Twitch account to SwiftMiner.</p></div><button class="modal-close" id="closeinvitation" type="button" aria-label="Close invitation">×</button></div>
+        <div class="invitation-body">
+          ${!invite ? `<div class="invitation-intro"><span class="section-icon" aria-hidden="true">↗</span><div><strong>A personal invitation link</strong><p>Valid for 30 minutes. Share it directly with the person you want to invite.</p></div></div><button id="createinvitation" class="btn-primary" type="button" ${invitationBusy ? 'disabled' : ''}><svg class="invitation-link-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7 .2l3-3a5 5 0 0 0-7-7l-1.7 1.7"></path><path d="M14 11a5 5 0 0 0-7-.2l-3 3a5 5 0 0 0 7 7l1.7-1.7"></path></svg><span>${invitationBusy ? 'Creating…' : 'Create invitation link'}</span></button>` : `<div class="invitation-status ${invite.status === 'connected' ? 'is-connected' : ''}" role="status"><strong>${esc(statuses[invite.status] || 'Invitation status unavailable')}</strong>${invite.connectedAccount ? `<p>${esc(invite.connectedAccount.username)} is ready to mine.</p>` : `<p>Expires ${esc(shortDateTime(invite.expiresAt))}</p>`}</div>
+            ${pending ? `<label class="field-label" for="invitationlink">Invitation link</label><div class="invitation-link"><input id="invitationlink" type="text" readonly value="${esc(link)}"><button id="copyinvitation" class="btn-secondary" type="button">Copy link</button></div>
+            ${availability.discordDelivery && invite.delivery !== 'discord' ? `<div class="invitation-discord"><button id="loadinvitationmembers" class="text-action" type="button" ${invitationBusy ? 'disabled' : ''}>Choose a Discord member…</button>${invitationMembers !== null ? `<label class="field-label" for="invitationmember">Server member</label><select id="invitationmember"><option value="">Select a member</option>${invitationMembers.map(m => `<option value="${esc(m.discordId)}">${esc(m.displayName || m.username || 'Member')}</option>`).join('')}</select><button id="sendinvitation" class="btn-secondary" type="button" ${invitationBusy || !invitationMembers.length ? 'disabled' : ''}>Send Discord invitation</button>${!invitationMembers.length ? '<p class="muted">No eligible members are available.</p>' : ''}` : ''}</div>` : invite.delivery === 'discord' ? `<p class="muted">Sent via Discord${invite.recipient ? ' to ' + esc(invite.recipient.displayName) : ''}.</p>` : ''}
+            <div class="invitation-actions"><button id="checkinvitation" class="btn-secondary" type="button" ${invitationBusy ? 'disabled' : ''}>Check connection</button><button id="cancelinvitation" class="text-action account-remove" type="button" ${invitationBusy ? 'disabled' : ''}>Cancel invitation</button></div>` : `<button id="newinvitation" class="btn-secondary" type="button">Create another invitation</button>`}`}
+          <p id="invitationmessage" class="savemsg${invitationError ? ' err' : ''}" role="status">${esc(invitationMessage)}</p>
+        </div>
+      </section></div>`;
+    }
+
+    async function invitationRequest(path, options = {}) {
+      const response = await api(path, options);
+      if (!response) throw new Error('Sign in again to manage invitations.');
+      let payload = {};
+      try { payload = await response.json(); }
+      catch (_) {
+        if (response.ok) throw new Error('SwiftMiner returned an incomplete invitation response. Please try again.');
+      }
+      if (!response.ok) throw new Error(payload.message || 'The invitation request could not be completed. Please try again.');
+      return payload;
+    }
+
+    function refreshInvitationDialog() {
+      const current = $('invitationmodal');
+      if (current) current.outerHTML = invitationDialog();
+      wireInvitationDialog();
+    }
+
+    async function runInvitationAction(action) {
+      if (invitationBusy) return;
+      invitationBusy = true;
+      invitationMessage = '';
+      invitationError = false;
+      refreshInvitationDialog();
+      try { await action(); }
+      catch (error) { invitationError = true; invitationMessage = error.message || 'Please try again.'; }
+      finally { invitationBusy = false; if (invitationsModalOpen) refreshInvitationDialog(); }
+    }
+
+    function wireInvitationDialog() {
+      const modal = $('invitationmodal');
+      if (!modal) return;
+      const close = () => {
+        invitationsModalOpen = false;
+        modal.remove();
+        if ($('openinvitations')) $('openinvitations').focus();
+      };
+      const dialog = modal.querySelector('[role="dialog"]');
+      dialog.focus();
+      $('closeinvitation').onclick = close;
+      modal.onclick = event => { if (event.target === modal) close(); };
+      modal.onkeydown = event => {
+        if (event.key === 'Escape') { event.preventDefault(); close(); }
+        if (event.key !== 'Tab') return;
+        const items = Array.from(modal.querySelectorAll('button:not(:disabled),input,select')).filter(el => !el.hidden);
+        const first = items[0], last = items[items.length - 1];
+        if (event.shiftKey && (document.activeElement === first || document.activeElement === dialog)) { event.preventDefault(); last.focus(); }
+        else if (!event.shiftKey && (document.activeElement === last || document.activeElement === dialog)) { event.preventDefault(); first.focus(); }
+      };
+      if ($('createinvitation')) $('createinvitation').onclick = () => runInvitationAction(async () => {
+        operatorInvitation = await invitationRequest('/me/invitations', {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'});
+        invitationMembers = null;
+      });
+      if ($('copyinvitation')) $('copyinvitation').onclick = async () => {
+        try { await navigator.clipboard.writeText(operatorInvitation.invitationURL); invitationMessage = 'Invitation link copied.'; invitationError = false; refreshInvitationDialog(); }
+        catch (_) { $('invitationlink').focus(); $('invitationlink').select(); $('invitationmessage').textContent = 'Select and copy the link above.'; }
+      };
+      if ($('loadinvitationmembers')) $('loadinvitationmembers').onclick = () => runInvitationAction(async () => {
+        invitationMembers = (await invitationRequest('/me/invitations/members')).members || [];
+      });
+      if ($('sendinvitation')) $('sendinvitation').onclick = () => {
+        const discordId = $('invitationmember').value;
+        if (!discordId) { $('invitationmember').focus(); return; }
+        runInvitationAction(async () => {
+          operatorInvitation = await invitationRequest('/me/invitations/' + encodeURIComponent(operatorInvitation.id) + '/send', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({discordId})});
+          invitationMessage = 'Discord invitation sent.';
+        });
+      };
+      if ($('checkinvitation')) $('checkinvitation').onclick = () => runInvitationAction(async () => {
+        operatorInvitation = await invitationRequest('/me/invitations/' + encodeURIComponent(operatorInvitation.id));
+      });
+      if ($('cancelinvitation')) $('cancelinvitation').onclick = () => runInvitationAction(async () => {
+        await invitationRequest('/me/invitations/' + encodeURIComponent(operatorInvitation.id), {method:'DELETE'});
+        operatorInvitation = {...operatorInvitation, status:'cancelled'};
+      });
+      if ($('newinvitation')) $('newinvitation').onclick = () => { operatorInvitation = null; invitationMembers = null; invitationMessage = ''; refreshInvitationDialog(); };
+    }
+
     function renderOverview(miners, data = {}) {
       OPERATOR_MINERS.splice(0, OPERATOR_MINERS.length, ...miners);
       const totalMiners = data.totalMiners || miners.length;
@@ -1996,60 +2129,12 @@ extension WebDashboardAssets {
       // the cards below already show.
       const visibleMiners = miners;
 
-      const twitchIcon = `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M11.571 4.714h1.715v5.143h-1.715Zm4.715 0H18v5.143h-1.714ZM6 0 1.714 4.286V19.714H6.857V24l4.286-4.286h3.428L22.286 12V0Zm14.571 11.143-3.428 3.428h-3.429l-3 3v-3H6.857V1.714h13.714ZM11.571 4.714h1.715v5.143h-1.715Zm4.715 0H18v5.143h-1.714Z"/></svg>`;
-
-      let html = `<div class="hero-card">
-        <div class="hero-header">
-          <div class="status-icon-container" style="background-color: rgba(86, 188, 255, 0.12); --icon-bg: rgba(86, 188, 255, 0.10);">
-            <svg class="status-svg" viewBox="0 0 24 24" fill="none" stroke="var(--blue-a)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
-              <line x1="9" y1="3" x2="9" y2="21"></line>
-            </svg>
-          </div>
-          <div class="hero-info">
-            <h2 class="hero-headline">Operator Overview</h2>
-            <p class="hero-subtitle">${esc(fleetSummary(totalMiners, activeMiners, attentionCount, idleCount))}</p>
-          </div>
-        </div>
-      </div>`;
-
-      if (accountRemovalNotice) {
-        html += `<div class="removal-notice" role="status"><span aria-hidden="true">✓</span><div><strong>Account removed</strong><br>${esc(accountRemovalNotice)}</div></div>`;
-      }
-
-      if (!miners.length) {
-        html += '<div class="card muted">No miners configured yet.</div>';
-      }
-
-      for (const p of visibleMiners) {
-        const acc = p.account || {};
-        const cfg = getStatusConfig(p);
-        const id = minerId(p);
-        const profileImageURL = accountProfileImageURL(acc);
-        const avatar = profileImageURL
-          ? `<img src="${esc(profileImageURL)}" alt="" referrerpolicy="no-referrer">`
-          : twitchIcon;
-        const progressHTML = progressStateCard(p, cfg, 'margin-top: 14px;');
-
-        html += `
-          <div class="card miner-card" style="padding: 20px;" data-miner-id="${esc(id)}" role="button" tabindex="0" aria-label="Open ${esc(accountDisplayName(acc) || 'miner')}">
-            <div class="hero-header" style="gap: 14px; align-items: center; justify-content: space-between; width: 100%;">
-              <div style="display: flex; align-items: center; gap: 14px;">
-                <div class="operator-miner-avatar">${avatar}</div>
-                <div class="hero-info">
-                  <h3 class="hero-headline" style="font-size: 16px; margin: 0;">${esc(accountDisplayName(acc) || 'Account')}</h3>
-                  ${accountSecondaryName(acc) ? `<p class="hero-subtitle" style="font-size: 12px;">${esc(accountSecondaryName(acc))}</p>` : ''}
-                </div>
-              </div>
-              <div style="display:flex;align-items:center;gap:8px;margin-left:auto;flex-shrink:0">
-                <button class="btn-secondary refresh-btn" data-account-id="${esc(acc.twitchAccountId)}" style="padding: 6px 12px; font-size: 12px; height: 28px; line-height: 1; flex-shrink: 0;">Refresh</button>
-                ${SESSION && SESSION.provider === 'local' && SESSION.allows_operator_account_removal ? `<button class="btn-secondary btn-danger-outline" data-overview-remove-account-id="${esc(acc.twitchAccountId)}" style="padding: 6px 12px; font-size: 12px; height: 28px; line-height: 1; flex-shrink: 0;">Remove</button>` : ''}
-              </div>
-            </div>
-            ${progressHTML}
-          </div>
-        `;
-      }
+      const invitations = SESSION && SESSION.invitations || {};
+      let html = `<section class="operator-hero card"><div><p class="eyebrow">Your control room</p><h2>Operator Overview</h2><p>${esc(fleetSummary(totalMiners, activeMiners, attentionCount, idleCount))}</p></div><div class="operator-invite"><button class="btn-primary" id="openinvitations" type="button" ${invitations.available ? '' : 'disabled'}>${operatorInvitation && operatorInvitation.status === 'pending' ? 'View invitation' : 'Invite someone'} <span aria-hidden="true">↗</span></button>${!invitations.available ? `<p class="muted">${esc(invitations.reason || 'Invitations are unavailable.')}</p>` : `<p class="muted">${invitations.discordDelivery ? 'Share a link or invite through Discord.' : 'Share a single-use invitation link.'}</p>`}</div></section>
+        <section class="operator-section" aria-labelledby="operator-miners-title"><div class="operator-section-head"><div><h2 id="operator-miners-title">Your miners <span>${Number(totalMiners)}</span></h2><p class="muted">Open a miner to manage its priorities and rewards.</p></div>${attentionCount ? `<span class="operator-attention">${attentionCount} ${attentionCount === 1 ? 'needs' : 'need'} attention</span>` : ''}</div>`;
+      if (accountRemovalNotice) html += `<div class="removal-notice" role="status"><strong>Account removed</strong> ${esc(accountRemovalNotice)}</div>`;
+      html += `<div class="operator-grid">${visibleMiners.map(operatorMinerCard).join('') || '<div class="card operator-empty"><h3>Start with your first miner</h3><p class="muted">Create an invitation to connect a Twitch account.</p></div>'}</div></section>`;
+      if (invitationsModalOpen) html += invitationDialog();
 
       if (accountRemovalModalOpen) html += accountRemovalModal();
       PROJ = null;
@@ -2059,6 +2144,7 @@ extension WebDashboardAssets {
       $('app').innerHTML = html;
       hydrateArt();
       wireOperatorOverview();
+      wireInvitationDialog();
       wireAccountRemoval();
       applyRoute();
     }
@@ -2087,19 +2173,16 @@ extension WebDashboardAssets {
     }
 
     function wireOperatorOverview() {
-      document.querySelectorAll('.miner-card').forEach(card => {
-        const open = () => showOperatorMiner(card.dataset.minerId);
-        card.addEventListener('click', (e) => {
-          if (e.target.closest('.refresh-btn')) return;
-          open();
-        });
-        card.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            open();
-          }
-        });
+      document.querySelectorAll('[data-open-miner]').forEach(button => {
+        button.onclick = () => showOperatorMiner(button.dataset.openMiner);
       });
+      const invite = $('openinvitations');
+      if (invite) invite.onclick = () => {
+        if (!SESSION || !SESSION.invitations || !SESSION.invitations.available) return;
+        invitationsModalOpen = true;
+        $('app').insertAdjacentHTML('beforeend', invitationDialog());
+        wireInvitationDialog();
+      };
     }
 
     function wireOperatorBack() {
@@ -2173,7 +2256,7 @@ extension WebDashboardAssets {
 
     async function load(soft) {
       // Never clobber the page while the user is typing or mid-save.
-      if (soft && (editingNow() || accountRemovalModalOpen || globalPrioritiesModalOpen || campaignsModalOpen || exclusionsModalOpen)) return;
+      if (soft && (editingNow() || accountRemovalModalOpen || invitationsModalOpen || globalPrioritiesModalOpen || campaignsModalOpen || exclusionsModalOpen)) return;
       try {
         const sr = await api('/me/session');
         if (!sr) return;
@@ -2201,10 +2284,7 @@ extension WebDashboardAssets {
           if ((ROUTE.name === 'miner' || ROUTE.name === 'drops') && ROUTE.id && miners.some(m => minerId(m) === ROUTE.id)) {
             OPERATOR_STATE.selectedMinerId = ROUTE.id;
           }
-          if (miners.length === 1) {
-            OPERATOR_STATE.selectedMinerId = null;
-            render(miners[0]);
-          } else if (OPERATOR_STATE.selectedMinerId) {
+          if (OPERATOR_STATE.selectedMinerId) {
             const selected = miners.find(m => minerId(m) === OPERATOR_STATE.selectedMinerId);
             if (selected) render(selected);
             else {
@@ -2344,7 +2424,7 @@ extension WebDashboardAssets {
         render(OPERATOR_MINERS.find(m => minerId(m) === ROUTE.id));
         return;
       }
-      if (ROUTE.name === 'home' && OPERATOR_STATE.selectedMinerId && OPERATOR_MINERS.length > 1) {
+      if (ROUTE.name === 'home' && OPERATOR_STATE.selectedMinerId && OPERATOR_MINERS.length > 0) {
         OPERATOR_STATE.selectedMinerId = null;
         renderOverview(OPERATOR_MINERS);
         return;
