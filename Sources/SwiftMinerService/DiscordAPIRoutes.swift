@@ -162,13 +162,33 @@ public struct WebCampaignReward: Codable, Sendable {
     public let imageURL: String?
     public let isClaimed: Bool
     public let isClaimable: Bool
+    /// Only a paid subscription to a participating channel unlocks it; watching can't.
+    public let requiresSubscription: Bool
 
-    public init(id: String, name: String, imageURL: String?, isClaimed: Bool, isClaimable: Bool) {
+    public init(id: String, name: String, imageURL: String?, isClaimed: Bool, isClaimable: Bool, requiresSubscription: Bool = false) {
         self.id = id
         self.name = name
         self.imageURL = imageURL
         self.isClaimed = isClaimed
         self.isClaimable = !isClaimed && isClaimable
+        self.requiresSubscription = requiresSubscription
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, imageURL, isClaimed, isClaimable, requiresSubscription
+    }
+
+    /// Records saved before the subscription flag existed decode as not gated.
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            id: try c.decode(String.self, forKey: .id),
+            name: try c.decode(String.self, forKey: .name),
+            imageURL: try c.decodeIfPresent(String.self, forKey: .imageURL),
+            isClaimed: try c.decode(Bool.self, forKey: .isClaimed),
+            isClaimable: try c.decode(Bool.self, forKey: .isClaimable),
+            requiresSubscription: try c.decodeIfPresent(Bool.self, forKey: .requiresSubscription) ?? false
+        )
     }
 
     public static func artworkURL(_ url: URL?) -> String? {
@@ -240,14 +260,12 @@ public actor DiscordAPIRoutes {
     /// Temporarily suppress the account-link warning/DM for a game.
     /// Args: (discordUserId, gameName, expiry).
     public var onPauseLinkWarning: (@Sendable (String, String, Date) async -> Bool)?
-    /// Moves a game to the top of a Discord-owned account/miner's priority list.
-    /// Args: (discordUserId, accountId, gameName).
-    public var onPrioritiseGame: (@Sendable (String, String, String) async -> [String]?)?
-    /// Replaces a Discord-owned miner's personal priority games with the given list.
+    /// Sets whether a Discord-owned miner follows the shared priority list. The games
+    /// argument is legacy and ignored by the app.
     /// Args: (discordUserId, accountId, games, include globals, source). Returns the resulting effective list.
     public var onSetPriorities: (@Sendable (String, String, [String], Bool?, String?) async -> [String]?)?
-    /// Replaces a miner's personal priority games, identified by Twitch account
-    /// id alone (no Discord owner needed). Used by Twitch-authenticated web
+    /// Sets whether a miner, identified by Twitch account id alone (no Discord owner
+    /// needed), follows the shared priority list. Used by Twitch-authenticated web
     /// sessions. Args: (accountId, games, include globals, source). Returns the resulting effective list.
     public var onSetPrioritiesByAccount: (@Sendable (String, [String], Bool?, String?) async -> [String]?)?
     /// Replaces one miner's game exclusions. Used by the self-service WebUI.
@@ -291,10 +309,6 @@ public actor DiscordAPIRoutes {
 
     public func setOnPauseLinkWarning(_ handler: @escaping @Sendable (String, String, Date) async -> Bool) {
         self.onPauseLinkWarning = handler
-    }
-
-    public func setOnPrioritiseGame(_ handler: @escaping @Sendable (String, String, String) async -> [String]?) {
-        self.onPrioritiseGame = handler
     }
 
     public func setOnSetPriorities(_ handler: @escaping @Sendable (String, String, [String], Bool?, String?) async -> [String]?) {
@@ -856,19 +870,15 @@ public actor DiscordAPIRoutes {
         guard await userExists(discordUserId: discordUserId) else {
             return .error(code: "user_not_found", message: "User not found. Register first.", statusCode: 404)
         }
-        guard let handler = onPrioritiseGame else {
-            return .error(code: "unavailable", message: "Priority controls are not available.", statusCode: 503)
-        }
-        guard let priorities = await handler(discordUserId, accountId, gameName) else {
-            return .error(code: "account_not_found", message: "No linked miner account was found for this Discord user.", statusCode: 404)
-        }
-        return HTTPResponse.json(PriorityUpdateResponse(
-            prioritised: true,
-            accountId: accountId,
-            gameName: gameName,
-            priorityGames: priorities
-        ))
+        // Per-miner game lists are retired; a miner follows the shared list or none.
+        return Self.personalPrioritiesDisabled
     }
+
+    static let personalPrioritiesDisabled = HTTPResponse.error(
+        code: "personal_priorities_disabled",
+        message: "Priorities follow the shared list. Ask the operator to change it.",
+        statusCode: 409
+    )
 
     private func handleSetPriorities(request: HTTPRequest, params: [String: String]) async -> HTTPResponse {
         guard let discordUserId = params["discordUserId"],

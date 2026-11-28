@@ -166,8 +166,8 @@ struct MinerOperatorHeader: View {
     var avatarURL: URL?
     let priorityTitle: String
     let prioritySymbol: String
-    let hasCustomPriorityGames: Bool
-    let onResetPrioritiesToGlobal: () -> Void
+    let followsSharedPriorities: Bool
+    let onSetFollowsSharedPriorities: (Bool) -> Void
 
     var body: some View {
         HStack(spacing: 14) {
@@ -227,7 +227,8 @@ struct MinerOperatorHeader: View {
             healthTint: healthTint,
             priorityTitle: priorityTitle,
             prioritySymbol: prioritySymbol,
-            onResetPrioritiesToGlobal: hasCustomPriorityGames ? onResetPrioritiesToGlobal : nil,
+            followsSharedPriorities: followsSharedPriorities,
+            onSetFollowsSharedPriorities: onSetFollowsSharedPriorities,
             showsLabels: showsLabels
         )
     }
@@ -327,7 +328,9 @@ struct MinerStatusCluster: View {
     var healthTint: Color
     var priorityTitle: String? = nil
     var prioritySymbol: String = "target"
-    var onResetPrioritiesToGlobal: (() -> Void)? = nil
+    var followsSharedPriorities = true
+    /// When set, the priority cell becomes a menu with the shared-priorities switch.
+    var onSetFollowsSharedPriorities: ((Bool) -> Void)? = nil
     var uptimeLabel: String = "Uptime"
     var lastPollLabel: String = "Last Poll"
     var healthLabel: String = "Health"
@@ -381,13 +384,14 @@ struct MinerStatusCluster: View {
             if let priorityTitle {
                 cellDivider
 
-                if let onResetPrioritiesToGlobal {
-                    MinerPriorityResetMenu(
+                if let onSetFollowsSharedPriorities {
+                    MinerPrioritySwitchMenu(
                         title: priorityTitle,
                         symbol: prioritySymbol,
                         showsLabel: showsLabels,
                         width: cellWidth,
-                        onResetPrioritiesToGlobal: onResetPrioritiesToGlobal
+                        followsSharedPriorities: followsSharedPriorities,
+                        onSetFollowsSharedPriorities: onSetFollowsSharedPriorities
                     )
                 } else {
                     MinerStatusCell(
@@ -420,23 +424,22 @@ struct MinerStatusCluster: View {
     }
 }
 
-/// Custom priority lists are created and edited in the Web UI. The native
-/// header only offers a way to discard that override and return to the shared
-/// global order.
-private struct MinerPriorityResetMenu: View {
+/// Priorities are a switch: follow the shared list, or mine any available
+/// campaign without a priority order.
+private struct MinerPrioritySwitchMenu: View {
     let title: String
     let symbol: String
     let showsLabel: Bool
     let width: CGFloat
-    let onResetPrioritiesToGlobal: () -> Void
+    let followsSharedPriorities: Bool
+    let onSetFollowsSharedPriorities: (Bool) -> Void
 
     var body: some View {
         Menu {
-            Button(role: .destructive) {
-                onResetPrioritiesToGlobal()
-            } label: {
-                Label("Reset to Shared", systemImage: "arrow.counterclockwise")
-            }
+            Toggle("Follow Shared Priorities", isOn: Binding(
+                get: { followsSharedPriorities },
+                set: { onSetFollowsSharedPriorities($0) }
+            ))
         } label: {
             MinerStatusCell(
                 label: "Priorities",
@@ -452,8 +455,8 @@ private struct MinerPriorityResetMenu: View {
         }
         .menuStyle(.borderlessButton)
         .contentShape(Rectangle())
-        .accessibilityLabel("Priority mode: \(title)")
-        .accessibilityHint("Reset this miner's custom priorities to the global list")
+        .accessibilityLabel("Priorities: \(title)")
+        .accessibilityHint("Choose whether this miner follows the shared priority list")
     }
 }
 

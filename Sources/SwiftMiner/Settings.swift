@@ -13,42 +13,42 @@ public final class Settings {
 
     /// Selects which priority list a miner uses. Kept separately from the
     /// personal list so choosing Global does not discard someone’s own list.
+    /// Whether a miner follows the shared priority list. It is a switch: `global`
+    /// is on, `personal` is off and mines any eligible campaign without a
+    /// priority order. Per-miner game lists are retired.
     public enum AccountPrioritySource: String, Codable, Sendable, CaseIterable {
         case global
+        /// Retired "Hybrid" mode. Still decodable so stored settings and older
+        /// SwiftBot payloads load, but always read back as `global`.
         case globalAndPersonal
         case personal
+
+        /// The switch position this source represents.
+        public var normalized: AccountPrioritySource { self == .personal ? .personal : .global }
+
+        public var followsSharedPriorities: Bool { normalized == .global }
 
         /// Canonical user-facing name, shared by the app and the web dashboard
         /// so neither can drift into its own wording. The raw values are
         /// deliberately left alone: they are persisted, sent over the API and
         /// echoed by SwiftBot, and this is a presentation change only.
         public var displayName: String {
-            switch self {
-            case .global: return "Shared"
-            case .globalAndPersonal: return "Hybrid"
-            case .personal: return "Personal"
-            }
+            followsSharedPriorities ? "Shared" : "Off"
         }
 
         /// The name with its noun, for headings and summaries.
-        public var displayTitle: String { "\(displayName) Priorities" }
+        public var displayTitle: String {
+            followsSharedPriorities ? "Shared Priorities" : "Priorities Off"
+        }
 
-        /// One line on what the mode actually does. Hybrid is an order, not a
-        /// blend, so the wording says which list wins.
         public var summary: String {
-            switch self {
-            case .global: return "Uses the shared priority list."
-            case .globalAndPersonal: return "Your priorities first, then Shared."
-            case .personal: return "Uses only your own priorities."
-            }
+            followsSharedPriorities
+                ? "Follows the shared priority list."
+                : "Mines any available campaign without a priority order."
         }
 
         public var symbolName: String {
-            switch self {
-            case .global: return "globe"
-            case .globalAndPersonal: return "point.3.connected.trianglepath.dotted"
-            case .personal: return "person"
-            }
+            followsSharedPriorities ? "globe" : "circle.slash"
         }
     }
     

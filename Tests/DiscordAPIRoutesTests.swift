@@ -179,30 +179,23 @@ final class DiscordAPIRoutesTests: XCTestCase {
         XCTAssertNotNil(payload["expiresAt"] as? String)
     }
 
-    func testPriorityUpdateRequiresRegisteredUserAndDelegates() async throws {
+    func testPrioritisingAGameIsRetired() async throws {
         let harness = try await RouteHarness()
-        try await harness.registerUser(discordUserId)
-        let recorder = PriorityUpdateRecorder()
-        await harness.routes.setOnPrioritiseGame { discordUserId, accountId, gameName in
-            await recorder.record(discordUserId: discordUserId, accountId: accountId, gameName: gameName)
-            return [gameName, "THE FINALS"]
-        }
-
-        let response = await harness.router.handle(HTTPRequest(
+        let request = HTTPRequest(
             method: "POST",
             path: "/v1/users/\(discordUserId)/miners/account-1/priorities",
             headers: [:],
             body: #"{"game_name":"Black Ops 7","placement":"top"}"#.data(using: .utf8)!
-        ))
+        )
 
-        XCTAssertEqual(response.statusCode, 200)
-        let priorityGames = await recorder.games()
-        XCTAssertEqual(priorityGames, ["Black Ops 7"])
+        let unregistered = await harness.router.handle(request)
+        XCTAssertEqual(unregistered.statusCode, 404)
+
+        try await harness.registerUser(discordUserId)
+        let response = await harness.router.handle(request)
+        XCTAssertEqual(response.statusCode, 409)
         let payload = try decodeJSON(response.body)
-        XCTAssertEqual(payload["prioritised"] as? Bool, true)
-        XCTAssertEqual(payload["account_id"] as? String, "account-1")
-        XCTAssertEqual(payload["game_name"] as? String, "Black Ops 7")
-        XCTAssertEqual(payload["priority_games"] as? [String], ["Black Ops 7", "THE FINALS"])
+        XCTAssertEqual(payload["error"] as? String, "personal_priorities_disabled")
     }
 
     func testGameSearchReturnsTwitchGamesAndRejectsShortQueries() async throws {
@@ -521,18 +514,6 @@ private actor LinkWarningPauseRecorder {
 
     func callCount() -> Int {
         calls.count
-    }
-
-    func games() -> [String] {
-        calls.map(\.gameName)
-    }
-}
-
-private actor PriorityUpdateRecorder {
-    private var calls: [(discordUserId: String, accountId: String, gameName: String)] = []
-
-    func record(discordUserId: String, accountId: String, gameName: String) {
-        calls.append((discordUserId, accountId, gameName))
     }
 
     func games() -> [String] {

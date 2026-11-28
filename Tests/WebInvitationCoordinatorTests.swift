@@ -192,6 +192,72 @@ final class WebInvitationCoordinatorTests: XCTestCase {
         XCTAssertEqual(harness.addedAccountIds, ["twitch-friend"])
     }
 
+    func testTwitchEndingTheFlowAtItsDeadlineReadsAsExpiredNotFailed() async throws {
+        let harness = Harness()
+        let twitch = Gate()
+        harness.startDeviceFlow = {
+            WebInvitationCoordinator.DeviceFlow(userCode: "WAITCODE", expiresIn: 1800, waitForAccount: {
+                await twitch.wait()
+                throw URLError(.timedOut)
+            })
+        }
+        let coordinator = harness.makeCoordinator()
+        let invitation = try await coordinator.createInvitation()
+
+        // Twitch reports the dead code a few seconds before our own deadline passes.
+        harness.clock = harness.clock.addingTimeInterval(1800 - 5)
+        twitch.open()
+        let status = try await waitForTerminalStatus(coordinator, id: invitation.id)
+        XCTAssertEqual(status.status, .expired)
+    }
+
+    func testEarlyDeviceFlowErrorIsAFailure() async throws {
+        let harness = Harness()
+        harness.startDeviceFlow = {
+            WebInvitationCoordinator.DeviceFlow(userCode: "WAITCODE", expiresIn: 1800, waitForAccount: {
+                throw URLError(.userAuthenticationRequired)
+            })
+        }
+        let coordinator = harness.makeCoordinator()
+        let invitation = try await coordinator.createInvitation()
+        let status = try await waitForTerminalStatus(coordinator, id: invitation.id)
+        XCTAssertEqual(status.status, .failed)
+    }
+
+    func testConnectedAccountPicksUpItsPictureOnALaterPoll() async throws {
+        let harness = Harness()
+        let account = Account(
+            id: "twitch-friend", username: "friend", accessToken: "a", refreshToken: "r",
+            tokenExpiry: Date().addingTimeInterval(3600), scopes: []
+        )
+        harness.startDeviceFlow = {
+            WebInvitationCoordinator.DeviceFlow(userCode: "ABCDEFGH", expiresIn: 1800, waitForAccount: { account })
+        }
+        let coordinator = harness.makeCoordinator()
+        let invitation = try await coordinator.createInvitation()
+
+        let connected = try await waitForTerminalStatus(coordinator, id: invitation.id)
+        XCTAssertEqual(connected.status, .connected)
+        XCTAssertNil(connected.connectedAccount?.profileImageURL)
+
+        harness.avatars["twitch-friend"] = URL(string: "http://insecure.example/friend.png")
+        let insecure = try await coordinator.invitation(id: invitation.id)
+        XCTAssertNil(insecure.connectedAccount?.profileImageURL, "Only HTTPS pictures reach the dashboard")
+
+        harness.avatars["twitch-friend"] = URL(string: "https://static-cdn.jtvnw.net/user/friend.png")
+        let later = try await coordinator.invitation(id: invitation.id)
+        XCTAssertEqual(later.connectedAccount?.profileImageURL, "https://static-cdn.jtvnw.net/user/friend.png")
+    }
+
+    private func waitForTerminalStatus(_ coordinator: WebInvitationCoordinator, id: String) async throws -> WebInvitation {
+        var current = try await coordinator.invitation(id: id)
+        for _ in 0..<200 where current.status == .pending {
+            await Task.yield()
+            current = try await coordinator.invitation(id: id)
+        }
+        return current
+    }
+
     // MARK: - Helpers
 
     private func assertThrows<T>(
@@ -248,6 +314,7 @@ private final class Harness {
     var clock = Date(timeIntervalSince1970: 1_800_000_000)
     private(set) var deliveredTo: [String] = []
     private(set) var addedAccountIds: [String] = []
+    var avatars: [String: URL] = [:]
 
     nonisolated static func flowThatNeverConnects() -> WebInvitationCoordinator.DeviceFlow {
         WebInvitationCoordinator.DeviceFlow(userCode: "WAITCODE", expiresIn: 1800, waitForAccount: {
@@ -273,6 +340,7 @@ private final class Harness {
             },
             isMined: { [unowned self] accountId in self.addedAccountIds.contains(accountId) },
             addAccount: { [unowned self] account in self.addedAccountIds.append(account.id) },
+            profileImageURL: { [unowned self] accountId in self.avatars[accountId] },
             now: { [unowned self] in self.clock }
         ))
     }

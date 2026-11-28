@@ -35,6 +35,13 @@ extension WebDashboardAssets {
     let invitationBusy = false;
     let invitationMessage = '';
     let invitationError = false;
+    let invitationMethod = null;
+    let invitationRecipientId = '';
+    let invitationClockTimer = null;
+    let invitationPollTimer = null;
+    let invitationPollController = null;
+    let invitationMonitorGeneration = 0;
+    let invitationAvatarPolls = {id:null, remaining:3};
     let OPERATOR_MINERS = [];
     let OPERATOR_STATE = { selectedMinerId: null };
 
@@ -327,7 +334,7 @@ extension WebDashboardAssets {
         const isCompleted = pct >= 100;
         const ends = endsIn(c.endsAt);
         const metaStatus = isCompleted
-          ? '<span style="color:var(--green);font-weight:600;">Ready to claim!</span>'
+          ? '<span style="color:var(--green);font-weight:600;">Drop earned</span>'
           : `<span>Mining${ends ? ' · ' + ends : ''}</span>`;
         return `
           <div class="hero-progress"${styleAttr}>
@@ -399,7 +406,8 @@ extension WebDashboardAssets {
       const current = Number(pr.current || 0);
       const required = Number(pr.required || 0);
       const unit = String(pr.unit || '');
-      if (pct >= 100) return 'Ready to claim';
+      // SwiftMiner claims earned drops itself, so there is nothing to prompt.
+      if (pct >= 100) return 'Drop earned';
       const left = required - current;
       if (left > 0 && /^min/i.test(unit)) return `${left} min remaining`;
       if (left > 0 && unit) return `${left} ${unit} remaining`;
@@ -702,9 +710,6 @@ extension WebDashboardAssets {
       if (action.includes('link_account') && SESSION && SESSION.provider === 'discord' && !(PROJ && PROJ.account)) {
         buttons += '<button class="btn-secondary issue-action" data-action="activation">Link Twitch</button>';
       }
-      if (is.game) {
-        buttons += `<button class="btn-secondary issue-action" data-action="priority-game" data-game="${esc(is.game)}" ${PROJ && PROJ.account ? '' : 'disabled'}>Prioritise</button>`;
-      }
       if (action.includes('ignore_campaign') && is.campaignId) {
         buttons += `<button class="btn-secondary issue-action" data-action="ignore" data-campaign="${esc(is.campaignId)}" data-scope="campaign">Ignore campaign</button>`;
       }
@@ -792,7 +797,8 @@ extension WebDashboardAssets {
     }
 
     function prioritySourceOf(p) {
-      return (p && p.prioritySource) || (p && p.includesGlobalPriorityGames === false ? 'personal' : 'global');
+      const source = (p && p.prioritySource) || (p && p.includesGlobalPriorityGames === false ? 'personal' : 'global');
+      return source === 'personal' ? 'personal' : 'global';
     }
 
     /// The one place the dashboard turns the shared list's owner into words.
@@ -811,30 +817,57 @@ extension WebDashboardAssets {
       return handle ? `Set by ${handle}` : 'Using shared priorities';
     }
 
-    /// Menu copy for the three sources. Each names the person whose list is
-    /// involved, and falls back to "shared" when there is no name to use.
-    function prioritySourceOptions(p) {
-      const handle = sharedPriorityHandle(p);
-      return [
-        { value: 'global', name: 'Shared', detail: handle ? `Uses priorities set by ${handle}` : 'Uses shared priorities' },
-        { value: 'globalAndPersonal', name: 'Hybrid', detail: handle ? `Your priorities first, then ${handle}’s` : 'Your priorities first, then shared' },
-        { value: 'personal', name: 'Personal', detail: 'Only your priorities' }
-      ];
+    function priorityFollowSwitch(p) {
+      const following = prioritySourceOf(p) === 'global';
+      return `<div class="priority-follow"><div><span id="priorityfollowlabel">Follow shared priorities</span><p>${following ? 'Uses the shared game list.' : 'Mines any eligible campaign.'}</p></div><button class="priority-switch" id="followsharedpriorities" type="button" role="switch" aria-checked="${following}" aria-labelledby="priorityfollowlabel"><span aria-hidden="true"></span></button></div><p class="savemsg" id="prioritysavemsg" role="status"></p>`;
     }
 
     /// The games this miner's configuration actually queues, so the preview
     /// shows the effective list rather than always the operator's one.
     function priorityPreviewGames(p) {
-      const source = prioritySourceOf(p);
-      if (source === 'personal') return (p.personalPriorityGames || []).slice();
-      if (source === 'globalAndPersonal') return (p.priorityGames || []).slice();
-      return globalPriorityGames(p);
+      return prioritySourceOf(p) === 'global' ? globalPriorityGames(p) : [];
+    }
+
+    /// With shared priorities off there is no list to show, so the card shows
+    /// what this miner has actually been earning: the game it's on now, then
+    /// games from its own claim history, newest first. Read-only history.
+    function minedGames(p) {
+      const seen = new Set();
+      const games = [];
+      const add = (name, art) => {
+        const label = String(name || '').trim();
+        const key = label.toLowerCase();
+        if (!label || seen.has(key)) return;
+        seen.add(key);
+        games.push({ name: label, art: typeof art === 'string' && art.toLowerCase().startsWith('https://') ? art : '' });
+      };
+      if (p && p.activeCampaign) add(p.activeCampaign.game, p.activeCampaign.boxArtURL);
+      ((p && p.recentCompletedCampaigns) || []).forEach(c => add(c.game, c.boxArtURL));
+      return games;
+    }
+
+    function minedGamesPreview(p) {
+      const games = minedGames(p);
+      if (!games.length) return '<div class="empty-activity">Nothing mined yet. This miner will pick up any available campaign.</div>';
+      const tiles = games.slice(0, PRIORITY_PREVIEW_LIMIT).map(g =>
+        `<figure><img alt="" data-game="${esc(g.name)}" data-art="${esc(g.art || campaignArtworkURL(g.name))}"><figcaption>${esc(g.name)}</figcaption></figure>`
+      ).join('');
+      const extra = Math.max(0, games.length - PRIORITY_PREVIEW_LIMIT);
+      return `
+        <div class="priority-preview">
+          <div class="global-priority-artwork">${tiles}${extra ? `<span class="priority-art-more">+${extra} more</span>` : ''}</div>
+          <div class="priority-preview-meta">
+            <span class="priority-preview-count">${games.length} ${games.length === 1 ? 'game' : 'games'} mined</span>
+          </div>
+        </div>
+      `;
     }
 
     /// A bounded collection preserves queue order and portrait game artwork.
     const PRIORITY_PREVIEW_LIMIT = 4;
 
     function priorityPreview(p) {
+      if (prioritySourceOf(p) !== 'global') return minedGamesPreview(p);
       const games = priorityPreviewGames(p);
       if (!games.length) return '<div class="empty-activity">No priority games selected.</div>';
       const tiles = games.slice(0, PRIORITY_PREVIEW_LIMIT).map((g, i) =>
@@ -842,11 +875,7 @@ extension WebDashboardAssets {
       ).join('');
       const extra = Math.max(0, games.length - PRIORITY_PREVIEW_LIMIT);
       const source = prioritySourceOf(p);
-      const globalCount = globalPriorityGames(p).length;
-      const personalCount = (p.personalPriorityGames || []).length;
-      const count = source === 'globalAndPersonal'
-        ? `${globalCount} shared · ${personalCount} personal`
-        : `${games.length} ${games.length === 1 ? 'game' : 'games'}`;
+      const count = `${games.length} ${games.length === 1 ? 'game' : 'games'}`;
       const attribution = source === 'personal' ? '' : sharedPriorityAttribution(p);
       return `
         <div class="priority-preview">
@@ -857,30 +886,6 @@ extension WebDashboardAssets {
           </div>
         </div>
       `;
-    }
-
-    /// Reading of the current source: a name and an icon, not a control. The
-    /// long name titles the menu; the short one labels the compact button.
-    function prioritySourceSummary(source) {
-      if (source === 'personal') {
-        return {
-          short: 'Personal',
-          name: 'Personal Priorities',
-          icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"></circle><path d="M4 21a8 8 0 0 1 16 0"></path></svg>`
-        };
-      }
-      if (source === 'globalAndPersonal') {
-        return {
-          short: 'Hybrid',
-          name: 'Hybrid Priorities',
-          icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 9 5-9 5-9-5 9-5Z"></path><path d="m3 13 9 5 9-5"></path></svg>`
-        };
-      }
-      return {
-        short: 'Shared',
-        name: 'Shared Priorities',
-        icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M3 12h18"></path><path d="M12 3a15 15 0 0 1 0 18a15 15 0 0 1 0-18Z"></path></svg>`
-      };
     }
 
     function globalPrioritiesModal(p) {
@@ -940,77 +945,6 @@ extension WebDashboardAssets {
 
     /// Move / remove for one row. Move Up is disabled at the top, Move Down at
     /// the bottom, and both when there is nothing to reorder against.
-    function rowMenu(i, count) {
-      const first = i === 0;
-      const last = i === count - 1;
-      const single = count <= 1;
-      return `<div class="row-menu" role="menu">
-        <button class="row-menu-item" role="menuitem" data-row-move="up" ${first || single ? 'disabled' : ''}>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"></path></svg>
-          Move Up
-        </button>
-        <button class="row-menu-item" role="menuitem" data-row-move="down" ${last || single ? 'disabled' : ''}>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M6 13l6 6 6-6"></path></svg>
-          Move Down
-        </button>
-        <div class="row-menu-sep" role="separator"></div>
-        <button class="row-menu-item danger" role="menuitem" data-row-remove>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"></path></svg>
-          Remove from Priorities
-        </button>
-      </div>`;
-    }
-
-    /// This miner's own priority list, as an ordered queue rather than a bag of
-    /// tags: position *is* priority here, so it is numbered and reorderable.
-    /// Rendered inside the Priorities card and replaced in place by
-    /// refreshPersonalDOM while a save is in flight.
-    function personalCard(p) {
-      const source = prioritySource || 'global';
-      if (source === 'global') return '';
-      const count = personal.length;
-      const reorderable = count > 1;
-      let rows = '';
-      personal.forEach((g, i) => {
-        rows += `
-          <li class="priority-row" data-i="${i}"${reorderable ? ' draggable="true"' : ''}>
-            <span class="priority-rank">${i + 1}</span>
-            <img class="priority-row-art" alt="" data-game="${esc(priorityLabel(p, g))}"${priorityFamily(p, g) ? ' data-family="1"' : ''} data-art="${esc(personalArtworkURL(p, g))}">
-            <span class="priority-row-name">${esc(priorityLabel(p, g))}</span>${wildcardBadge(p, g)}
-            <button class="priority-row-btn priority-row-menu-btn" type="button" data-menu-i="${i}"
-                    aria-label="Actions for ${esc(priorityLabel(p, g))}" aria-haspopup="menu" aria-expanded="${personalMenuIndex === i}">
-              <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.7"></circle><circle cx="12" cy="12" r="1.7"></circle><circle cx="19" cy="12" r="1.7"></circle></svg>
-            </button>
-            ${personalMenuIndex === i ? rowMenu(i, count) : ''}
-          </li>`;
-      });
-      // The picker is only on screen while it is being used; the rest of the
-      // time, adding a game is one quiet line.
-      const adder = personalAddOpen
-        ? `<div class="priority-add-open">
-             <input id="addgame" placeholder="Search for a game…" autocapitalize="words" autocomplete="off" list="gamesuggest" aria-label="Search for a game to prioritise">
-             <button class="priority-add-cancel" id="canceladdgame" type="button">Cancel</button>
-           </div>
-           <div class="priority-results" id="priority-results"></div>`
-        : `<button class="priority-add" id="openaddgame" type="button">
-             <span class="priority-add-plus" aria-hidden="true">+</span> Add game
-           </button>`;
-      return `<div class="priority-personal" id="priorities-personal">
-        <div class="priority-personal-head">
-          <span class="priority-personal-label">Your priorities</span>
-          ${count ? `<span class="section-note">${count} ${count === 1 ? 'game' : 'games'}</span>` : ''}
-        </div>
-        ${rows ? `<ol class="priority-rows" id="priority-rows">${rows}</ol>` : '<div class="priority-empty">No personal priorities added.</div>'}
-        ${adder}
-        <datalist id="gamesuggest"></datalist>
-        <div class="savemsg" id="savemsg"></div>
-      </div>`;
-    }
-
-    /// Exclusions are the other half of "how has this miner been told to
-    /// choose", so they belong in the Priorities card — but they are a per-miner
-    /// rule, and a miner on the shared list has none of its own to show. They
-    /// are summarised rather than listed as rows: an exclusion has no rank.
     function exclusionsRow(p) {
       if (!(p && p.account && p.account.twitchAccountId)) return '';
       if (prioritySourceOf(p) === 'global') return '';
@@ -1032,52 +966,9 @@ extension WebDashboardAssets {
     /// cards describing one decision.
     function prioritiesCard(p) {
       const source = prioritySourceOf(p);
-      const editable = hasMultipleConfiguredMiners(p);
       const explainer = source === 'global'
-        ? 'Your next games, in priority order.'
-        : source === 'globalAndPersonal'
-          ? 'Your priorities run first, then the shared list.'
-          : 'Your miner uses only your own list.';
-      const summary = prioritySourceSummary(source);
-      const check = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"></path></svg>`;
-      const option = (value, name, detail) => {
-        const chosen = source === value;
-        return `<button type="button" class="source-option${chosen ? ' active' : ''}" data-priority-source="${value}" role="menuitemradio" aria-checked="${chosen}">
-          <span class="source-option-icon" aria-hidden="true">${prioritySourceSummary(value).icon}</span>
-          <span class="source-option-copy">
-            <span class="source-option-name">${esc(name)}</span>
-            <span class="source-option-detail">${esc(detail)}</span>
-          </span>
-          <span class="source-option-check" aria-hidden="true">${chosen ? check : ''}</span>
-        </button>`;
-      };
-      // A layered menu, rendered up front and revealed in place: changing the
-      // source must never resize the card or push the page around under the
-      // reader's cursor.
-      const options = prioritySourceOptions(p);
-      const menu = `<div class="source-menu" id="prioritysourcemenu" role="menu" aria-label="Priority Source" hidden>
-            ${option('global', options[0].name, options[0].detail)}
-            ${option('globalAndPersonal', options[1].name, options[1].detail)}
-            ${option('personal', options[2].name, options[2].detail)}
-          </div>`;
-      const picker = `
-        <div class="priority-source">
-          <span class="priority-source-label" id="prioritysourcelabel">Priority Source</span>
-          ${editable
-            ? `<button class="priority-source-btn" id="changeprioritysource" type="button"
-                       aria-haspopup="menu" aria-expanded="false" aria-describedby="prioritysourcelabel">
-                 <span class="priority-source-icon" aria-hidden="true">${summary.icon}</span>
-                 <span class="priority-source-name">${esc(summary.short)}</span>
-                 <span class="priority-source-caret" aria-hidden="true">
-                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg>
-                 </span>
-               </button>
-               ${menu}`
-            : `<span class="priority-source-static">
-                 <span class="priority-source-icon" aria-hidden="true">${summary.icon}</span>
-                 <span class="priority-source-name">${esc(summary.short)}</span>
-               </span>`}
-        </div>`;
+        ? 'Your next games, in shared priority order.'
+        : 'Shared priorities are off, so this miner mines any eligible campaign. Games it has earned drops in:';
       const preview = priorityPreview(p);
       const viewLink = `
         <div class="section-foot">
@@ -1089,15 +980,14 @@ extension WebDashboardAssets {
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
           </span>
           <div class="section-title"><h3>Priorities</h3></div>
-          ${picker}
         </div>
+        ${priorityFollowSwitch(p)}
         <div class="priorities-body">
           <p class="priorities-explainer">${explainer}</p>
           ${preview}
         </div>
-        ${personalCard(p)}
         ${exclusionsRow(p)}
-        ${viewLink}
+        ${source === 'global' ? viewLink : ''}
       </section>`;
     }
 
@@ -1260,7 +1150,6 @@ extension WebDashboardAssets {
             <div class="title">${esc(c.game)}</div>
             <div class="details">${esc(c.dropCount || 0)} drops${gatedDetail}${when ? ' · ' + esc(when) : ''}</div>
           </div>
-          <button class="btn-secondary campaign-priority" data-game="${esc(c.game)}" ${accountId ? '' : 'disabled'}>${priorityRuleIndex(p, personal, c.game) >= 0 ? 'Prioritised' : 'Prioritise'}</button>
         </div>`;
       }
       return `<div class="modal-backdrop" id="campaignsmodal">
@@ -1273,7 +1162,6 @@ extension WebDashboardAssets {
             <button class="btn-secondary" id="closecampaigns" type="button">Close</button>
           </div>
           <div class="campaign-list">${rows || '<div class="muted">No campaigns are available right now.</div>'}</div>
-          ${accountId ? '' : '<div class="muted" style="font-size:12px;margin-top:10px">Link Twitch before setting priorities.</div>'}
         </section>
       </div>`;
     }
@@ -1333,6 +1221,7 @@ extension WebDashboardAssets {
           <div class="section-title"><h3>Subscription required</h3></div>
           <span class="section-note">${campaigns.length} ${campaigns.length === 1 ? 'campaign' : 'campaigns'}</span>
         </div>
+        <p class="section-explainer">These drops only unlock with a paid subscription to a participating channel. SwiftMiner can't earn them by watching, so it skips them.</p>
         <div class="campaign-list">${rows}</div>
       </section>`;
     }
@@ -1347,18 +1236,31 @@ extension WebDashboardAssets {
       if (!Array.isArray(c.rewards) || !c.rewards.length) return '';
       return `<ul class="completed-rewards" aria-label="Campaign rewards">${c.rewards.map(r => {
         const name = String(r.name || 'Reward');
-        const state = r.isClaimed === true ? 'Claimed' : r.isClaimable === true ? 'Ready to claim' : 'Unclaimed';
-        const kind = r.isClaimed === true ? 'claimed' : r.isClaimable === true ? 'claimable' : 'unclaimed';
+        // An earned reward is claimed automatically; a gated one can only be
+        // unlocked by a paid subscription, which watching can't provide.
+        const kind = r.isClaimed === true ? 'claimed' : r.isClaimable === true ? 'earned' : r.requiresSubscription === true ? 'subscription' : 'unclaimed';
+        const state = { claimed: 'Claimed', earned: 'Earned', subscription: 'Needs a sub', unclaimed: 'Not earned' }[kind];
         let art = '';
         try {
           const url = new URL(r.imageURL);
           if (url.protocol === 'https:') art = url.href;
         } catch (_) {}
         return `<li class="completed-reward is-${kind}" title="${esc(name + ' · ' + state)}">
-          <div class="reward-thumbnail"><span class="reward-placeholder" aria-hidden="true">✧</span>${art ? `<img alt="" loading="lazy" referrerpolicy="no-referrer" data-reward-art="${esc(art)}">` : ''}<span class="reward-mark" aria-hidden="true">${kind === 'claimed' ? '✓' : kind === 'claimable' ? '•' : '−'}</span></div>
+          <div class="reward-thumbnail"><span class="reward-placeholder" aria-hidden="true">✧</span>${art ? `<img alt="" loading="lazy" referrerpolicy="no-referrer" data-reward-art="${esc(art)}">` : ''}<span class="reward-mark" aria-hidden="true">${kind === 'claimed' || kind === 'earned' ? '✓' : kind === 'subscription' ? '$' : '−'}</span></div>
           <span class="reward-name">${esc(name)}</span><span class="reward-state">${state}</span>
         </li>`;
       }).join('')}</ul>`;
+    }
+
+    /// Rewards left unclaimed only because they need a paid subscription are
+    /// not something more watching will fix, so the row says so plainly.
+    function subscriptionNote(c) {
+      if (!Array.isArray(c.rewards)) return '';
+      const remaining = c.rewards.filter(r => r.isClaimed !== true && r.isClaimable !== true);
+      const gated = remaining.filter(r => r.requiresSubscription === true).length;
+      if (!gated) return '';
+      const all = gated === remaining.length;
+      return `<p class="completed-sub-note">${all ? (gated === 1 ? 'The remaining reward needs' : 'The remaining rewards need') : `${gated} ${gated === 1 ? 'reward needs' : 'rewards need'}`} a paid Twitch subscription to a participating channel. Watching can't unlock ${gated === 1 ? 'it' : 'them'}.</p>`;
     }
 
     function completedRow(c) {
@@ -1371,6 +1273,7 @@ extension WebDashboardAssets {
         <div class="completed-copy">
           <h3 class="completed-title">${completedTitle(c)}</h3>
           <div class="completed-when">${claimed} / ${total} rewards claimed${when ? ' · ' + esc(when) : ''}</div>
+          ${subscriptionNote(c)}
         </div>
         <span class="completion-state${complete ? ' is-complete' : ''}">${complete ? '✓ Completed' : 'Partially claimed'}</span>
         ${completedRewards(c)}
@@ -1489,15 +1392,16 @@ extension WebDashboardAssets {
       });
     }
 
-    function operatorBackCard(p) {
+    // Operators reach the fleet from the account menu, keeping the miner header uncluttered.
+    function operatorBackMenuItem(p) {
       if (!OPERATOR_MINERS.length) return '';
-      return `<button class="detail-back" id="backoverview" type="button" aria-label="Back to all miners">‹ All Miners</button>`;
+      return `<button class="account-menu-item" id="backoverview" type="button" role="menuitem">‹ All miners</button>`;
     }
 
     function accountRemovalMenuItem(p) {
       if (!SESSION || !(p && p.account && p.account.twitchAccountId)) return '';
       if (SESSION.provider === 'local' && !SESSION.allows_operator_account_removal) return '';
-      return `<button class="account-menu-item account-remove" id="removeaccount" role="menuitem" data-remove-account-id="${esc(p.account.twitchAccountId)}" type="button">Remove account…</button>`;
+      return `<button class="account-menu-item account-remove" id="removeaccount" role="menuitem" data-remove-account-id="${esc(p.account.twitchAccountId)}" type="button">Disconnect Twitch…</button>`;
     }
 
     function accountRemovalUsesLegacyAndroidSignIn() {
@@ -1517,7 +1421,7 @@ extension WebDashboardAssets {
         <section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="accountremovaltitle" tabindex="-1">
           <div class="modal-header">
             <div class="copy">
-              <div class="modal-title" id="accountremovaltitle">Remove your SwiftMiner account?</div>
+              <div class="modal-title" id="accountremovaltitle">Disconnect Twitch from SwiftMiner?</div>
               <div class="modal-subtitle">This stops mining, removes this account from SwiftMiner, and revokes its Twitch authorization. It does not delete your Twitch account.</div>
             </div>
           </div>
@@ -1527,7 +1431,7 @@ extension WebDashboardAssets {
           <div class="savemsg err" id="removalerror" role="alert"></div>
           <div class="modal-actions">
             <button class="btn-secondary" id="cancelaccountremoval" type="button">Cancel</button>
-            <button class="btn-primary btn-danger" id="confirmaccountremoval" type="button" disabled>Remove account</button>
+            <button class="btn-primary btn-danger" id="confirmaccountremoval" type="button" disabled>Disconnect Twitch</button>
           </div>
         </section>
       </div>`;
@@ -1609,7 +1513,6 @@ extension WebDashboardAssets {
       PROJ = p;
       // A re-render replaces the menu's nodes; close it first so its document
       // listeners are not left pointing at detached elements.
-      if (prioritySourceMenuClose) prioritySourceMenuClose();
       if (needsOnboarding(p)) {
         renderOnboarding(p);
         return;
@@ -1621,16 +1524,17 @@ extension WebDashboardAssets {
       const checked = agoText((p.diagnostics && (p.diagnostics.lastCampaignRefreshAt || p.diagnostics.lastSuccessfulPollAt)) || '');
       const dashboard = `<div class="account-status-header">${minerIdentity(p)}<div class="account-status-body">${minerStateCard(p)}${checked && (p.activeCampaign || ['offline', 'error', 'blocked', 'notConfigured', 'waiting'].includes(getStatusConfig(p).kind) || ['campaign', 'unranked'].includes(upNextDecision(p).kind)) ? `<p class="last-checked muted">Checked ${esc(checked)}</p>` : ''}</div></div>${activationCard(p)}<div class="dashboard-grid">${prioritiesCard(p)}${dropsCard(p)}</div>${issuesCard(p)}${subscriptionRequiredCard()}`;
       $('app').innerHTML = `<main class="miner-detail">${isDropsPage ? completedDropsPageHTML(p) : dashboard}${globalPrioritiesModalOpen ? globalPrioritiesModal(p) : ''}${campaignsModalOpen ? campaignsModal(p) : ''}${exclusionsModalOpen ? exclusionsModal(p) : ''}${accountRemovalModalOpen ? accountRemovalModal() : ''}</main>`;
-      const oldRemoval = $('removeaccount');
-      if (oldRemoval) oldRemoval.remove();
+      for (const id of ['removeaccount', 'backoverview']) {
+        const old = $(id);
+        if (old) old.remove();
+      }
       $('accountmenu').insertAdjacentHTML('afterbegin', accountRemovalMenuItem(p));
-      setNavBack(isDropsPage ? '<button class="detail-back" id="backdashboard" type="button">‹ Dashboard</button>' : operatorBackCard(p));
+      $('accountmenu').insertAdjacentHTML('afterbegin', operatorBackMenuItem(p));
+      setNavBack(isDropsPage ? '<button class="detail-back" id="backdashboard" type="button">‹ Dashboard</button>' : '');
       hydrateArt();
       wireActivation();
       wireOperatorBack();
       wireIssues();
-      wireCampaigns();
-      wirePersonal();
       wirePrioritySource();
       const viewGlobalPriorities = $('viewglobalpriorities');
       if (viewGlobalPriorities) viewGlobalPriorities.addEventListener('click', () => {
@@ -1671,236 +1575,41 @@ extension WebDashboardAssets {
       });
     }
 
-    function movePersonal(from, to) {
-      if (from === to || from < 0 || to < 0 || from >= personal.length || to >= personal.length) return;
-      const [moved] = personal.splice(from, 1);
-      personal.splice(to, 0, moved);
-      commit();
-    }
-
-    /// Up to eight matches, so the picker stays a picker rather than a list of
-    /// every game Twitch has ever run a campaign for.
-    function personalSearchResults(query) {
-      const needle = String(query || '').trim().toLowerCase();
-      if (!needle) return [];
-      const taken = new Set(personal.map(g => g.toLowerCase()));
-      return GAMES.filter(g => {
-        const key = String(g).toLowerCase();
-        return key.includes(needle) && !taken.has(key);
-      }).slice(0, 8);
-    }
-
-    function renderPersonalResults() {
-      const box = $('priority-results');
-      const input = $('addgame');
-      if (!box || !input) return;
-      const matches = personalSearchResults(input.value);
-      if (!matches.length) {
-        box.innerHTML = input.value.trim()
-          ? '<div class="priority-empty">No matching games. Press Enter to add it anyway.</div>'
-          : '';
-        return;
-      }
-      box.innerHTML = matches.map(g => `<button class="priority-result" data-add-game="${esc(g)}" type="button">
-        <img class="priority-row-art" alt="" data-game="${esc(g)}" data-art="${esc(personalArtworkURL(PROJ, g))}">
-        <span class="priority-row-name">${esc(g)}</span>
-      </button>`).join('');
-      hydrateArt(box);
-      box.querySelectorAll('[data-add-game]').forEach(btn => {
-        btn.addEventListener('click', () => addPersonalGame(btn.dataset.addGame, 'append'));
-      });
-    }
-
-    function wirePersonal() {
-      const rows = $('priority-rows');
-      if (rows) {
-        rows.querySelectorAll('.priority-row-menu-btn').forEach(btn => {
-          btn.addEventListener('click', event => {
-            event.stopPropagation();
-            const i = Number(btn.dataset.menuI);
-            personalMenuIndex = personalMenuIndex === i ? null : i;
-            refreshPersonalDOM('', '');
-          });
-        });
-        const openMenu = rows.querySelector('.row-menu');
-        if (openMenu) {
-          const first = openMenu.querySelector('.row-menu-item:not([disabled])');
-          if (first) first.focus();
-          openMenu.addEventListener('keydown', event => {
-            if (event.key !== 'Escape') return;
-            personalMenuIndex = null;
-            refreshPersonalDOM('', '');
-          });
-          const from = personalMenuIndex;
-          openMenu.querySelectorAll('[data-row-move]').forEach(item => {
-            item.addEventListener('click', () => {
-              personalMenuIndex = null;
-              movePersonal(from, item.dataset.rowMove === 'up' ? from - 1 : from + 1);
-            });
-          });
-          const remove = openMenu.querySelector('[data-row-remove]');
-          if (remove) remove.addEventListener('click', () => {
-            personalMenuIndex = null;
-            personal.splice(from, 1);
-            commit();
-          });
-        }
-        let dragIndex = null;
-        rows.querySelectorAll('.priority-row').forEach(row => {
-          row.addEventListener('dragstart', event => {
-            dragIndex = Number(row.dataset.i);
-            row.classList.add('dragging');
-            if (event.dataTransfer) {
-              event.dataTransfer.effectAllowed = 'move';
-              // Firefox refuses to start a drag without payload.
-              event.dataTransfer.setData('text/plain', String(dragIndex));
-            }
-          });
-          row.addEventListener('dragend', () => {
-            dragIndex = null;
-            rows.querySelectorAll('.priority-row').forEach(r => r.classList.remove('dragging', 'drag-over'));
-          });
-          row.addEventListener('dragover', event => {
-            if (dragIndex === null) return;
-            event.preventDefault();
-            if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
-            row.classList.add('drag-over');
-          });
-          row.addEventListener('dragleave', () => row.classList.remove('drag-over'));
-          row.addEventListener('drop', event => {
-            event.preventDefault();
-            row.classList.remove('drag-over');
-            if (dragIndex === null) return;
-            const to = Number(row.dataset.i);
-            const from = dragIndex;
-            dragIndex = null;
-            movePersonal(from, to);
-          });
-        });
-      }
-
-      const open = $('openaddgame');
-      if (open) open.addEventListener('click', () => {
-        personalAddOpen = true;
-        refreshPersonalDOM('', '');
-        const input = $('addgame');
-        if (input) input.focus();
-      });
-      const cancel = $('canceladdgame');
-      if (cancel) cancel.addEventListener('click', () => {
-        personalAddOpen = false;
-        refreshPersonalDOM('', '');
-      });
-
-      const input = $('addgame');
-      if (!input) return;
-      input.addEventListener('input', renderPersonalResults);
-      input.addEventListener('keydown', event => {
-        if (event.key === 'Escape') {
-          event.preventDefault();
-          personalAddOpen = false;
-          refreshPersonalDOM('', '');
-          return;
-        }
-        if (event.key !== 'Enter') return;
-        event.preventDefault();
-        // A name that matched nothing is still allowed: campaigns appear before
-        // the game list catches up.
-        const first = personalSearchResults(input.value)[0];
-        addPersonalGame(first || input.value, 'append');
-      });
-      renderPersonalResults();
-    }
-
-    /// Wired once per full render: neither the menu button nor the source
-    /// buttons are replaced by the in-place personal-list refresh, so wiring
-    /// them there would stack a second listener on every save.
-    ///
-    /// The menu is a layer, not a panel. It is already in the DOM and only
-    /// revealed, so opening it moves nothing: the card keeps its height and the
-    /// cards below it stay where the reader left them. The card is lifted while
-    /// it is open, because every card is its own stacking context and a later
-    /// sibling would otherwise paint over the menu.
     function wirePrioritySource() {
-      const trigger = $('changeprioritysource');
-      const menu = $('prioritysourcemenu');
-      if (trigger && menu) {
-        const card = trigger.closest('.priorities-card');
-        const items = () => Array.from(menu.querySelectorAll('[data-priority-source]'));
-        const onPointerDown = (event) => {
-          if (menu.contains(event.target) || trigger.contains(event.target)) return;
-          closeMenu(false);
-        };
-        const onKeydown = (event) => {
-          if (event.key === 'Escape') { event.stopPropagation(); closeMenu(true); return; }
-          if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-          const list = items();
-          if (!list.length) return;
-          event.preventDefault();
-          const at = list.indexOf(document.activeElement);
-          const next = event.key === 'ArrowDown'
-            ? (at < 0 ? 0 : (at + 1) % list.length)
-            : (at <= 0 ? list.length - 1 : at - 1);
-          list[next].focus();
-        };
-        const closeMenu = (returnFocus) => {
-          if (menu.hidden) return;
-          menu.hidden = true;
-          trigger.setAttribute('aria-expanded', 'false');
-          if (card) card.classList.remove('menu-open');
-          document.removeEventListener('mousedown', onPointerDown, true);
-          document.removeEventListener('keydown', onKeydown, true);
-          prioritySourceMenuClose = null;
-          if (returnFocus) trigger.focus();
-        };
-        const openMenu = () => {
-          menu.hidden = false;
-          trigger.setAttribute('aria-expanded', 'true');
-          if (card) card.classList.add('menu-open');
-          document.addEventListener('mousedown', onPointerDown, true);
-          document.addEventListener('keydown', onKeydown, true);
-          prioritySourceMenuClose = () => closeMenu(false);
-          const chosen = menu.querySelector('[aria-checked="true"]') || items()[0];
-          if (chosen) chosen.focus();
-        };
-        trigger.addEventListener('click', () => {
-          if (menu.hidden) openMenu(); else closeMenu(true);
-        });
-      }
-      document.querySelectorAll('[data-priority-source]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          prioritySource = btn.dataset.prioritySource || 'global';
-          includeGlobalPriorities = prioritySource !== 'personal';
-          if (prioritySourceMenuClose) prioritySourceMenuClose();
-          commit();
-        });
-      });
-    }
-
-    function addPersonalGame(name, placement) {
-      name = String(name || '').trim();
-      if (!name) return;
-      if (priorityRuleIndex(PROJ, personal, name) < 0) {
-        // "Prioritise" means top of the queue; the picker appends, because the
-        // reader chose a game, not a rank.
-        if (placement === 'append') personal.push(name); else personal.unshift(name);
-      }
-      if (prioritySource === 'global') prioritySource = 'globalAndPersonal';
-      personalAddOpen = false;
-      commit();
-    }
-
-    function wireCampaigns() {
-      document.querySelectorAll('.campaign-priority').forEach(btn => {
-        btn.addEventListener('click', () => addPersonalGame(btn.dataset.game));
-      });
+      const toggle = $('followsharedpriorities');
+      if (!toggle) return;
+      toggle.onclick = async () => {
+        const follow = toggle.getAttribute('aria-checked') !== 'true';
+        const accountId = PROJ && PROJ.account && PROJ.account.twitchAccountId;
+        const message = $('prioritysavemsg');
+        if (!accountId) return;
+        toggle.disabled = true;
+        if (message) { message.textContent = 'Saving…'; message.className = 'savemsg'; }
+        try {
+          const response = await api('/me/miners/' + encodeURIComponent(accountId) + '/priorities', {
+            method:'PUT', headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({games:[], include_global_priorities:follow, priority_source:follow ? 'global' : 'personal'})
+          });
+          if (!response) return;
+          if (!response.ok) {
+            let payload = {};
+            try { payload = await response.json(); } catch (_) {}
+            throw new Error(payload.message || 'Could not save shared priorities. Please try again.');
+          }
+          await load(false);
+        } catch (error) {
+          if (message) { message.textContent = error.message; message.className = 'savemsg err'; }
+        } finally {
+          toggle.disabled = false;
+          if ($('followsharedpriorities')) $('followsharedpriorities').focus();
+        }
+      };
     }
 
     function wireIssues() {
       document.querySelectorAll('.issue-action').forEach(btn => {
         btn.addEventListener('click', async () => {
           if (btn.dataset.action === 'activation') { await startActivation(); return; }
-          if (btn.dataset.action === 'priority-game') { addPersonalGame(btn.dataset.game); return; }
           btn.disabled = true;
           const r = await api('/me/campaigns/' + encodeURIComponent(btn.dataset.campaign) + '/' + encodeURIComponent(btn.dataset.action), {
             method: 'POST',
@@ -1956,42 +1665,6 @@ extension WebDashboardAssets {
       activationTimer = setTimeout(pollActivation, wait);
     }
 
-    async function commit() {
-      refreshPersonalDOM('Saving…', '');
-      const accountId = PROJ && PROJ.account && PROJ.account.twitchAccountId;
-      if (!accountId) { refreshPersonalDOM('No miner account to save to.', 'err'); return; }
-      const r = await api('/me/miners/' + encodeURIComponent(accountId) + '/priorities', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ games: personal, include_global_priorities: includeGlobalPriorities, priority_source: prioritySource })
-      });
-      if (!r) return;
-      if (r.ok) {
-        // Re-fetch so effective/global lists reflect the change too.
-        await load(true);
-        const msg = $('savemsg'); if (msg) { msg.textContent = 'Saved'; msg.className = 'savemsg ok'; setTimeout(() => { msg.textContent = ''; }, 2000); }
-      } else {
-        let detail = 'Could not save.';
-        try { detail = (await r.json()).message || detail; } catch {}
-        refreshPersonalDOM(detail, 'err');
-      }
-    }
-
-    function refreshPersonalDOM(message, cls) {
-      const current = $('priorities-personal');
-      if (!current) return;
-      const wrapper = document.createElement('div');
-      wrapper.innerHTML = personalCard(PROJ);
-      const next = wrapper.firstElementChild;
-      if (!next) return;
-      current.replaceWith(next);
-      hydrateArt(next);
-      wirePersonal();
-      fillGameOptions();
-      const msg = $('savemsg');
-      if (msg && message) { msg.textContent = message; msg.className = 'savemsg ' + cls; }
-    }
-
     // ---------- operator overview (local sign-in) ----------
 
     function minerId(p) {
@@ -2021,22 +1694,42 @@ extension WebDashboardAssets {
       </article>`;
     }
 
+    function invitationCountdown(expiresAt, now = Date.now()) {
+      const remaining = Math.max(0, Math.ceil((Date.parse(expiresAt) - now) / 1000));
+      if (!Number.isFinite(remaining)) return '—';
+      return String(Math.floor(remaining / 60)).padStart(2, '0') + ':' + String(remaining % 60).padStart(2, '0');
+    }
+
+    function invitationStatus(invite) {
+      return invite && invite.status || '';
+    }
+
     function invitationDialog() {
       const availability = SESSION && SESSION.invitations || {};
       const invite = operatorInvitation;
-      const pending = invite && invite.status === 'pending';
-      const statuses = {pending:'Waiting for Twitch connection', connected:'Twitch account connected', expired:'Invitation expired', cancelled:'Invitation cancelled', failed:'Invitation could not be completed'};
-      const link = invite && invite.invitationURL || '';
-      return `<div class="modal-backdrop" id="invitationmodal"><section class="modal-card invitation-dialog" role="dialog" aria-modal="true" aria-labelledby="invitationtitle" tabindex="-1">
-        <div class="modal-header"><div class="copy"><div class="modal-title" id="invitationtitle">Invite someone</div><p class="modal-subtitle">Share a single-use link so someone can connect their Twitch account to SwiftMiner.</p></div><button class="modal-close" id="closeinvitation" type="button" aria-label="Close invitation">×</button></div>
-        <div class="invitation-body">
-          ${!invite ? `<div class="invitation-intro"><span class="section-icon" aria-hidden="true">↗</span><div><strong>A personal invitation link</strong><p>Valid for 30 minutes. Share it directly with the person you want to invite.</p></div></div><button id="createinvitation" class="btn-primary" type="button" ${invitationBusy ? 'disabled' : ''}><svg class="invitation-link-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7 .2l3-3a5 5 0 0 0-7-7l-1.7 1.7"></path><path d="M14 11a5 5 0 0 0-7-.2l-3 3a5 5 0 0 0 7 7l1.7-1.7"></path></svg><span>${invitationBusy ? 'Creating…' : 'Create invitation link'}</span></button>` : `<div class="invitation-status ${invite.status === 'connected' ? 'is-connected' : ''}" role="status"><strong>${esc(statuses[invite.status] || 'Invitation status unavailable')}</strong>${invite.connectedAccount ? `<p>${esc(invite.connectedAccount.username)} is ready to mine.</p>` : `<p>Expires ${esc(shortDateTime(invite.expiresAt))}</p>`}</div>
-            ${pending ? `<label class="field-label" for="invitationlink">Invitation link</label><div class="invitation-link"><input id="invitationlink" type="text" readonly value="${esc(link)}"><button id="copyinvitation" class="btn-secondary" type="button">Copy link</button></div>
-            ${availability.discordDelivery && invite.delivery !== 'discord' ? `<div class="invitation-discord"><button id="loadinvitationmembers" class="text-action" type="button" ${invitationBusy ? 'disabled' : ''}>Choose a Discord member…</button>${invitationMembers !== null ? `<label class="field-label" for="invitationmember">Server member</label><select id="invitationmember"><option value="">Select a member</option>${invitationMembers.map(m => `<option value="${esc(m.discordId)}">${esc(m.displayName || m.username || 'Member')}</option>`).join('')}</select><button id="sendinvitation" class="btn-secondary" type="button" ${invitationBusy || !invitationMembers.length ? 'disabled' : ''}>Send Discord invitation</button>${!invitationMembers.length ? '<p class="muted">No eligible members are available.</p>' : ''}` : ''}</div>` : invite.delivery === 'discord' ? `<p class="muted">Sent via Discord${invite.recipient ? ' to ' + esc(invite.recipient.displayName) : ''}.</p>` : ''}
-            <div class="invitation-actions"><button id="checkinvitation" class="btn-secondary" type="button" ${invitationBusy ? 'disabled' : ''}>Check connection</button><button id="cancelinvitation" class="text-action account-remove" type="button" ${invitationBusy ? 'disabled' : ''}>Cancel invitation</button></div>` : `<button id="newinvitation" class="btn-secondary" type="button">Create another invitation</button>`}`}
-          <p id="invitationmessage" class="savemsg${invitationError ? ' err' : ''}" role="status">${esc(invitationMessage)}</p>
-        </div>
-      </section></div>`;
+      const status = invitationStatus(invite);
+      const pending = status === 'pending';
+      const choosingMember = invitationMethod === 'discord' && (!invite || pending && invite.delivery !== 'discord');
+      const ready = pending && !choosingMember;
+      const connected = status === 'connected';
+      const account = invite && invite.connectedAccount || {};
+      const avatar = secureProfileImageURL(account.profileImageURL);
+      const linkIcon = `<svg class="invitation-link-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7 .2l3-3a5 5 0 0 0-7-7l-1.7 1.7"></path><path d="M14 11a5 5 0 0 0-7-.2l-3 3a5 5 0 0 0 7 7l1.7-1.7"></path></svg>`;
+      const sendIcon = `<svg class="invitation-link-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4 20-7Z"></path><path d="m22 2-11 11"></path></svg>`;
+      const title = connected ? 'Account connected' : ready ? (invite.delivery === 'discord' ? 'Invitation sent' : 'Invitation ready') : status === 'expired' ? 'This invitation expired' : status === 'failed' ? 'Connection unsuccessful' : status === 'cancelled' ? 'Invitation cancelled' : choosingMember ? 'Send through Discord' : 'Invite someone';
+      let body = '';
+      if (connected) {
+        body = `<div class="invitation-result"><span class="invitation-success-mark" aria-hidden="true">✓</span><div class="invitation-connected-avatar"><span aria-hidden="true">${esc(String(account.username || '?').slice(0, 2).toUpperCase())}</span>${avatar ? `<img src="${esc(avatar)}" alt="" referrerpolicy="no-referrer" data-invitation-avatar>` : ''}</div><h3>${esc(account.username || 'Twitch account')}</h3><p>Added to SwiftMiner. Mining starts automatically.</p></div><button id="doneinvitation" class="btn-primary" type="button">Done</button>`;
+      } else if (status && !pending) {
+        body = `<div class="invitation-result"><span class="section-icon" aria-hidden="true">${status === 'expired' ? '◷' : '!'}</span><p>${status === 'expired' ? 'The link is no longer valid. Create a fresh invitation to try again.' : status === 'cancelled' ? 'This link can no longer connect an account.' : 'The Twitch connection did not finish. Create a new invitation to try again.'}</p></div><button id="newinvitation" class="btn-primary" type="button">Create a new invitation</button>`;
+      } else if (choosingMember) {
+        body = `<p>Choose someone in your server. SwiftBot will send their invitation in a direct message.</p><label class="field-label" for="invitationmember">Server member</label><select id="invitationmember" ${invitationBusy ? 'disabled' : ''}><option value="">${invitationMembers === null ? 'Loading members…' : 'Select a member'}</option>${(invitationMembers || []).map(m => `<option value="${esc(m.discordId)}" ${m.discordId === invitationRecipientId ? 'selected' : ''}>${esc(m.displayName || m.username || 'Member')}</option>`).join('')}</select>${invitationMembers && !invitationMembers.length ? '<p>No eligible members are available.</p>' : ''}<button id="sendinvitation" class="btn-primary" type="button" ${invitationBusy || !invitationRecipientId ? 'disabled' : ''}>${sendIcon}<span>${invitationBusy ? 'Sending…' : 'Send invitation'}</span></button>${!invite ? '<button id="chooseinvitationmethod" class="text-action" type="button">‹ Other ways to invite</button>' : '<button id="cancelinvitation" class="text-action account-remove" type="button">Cancel invitation</button>'}`;
+      } else if (ready) {
+        body = `<div class="invitation-countdown"><span>Time remaining</span><strong id="invitationcountdown" role="timer" aria-live="off">${invitationCountdown(invite.expiresAt)}</strong></div>${invite.delivery === 'discord' ? `<div class="invitation-delivered"><span class="section-icon" aria-hidden="true">${sendIcon}</span><div><strong>Sent to ${esc(invite.recipient && invite.recipient.displayName || 'your server member')}</strong><p>Delivered by SwiftBot. This invitation is for one account.</p></div></div>` : `<label class="field-label" for="invitationlink">Invitation link</label><div class="invitation-link"><input id="invitationlink" type="text" readonly value="${esc(invite.invitationURL || '')}"><button id="copyinvitation" class="btn-secondary" type="button">${linkIcon}<span>Copy link</span></button></div><p>Share this single-use link directly with the person you want to invite.</p>`}<div class="invitation-waiting" role="status"><span class="invitation-spinner" aria-hidden="true"></span>Waiting for them to connect…</div><button id="cancelinvitation" class="text-action account-remove" type="button" ${invitationBusy ? 'disabled' : ''}>Cancel invitation</button>`;
+      } else {
+        body = `<p>How would you like to invite them?</p><button id="createinvitation" class="invitation-method" type="button" ${invitationBusy ? 'disabled' : ''}><span class="section-icon">${linkIcon}</span><span><strong>${invitationBusy ? 'Creating invitation…' : 'Share a link'}</strong><small>Copy a link to send however you like.</small></span><span aria-hidden="true">›</span></button><button id="chooseinvitationdiscord" class="invitation-method" type="button" ${invitationBusy || !availability.discordDelivery ? 'disabled' : ''}><span class="section-icon">${sendIcon}</span><span><strong>Send through Discord</strong><small>${availability.discordDelivery ? 'SwiftBot DMs someone in your server.' : 'Connect SwiftBot to send invitations through Discord.'}</small></span><span aria-hidden="true">›</span></button>`;
+      }
+      return `<div class="modal-backdrop" id="invitationmodal"><section class="modal-card invitation-dialog" role="dialog" aria-modal="true" aria-labelledby="invitationtitle" tabindex="-1"><div class="modal-header"><div class="copy"><div class="modal-title" id="invitationtitle">${title}</div><p class="modal-subtitle">${connected ? 'Their Twitch connection is confirmed.' : 'One invitation. One Twitch account.'}</p></div><button class="modal-close" id="closeinvitation" type="button" aria-label="Close invitation">×</button></div><div class="invitation-body">${body}<p id="invitationmessage" class="savemsg${invitationError ? ' err' : ''}" role="status">${esc(invitationMessage)}</p></div></section></div>`;
     }
 
     async function invitationRequest(path, options = {}) {
@@ -2047,18 +1740,96 @@ extension WebDashboardAssets {
       catch (_) {
         if (response.ok) throw new Error('SwiftMiner returned an incomplete invitation response. Please try again.');
       }
-      if (!response.ok) throw new Error(payload.message || 'The invitation request could not be completed. Please try again.');
+      if (!response.ok) {
+        const error = new Error(payload.message || 'The invitation request could not be completed. Please try again.');
+        error.status = response.status;
+        throw error;
+      }
       return payload;
+    }
+
+    function stopInvitationMonitoring() {
+      invitationMonitorGeneration += 1;
+      clearInterval(invitationClockTimer);
+      clearTimeout(invitationPollTimer);
+      invitationClockTimer = invitationPollTimer = null;
+      if (invitationPollController) invitationPollController.abort();
+      invitationPollController = null;
+    }
+
+    function startInvitationMonitoring() {
+      stopInvitationMonitoring();
+      if (!invitationsModalOpen || invitationBusy || !operatorInvitation) return;
+      if (invitationAvatarPolls.id !== operatorInvitation.id) invitationAvatarPolls = {id:operatorInvitation.id, remaining:3};
+      const needsAvatar = () => operatorInvitation.status === 'connected' && !(operatorInvitation.connectedAccount && operatorInvitation.connectedAccount.profileImageURL) && invitationAvatarPolls.remaining > 0;
+      if (operatorInvitation.status !== 'pending' && !needsAvatar()) return;
+      const generation = invitationMonitorGeneration;
+      const id = operatorInvitation.id;
+      let checking = false;
+      const isCurrent = () => invitationsModalOpen && generation === invitationMonitorGeneration && operatorInvitation && operatorInvitation.id === id;
+      const poll = async () => {
+        if (!isCurrent() || checking) return;
+        clearTimeout(invitationPollTimer);
+        checking = true;
+        if (operatorInvitation.status === 'connected') invitationAvatarPolls.remaining -= 1;
+        const controller = new AbortController();
+        invitationPollController = controller;
+        const timeout = setTimeout(() => controller.abort(), 15000);
+        try {
+          const next = await invitationRequest('/me/invitations/' + encodeURIComponent(id), {signal:controller.signal});
+          if (!isCurrent()) return;
+          const changed = JSON.stringify(next) !== JSON.stringify(operatorInvitation);
+          operatorInvitation = next;
+          if (changed) { invitationMessage = ''; invitationError = false; refreshInvitationDialog(); return; }
+          const message = $('invitationmessage');
+          if (message && message.dataset.pollError) { message.textContent = ''; delete message.dataset.pollError; }
+        } catch (error) {
+          if (!isCurrent()) return;
+          if (error.status === 404) {
+            operatorInvitation = null;
+            invitationMethod = null;
+            invitationMembers = null;
+            invitationMessage = 'That invitation is no longer available. Choose a new way to invite.';
+            refreshInvitationDialog();
+            return;
+          }
+          const message = $('invitationmessage');
+          if (message) { message.textContent = 'Connection check interrupted. Retrying automatically…'; message.dataset.pollError = 'true'; }
+        } finally {
+          clearTimeout(timeout);
+          if (invitationPollController === controller) invitationPollController = null;
+          checking = false;
+        }
+        if (isCurrent() && (operatorInvitation.status === 'pending' || needsAvatar())) invitationPollTimer = setTimeout(poll, operatorInvitation.status === 'pending' ? 3000 : 2000);
+      };
+      const tick = () => {
+        if (!isCurrent()) return;
+        const clock = $('invitationcountdown');
+        const text = invitationCountdown(operatorInvitation.expiresAt);
+        if (clock) clock.textContent = text;
+        if (text === '00:00') { clearInterval(invitationClockTimer); void poll(); }
+      };
+      if (operatorInvitation.status === 'pending') {
+        invitationClockTimer = setInterval(tick, 1000);
+        invitationPollTimer = setTimeout(poll, 3000);
+        tick();
+      } else {
+        invitationPollTimer = setTimeout(poll, 2000);
+      }
     }
 
     function refreshInvitationDialog() {
       const current = $('invitationmodal');
-      if (current) current.outerHTML = invitationDialog();
+      if (!current || !invitationsModalOpen) return;
+      const focusId = current.contains(document.activeElement) ? document.activeElement.id : '';
+      current.outerHTML = invitationDialog();
       wireInvitationDialog();
+      if (focusId && $(focusId) && !$(focusId).disabled) $(focusId).focus();
     }
 
     async function runInvitationAction(action) {
       if (invitationBusy) return;
+      stopInvitationMonitoring();
       invitationBusy = true;
       invitationMessage = '';
       invitationError = false;
@@ -2073,48 +1844,83 @@ extension WebDashboardAssets {
       if (!modal) return;
       const close = () => {
         invitationsModalOpen = false;
+        stopInvitationMonitoring();
         modal.remove();
         if ($('openinvitations')) $('openinvitations').focus();
+        if (operatorInvitation && operatorInvitation.status === 'connected') {
+          operatorInvitation = null;
+          invitationMethod = null;
+          invitationMembers = null;
+          invitationRecipientId = '';
+          invitationMessage = '';
+          void load(false);
+        }
       };
       const dialog = modal.querySelector('[role="dialog"]');
       dialog.focus();
+      modal.querySelectorAll('[data-invitation-avatar]').forEach(hideOnError);
       $('closeinvitation').onclick = close;
+      if ($('doneinvitation')) $('doneinvitation').onclick = close;
       modal.onclick = event => { if (event.target === modal) close(); };
       modal.onkeydown = event => {
         if (event.key === 'Escape') { event.preventDefault(); close(); }
         if (event.key !== 'Tab') return;
-        const items = Array.from(modal.querySelectorAll('button:not(:disabled),input,select')).filter(el => !el.hidden);
+        const items = Array.from(modal.querySelectorAll('button:not(:disabled),input:not(:disabled),select:not(:disabled)')).filter(el => !el.hidden);
         const first = items[0], last = items[items.length - 1];
         if (event.shiftKey && (document.activeElement === first || document.activeElement === dialog)) { event.preventDefault(); last.focus(); }
         else if (!event.shiftKey && (document.activeElement === last || document.activeElement === dialog)) { event.preventDefault(); first.focus(); }
       };
       if ($('createinvitation')) $('createinvitation').onclick = () => runInvitationAction(async () => {
+        invitationMethod = 'link';
         operatorInvitation = await invitationRequest('/me/invitations', {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'});
-        invitationMembers = null;
       });
-      if ($('copyinvitation')) $('copyinvitation').onclick = async () => {
-        try { await navigator.clipboard.writeText(operatorInvitation.invitationURL); invitationMessage = 'Invitation link copied.'; invitationError = false; refreshInvitationDialog(); }
-        catch (_) { $('invitationlink').focus(); $('invitationlink').select(); $('invitationmessage').textContent = 'Select and copy the link above.'; }
-      };
-      if ($('loadinvitationmembers')) $('loadinvitationmembers').onclick = () => runInvitationAction(async () => {
+      if ($('chooseinvitationdiscord')) $('chooseinvitationdiscord').onclick = () => runInvitationAction(async () => {
+        invitationMethod = 'discord';
+        invitationRecipientId = '';
         invitationMembers = (await invitationRequest('/me/invitations/members')).members || [];
       });
+      if ($('chooseinvitationmethod')) $('chooseinvitationmethod').onclick = () => {
+        invitationMethod = null;
+        invitationMessage = '';
+        refreshInvitationDialog();
+      };
+      if ($('invitationmember')) $('invitationmember').onchange = event => {
+        invitationRecipientId = event.target.value;
+        $('sendinvitation').disabled = invitationBusy || !invitationRecipientId;
+      };
+      if ($('copyinvitation')) $('copyinvitation').onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(operatorInvitation.invitationURL);
+          if ($('invitationmessage')) $('invitationmessage').textContent = 'Invitation link copied.';
+        } catch (_) {
+          if ($('invitationlink')) { $('invitationlink').focus(); $('invitationlink').select(); }
+          if ($('invitationmessage')) $('invitationmessage').textContent = 'Select and copy the link above.';
+        }
+      };
       if ($('sendinvitation')) $('sendinvitation').onclick = () => {
-        const discordId = $('invitationmember').value;
+        const discordId = invitationRecipientId;
         if (!discordId) { $('invitationmember').focus(); return; }
         runInvitationAction(async () => {
+          // A failed delivery retries the same invitation, preserving its single-use code.
+          if (!operatorInvitation) operatorInvitation = await invitationRequest('/me/invitations', {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'});
           operatorInvitation = await invitationRequest('/me/invitations/' + encodeURIComponent(operatorInvitation.id) + '/send', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({discordId})});
-          invitationMessage = 'Discord invitation sent.';
         });
       };
-      if ($('checkinvitation')) $('checkinvitation').onclick = () => runInvitationAction(async () => {
-        operatorInvitation = await invitationRequest('/me/invitations/' + encodeURIComponent(operatorInvitation.id));
-      });
       if ($('cancelinvitation')) $('cancelinvitation').onclick = () => runInvitationAction(async () => {
         await invitationRequest('/me/invitations/' + encodeURIComponent(operatorInvitation.id), {method:'DELETE'});
         operatorInvitation = {...operatorInvitation, status:'cancelled'};
       });
-      if ($('newinvitation')) $('newinvitation').onclick = () => { operatorInvitation = null; invitationMembers = null; invitationMessage = ''; refreshInvitationDialog(); };
+      if ($('newinvitation')) $('newinvitation').onclick = () => {
+        stopInvitationMonitoring();
+        operatorInvitation = null;
+        invitationMethod = null;
+        invitationMembers = null;
+        invitationRecipientId = '';
+        invitationMessage = '';
+        invitationError = false;
+        refreshInvitationDialog();
+      };
+      startInvitationMonitoring();
     }
 
     function renderOverview(miners, data = {}) {
@@ -2138,8 +1944,10 @@ extension WebDashboardAssets {
 
       if (accountRemovalModalOpen) html += accountRemovalModal();
       PROJ = null;
-      const removal = $('removeaccount');
-      if (removal) removal.remove();
+      for (const id of ['removeaccount', 'backoverview']) {
+        const item = $(id);
+        if (item) item.remove();
+      }
       setNavBack('');
       $('app').innerHTML = html;
       hydrateArt();
@@ -2189,6 +1997,7 @@ extension WebDashboardAssets {
       const back = $('backoverview');
       if (!back) return;
       back.addEventListener('click', () => {
+        if (accountMenuClose) accountMenuClose();
         OPERATOR_STATE.selectedMinerId = null;
         setRoute({ name: 'home' });
         renderOverview(OPERATOR_MINERS);
@@ -2243,6 +2052,8 @@ extension WebDashboardAssets {
     }
 
     async function doLogout(accountRemoved = false) {
+      invitationsModalOpen = false;
+      stopInvitationMonitoring();
       await api('/logout', { method: 'POST' });
       location.href = accountRemoved ? '/login?account_removed=1' : '/login';
     }
@@ -2370,13 +2181,6 @@ extension WebDashboardAssets {
       dl.innerHTML = GAMES.map(g => `<option value="${esc(g)}"></option>`).join('');
     }
 
-    document.addEventListener('click', (e) => {
-      if (personalMenuIndex === null) return;
-      if (e.target.closest('.row-menu') || e.target.closest('.priority-row-menu-btn')) return;
-      personalMenuIndex = null;
-      refreshPersonalDOM('', '');
-    });
-
     document.addEventListener('click', async (e) => {
       const btn = e.target.closest('.refresh-btn');
       if (!btn) return;
@@ -2410,6 +2214,8 @@ extension WebDashboardAssets {
         btn.disabled = false;
       }
     });
+
+    window.addEventListener('pagehide', stopInvitationMonitoring);
 
     window.addEventListener('hashchange', () => {
       if (suppressHashChange) { suppressHashChange = false; return; }

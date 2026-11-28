@@ -79,79 +79,35 @@ extension NavigationModel {
         return true
     }
 
-    public func handleDiscordPrioritiseGame(discordUserId: String, accountId: String, gameName: String) async -> [String]? {
-        guard let miner = minerManager.miners.first(where: { $0.ownerDiscordId == discordUserId && $0.accountId == accountId }) else {
-            return nil
-        }
-        let previous = Settings.shared.personalPriorityGames(forAccountId: accountId)
-        let previousSource = Settings.shared.prioritySource(forAccountId: accountId)
-        let priorities = Settings.shared.prioritiseGameForAccount(accountId: accountId, gameName: gameName)
-        auditPriorityChange(
-            actor: miner.username,
-            old: previous,
-            new: Settings.shared.personalPriorityGames(forAccountId: accountId),
-            oldSource: previousSource,
-            newSource: Settings.shared.prioritySource(forAccountId: accountId)
-        )
-        minerManager.updatePriorityGames(priorities, forMinerId: miner.id)
-        if miner.isRunning {
-            await minerManager.forceRefreshMiner(minerId: miner.id)
-        }
-        return priorities
-    }
-
-    /// Replace a miner's personal priority games with `games` (the Discord "edit games"
-    /// modal submits the whole personal list at once). Returns the resulting effective list.
+    /// Turns a miner's "follow shared priorities" switch on or off. Game lists in
+    /// the request are ignored: per-miner lists are retired. Older clients that
+    /// send `include_global_priorities` or the retired Hybrid source still map
+    /// onto the switch. Returns the resulting effective list, or nil when the
+    /// Discord user doesn't own the miner.
     public func handleDiscordSetPriorities(
         discordUserId: String,
         accountId: String,
-        games: [String],
         includeGlobalPriorities: Bool? = nil,
         prioritySource: String? = nil
     ) async -> [String]? {
-        guard let miner = minerManager.miners.first(where: { $0.ownerDiscordId == discordUserId && $0.accountId == accountId }) else {
+        guard minerManager.miners.contains(where: { $0.ownerDiscordId == discordUserId && $0.accountId == accountId }) else {
             return nil
         }
-        let previous = Settings.shared.personalPriorityGames(forAccountId: accountId)
-        let previousSource = Settings.shared.prioritySource(forAccountId: accountId)
-        if let prioritySource,
-           let source = Settings.AccountPrioritySource(rawValue: prioritySource) {
-            Settings.shared.setPrioritySource(source, forAccountId: accountId)
-        } else if let includeGlobalPriorities {
-            Settings.shared.setIncludesGlobalPriorityGames(includeGlobalPriorities, forAccountId: accountId)
-        }
-        let priorities: [String]
-        if Settings.shared.prioritySource(forAccountId: accountId) == .global {
-            priorities = Settings.shared.priorityGames(forAccountId: accountId)
-        } else {
-            priorities = Settings.shared.setPersonalPriorityGames(accountId: accountId, games: games)
-        }
-        auditPriorityChange(
-            actor: miner.username,
-            old: previous,
-            new: Settings.shared.personalPriorityGames(forAccountId: accountId),
-            oldSource: previousSource,
-            newSource: Settings.shared.prioritySource(forAccountId: accountId)
+        return await handleSetPrioritiesByAccount(
+            accountId: accountId,
+            includeGlobalPriorities: includeGlobalPriorities,
+            prioritySource: prioritySource
         )
-        minerManager.updatePriorityGames(priorities, forMinerId: miner.id)
-        if miner.isRunning {
-            await minerManager.forceRefreshMiner(minerId: miner.id)
-        }
-        return priorities
     }
 
-    /// As above, but identified by Twitch account id alone — used by a
-    /// Twitch-authenticated web session, whose principal *is* the account.
     public func handleSetPrioritiesByAccount(
         accountId: String,
-        games: [String],
         includeGlobalPriorities: Bool? = nil,
         prioritySource: String? = nil
     ) async -> [String]? {
         guard let miner = minerManager.miners.first(where: { $0.accountId == accountId }) else {
             return nil
         }
-        let previous = Settings.shared.personalPriorityGames(forAccountId: accountId)
         let previousSource = Settings.shared.prioritySource(forAccountId: accountId)
         if let prioritySource,
            let source = Settings.AccountPrioritySource(rawValue: prioritySource) {
@@ -159,16 +115,11 @@ extension NavigationModel {
         } else if let includeGlobalPriorities {
             Settings.shared.setIncludesGlobalPriorityGames(includeGlobalPriorities, forAccountId: accountId)
         }
-        let priorities: [String]
-        if Settings.shared.prioritySource(forAccountId: accountId) == .global {
-            priorities = Settings.shared.priorityGames(forAccountId: accountId)
-        } else {
-            priorities = Settings.shared.setPersonalPriorityGames(accountId: accountId, games: games)
-        }
+        let priorities = Settings.shared.priorityGames(forAccountId: accountId)
         auditPriorityChange(
             actor: miner.username,
-            old: previous,
-            new: Settings.shared.personalPriorityGames(forAccountId: accountId),
+            old: [],
+            new: [],
             oldSource: previousSource,
             newSource: Settings.shared.prioritySource(forAccountId: accountId)
         )
@@ -179,28 +130,12 @@ extension NavigationModel {
         return priorities
     }
 
-    /// Discards a Web UI-created per-account priority list and returns the
-    /// miner to the operator's shared global priority order.
-    public func resetPrioritiesToGlobal(forAccountId accountId: String) async -> [String]? {
-        guard let miner = minerManager.miners.first(where: { $0.accountId == accountId }) else {
-            return nil
-        }
-
-        let previous = Settings.shared.personalPriorityGames(forAccountId: accountId)
-        let previousSource = Settings.shared.prioritySource(forAccountId: accountId)
-        let priorities = Settings.shared.resetPriorityGamesToGlobal(forAccountId: accountId)
-        auditPriorityChange(
-            actor: miner.username,
-            old: previous,
-            new: Settings.shared.personalPriorityGames(forAccountId: accountId),
-            oldSource: previousSource,
-            newSource: Settings.shared.prioritySource(forAccountId: accountId)
+    /// The native switch: follow the shared list, or mine without priorities.
+    public func setFollowsSharedPriorities(_ follows: Bool, forAccountId accountId: String) async {
+        _ = await handleSetPrioritiesByAccount(
+            accountId: accountId,
+            prioritySource: (follows ? Settings.AccountPrioritySource.global : .personal).rawValue
         )
-        minerManager.updatePriorityGames(priorities, forMinerId: miner.id)
-        if miner.isRunning {
-            await minerManager.forceRefreshMiner(minerId: miner.id)
-        }
-        return priorities
     }
 
     /// Whether every link-blocked campaign for this game is already claimed, so
@@ -398,7 +333,8 @@ extension NavigationModel {
                     imageURL: WebCampaignReward.artworkURL(drop.imageURL)
                         ?? WebCampaignReward.artworkURL(drop.reward?.imageURL),
                     isClaimed: drop.isClaimed,
-                    isClaimable: drop.isClaimable
+                    isClaimable: drop.isClaimable,
+                    requiresSubscription: drop.isSubscriptionRequired
                 )
             }
         )

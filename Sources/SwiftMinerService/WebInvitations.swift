@@ -40,10 +40,24 @@ public struct WebInvitationRecipient: Codable, Sendable, Equatable {
 public struct WebInvitationConnectedAccount: Codable, Sendable, Equatable {
     public let accountId: String
     public let username: String
+    /// Their Twitch picture once SwiftMiner has resolved it; nil until then.
+    public let profileImageURL: String?
 
-    public init(accountId: String, username: String) {
+    public init(accountId: String, username: String, profileImageURL: String? = nil) {
         self.accountId = accountId
         self.username = username
+        self.profileImageURL = profileImageURL
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(accountId, forKey: .accountId)
+        try c.encode(username, forKey: .username)
+        try c.encode(profileImageURL, forKey: .profileImageURL)
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case accountId, username, profileImageURL
     }
 }
 

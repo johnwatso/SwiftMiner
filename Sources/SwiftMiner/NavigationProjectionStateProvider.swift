@@ -447,7 +447,8 @@ final class NavigationProjectionStateProvider: ProjectionStateProvider, @uncheck
                 WebCampaignReward(
                     id: drop.id, name: drop.name,
                     imageURL: WebCampaignReward.artworkURL(drop.imageURL),
-                    isClaimed: drop.isClaimed, isClaimable: drop.isClaimable
+                    isClaimed: drop.isClaimed, isClaimable: drop.isClaimable,
+                    requiresSubscription: drop.isSubscriptionRequired
                 )
             }
         )

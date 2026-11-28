@@ -422,62 +422,21 @@ final class WebDashboardSecurityTests: XCTestCase {
         XCTAssertTrue(WebDashboardAssets.appJS.contains("${activationCard(p)}<div class=\"dashboard-grid\">${prioritiesCard(p)}"))
     }
 
-    func testDashboardUsesPrioritySourcePickerForMultipleMiners() {
-        XCTAssertTrue(WebDashboardAssets.appJS.contains("function hasMultipleConfiguredMiners(p)"))
-        XCTAssertTrue(WebDashboardAssets.appJS.contains("Number(p && p.configuredMinerCount || 0) > 1"))
-        XCTAssertTrue(WebDashboardAssets.appJS.contains("Priority Source"))
-        XCTAssertTrue(WebDashboardAssets.appJS.contains("data-priority-source=\"${value}\""))
-        XCTAssertTrue(WebDashboardAssets.appJS.contains("option('global', options[0].name, options[0].detail)"))
-        XCTAssertTrue(WebDashboardAssets.appJS.contains("option('globalAndPersonal', options[1].name, options[1].detail)"))
-        XCTAssertTrue(WebDashboardAssets.appJS.contains("option('personal', options[2].name, options[2].detail)"))
-        XCTAssertTrue(WebDashboardAssets.appJS.contains("personalCard(p)"))
-    }
-
-    /// Priorities states the current configuration and keeps the three-way
-    /// control behind one compact button — a rarely-touched setting should not
-    /// sit on the page competing with miner status.
-    func testPrioritySourceIsSummaryFirstWithProgressiveDisclosure() {
-        let js = WebDashboardAssets.appJS
-        XCTAssertTrue(js.contains("function prioritySourceSummary(source)"))
-        XCTAssertTrue(js.contains("Shared Priorities"))
-        XCTAssertTrue(js.contains("Personal Priorities"))
-        XCTAssertTrue(js.contains("Hybrid Priorities"))
-        // The button carries the short name; the card carries the attribution.
-        XCTAssertTrue(js.contains("short: 'Shared'"))
-        XCTAssertTrue(js.contains("short: 'Hybrid'"))
-        XCTAssertTrue(js.contains("short: 'Personal'"))
-        XCTAssertTrue(js.contains("id=\"changeprioritysource\""))
-        // Change and View priorities stay distinct actions.
-        XCTAssertTrue(js.contains("View all priorities →"))
-        // Wired on full render only, or the in-place personal refresh would
-        // stack a second listener on each save.
-        XCTAssertTrue(js.contains("function wirePrioritySource()"))
-        XCTAssertFalse(js.contains("mode-badge"))
-    }
-
-    /// The source control opens as a layer over the page. An inline panel that
-    /// grows the card is the regression this catches: it shifts everything
-    /// below it while the reader is aiming at an option.
-    func testPrioritySourceOpensAsALayeredMenuWithoutResizingTheCard() {
+    /// Priorities are one switch: follow the shared list, or mine anything.
+    func testPrioritiesAreASingleSharedSwitch() {
         let js = WebDashboardAssets.appJS
         let css = WebDashboardAssets.appHTML
-        // Rendered up front and revealed, never conditionally built into flow.
-        XCTAssertTrue(js.contains("id=\"prioritysourcemenu\" role=\"menu\""))
-        XCTAssertTrue(js.contains("menu.hidden = false;"))
-        XCTAssertFalse(js.contains("prioritySourcePickerOpen"))
-        // Dismissal: outside click, Escape, and choosing an option.
-        XCTAssertTrue(js.contains("document.addEventListener('mousedown', onPointerDown, true)"))
-        XCTAssertTrue(js.contains("if (event.key === 'Escape') { event.stopPropagation(); closeMenu(true); return; }"))
-        XCTAssertTrue(js.contains("if (prioritySourceMenuClose) prioritySourceMenuClose();"))
-        // Keyboard: the options are reachable without a pointer.
-        XCTAssertTrue(js.contains("event.key !== 'ArrowDown' && event.key !== 'ArrowUp'"))
-        XCTAssertTrue(js.contains("role=\"menuitemradio\""))
-        XCTAssertTrue(js.contains("aria-checked=\"${chosen}\""))
-        // It has to paint above the cards that follow it, which are each their
-        // own stacking context.
-        XCTAssertTrue(css.contains(".priorities-card.menu-open { position: relative; z-index: 70; }"))
-        XCTAssertTrue(css.contains(".source-menu {"))
-        XCTAssertTrue(css.contains("position: absolute; top: calc(100% + 8px); right: 0; z-index: 70;"))
+        XCTAssertTrue(js.contains("Follow shared priorities"))
+        XCTAssertTrue(js.contains("id=\"followsharedpriorities\" type=\"button\" role=\"switch\" aria-checked=\"${following}\""))
+        XCTAssertTrue(js.contains("priority_source:follow ? 'global' : 'personal'"))
+        XCTAssertTrue(css.contains(".priority-switch[aria-checked=\"true\"]"))
+        // The retired three-way picker, Hybrid and personal list editing are gone.
+        XCTAssertFalse(js.contains("prioritysourcemenu"))
+        XCTAssertFalse(js.contains("name: 'Hybrid'"))
+        XCTAssertFalse(js.contains("Hybrid Priorities"))
+        XCTAssertFalse(js.contains("id=\"openaddgame\""))
+        XCTAssertFalse(js.contains("function movePersonal("))
+        XCTAssertTrue(js.contains("View all priorities →"))
     }
 
     /// Shared priorities are attributed to the person who set them. "Operator"
@@ -489,9 +448,6 @@ final class WebDashboardSecurityTests: XCTestCase {
         XCTAssertTrue(js.contains("`Set by ${handle}`"))
         // No name to use is not a reason to print a bare "@".
         XCTAssertTrue(js.contains("'Using shared priorities'"))
-        XCTAssertTrue(js.contains("Uses priorities set by ${handle}"))
-        XCTAssertTrue(js.contains("Your priorities first, then ${handle}’s"))
-        XCTAssertTrue(js.contains("Only your priorities"))
         XCTAssertFalse(js.contains("Managed by your operator"))
         XCTAssertFalse(js.contains("operator’s shared"))
         XCTAssertFalse(js.contains("Based on what"))
@@ -519,86 +475,39 @@ final class WebDashboardSecurityTests: XCTestCase {
         XCTAssertNil(Owner.resolve())
     }
 
-    /// "Hybrid" is the canonical user-facing name for the personal-then-global
-    /// mode, on both surfaces. The transport value stays `globalAndPersonal`,
-    /// so miners configured before the rename keep working untouched.
+    /// The switch's two positions read the same on both surfaces.
     @MainActor
-    func testHybridIsTheCanonicalNameOnBothSurfaces() {
-        let js = WebDashboardAssets.appJS
-
-        XCTAssertEqual(Settings.AccountPrioritySource.globalAndPersonal.displayName, "Hybrid")
-        XCTAssertEqual(Settings.AccountPrioritySource.globalAndPersonal.displayTitle, "Hybrid Priorities")
+    func testPrioritySourceNamesMatchTheSwitch() {
         XCTAssertEqual(Settings.AccountPrioritySource.global.displayName, "Shared")
-        XCTAssertEqual(Settings.AccountPrioritySource.personal.displayName, "Personal")
-        // The persisted / API representation is untouched.
-        XCTAssertEqual(Settings.AccountPrioritySource.globalAndPersonal.rawValue, "globalAndPersonal")
-        XCTAssertEqual(
-            Settings.AccountPrioritySource(rawValue: "globalAndPersonal"),
-            .globalAndPersonal,
-            "an existing miner's stored mode must still decode"
-        )
-
-        // The mode is called Shared on both surfaces; "global" survives only as
-        // the persisted raw value.
-        XCTAssertFalse(js.contains("name: 'Global'"))
-        XCTAssertFalse(js.contains("Global Priorities"))
-        // Neither surface may still say "Global + Personal" to a reader.
-        XCTAssertFalse(js.contains("Global + Personal"))
-        // The value sent to the API is still the old identifier.
-        XCTAssertTrue(js.contains("name: 'Hybrid'"))
-        XCTAssertTrue(js.contains("prioritySource = 'globalAndPersonal'"))
-
-        // Hybrid is an order, not a blend: the copy has to say which wins.
-        XCTAssertTrue(js.contains("Your priorities first, then ${handle}’s"))
-        XCTAssertTrue(js.contains("Your priorities run first, then the shared list."))
-        XCTAssertEqual(
-            Settings.AccountPrioritySource.globalAndPersonal.summary,
-            "Your priorities first, then Shared."
-        )
+        XCTAssertEqual(Settings.AccountPrioritySource.personal.displayName, "Off")
+        // Retired Hybrid still decodes, as following the shared list.
+        XCTAssertEqual(Settings.AccountPrioritySource(rawValue: "globalAndPersonal")?.normalized, .global)
+        let js = WebDashboardAssets.appJS
+        XCTAssertTrue(js.contains("return source === 'personal' ? 'personal' : 'global';"))
     }
 
-    /// Row actions rest behind a menu, with the ends of the list disabled.
-    func testPersonalRowActionsLiveInAMenu() {
-        let js = WebDashboardAssets.appJS
-        XCTAssertTrue(js.contains("function rowMenu(i, count)"))
-        XCTAssertTrue(js.contains("Move Up"))
-        XCTAssertTrue(js.contains("Move Down"))
-        XCTAssertTrue(js.contains("Remove from Priorities"))
-        XCTAssertTrue(js.contains("${first || single ? 'disabled' : ''}"))
-        XCTAssertTrue(js.contains("${last || single ? 'disabled' : ''}"))
-        XCTAssertTrue(js.contains("row-menu-item danger"))
-        // Nothing but the menu button rests on a row.
-        XCTAssertFalse(js.contains("priority-row-drag"))
-        XCTAssertFalse(js.contains("priority-row-remove"))
-    }
-
-    /// Personal priorities are an ordered queue: numbered rows that can be
-    /// reordered, not a bag of tags. Reordering is real — the list is persisted
-    /// as an ordered array — so the handle is not decorative.
-    func testPersonalPrioritiesRenderAsAnOrderedQueue() {
-        let js = WebDashboardAssets.appJS
-        XCTAssertTrue(js.contains("class=\"priority-rows\""))
-        XCTAssertTrue(js.contains("class=\"priority-rank\">${i + 1}<"))
-        XCTAssertTrue(js.contains("function movePersonal(from, to)"))
-        XCTAssertTrue(js.contains("priority-row-menu-btn"))
-        // No pills, chips or tags.
-        XCTAssertFalse(js.contains("priority-chip"))
-        XCTAssertFalse(js.contains("priorities-flow"))
-        // Dragging a row still reorders it; the menu is the discoverable path.
-        XCTAssertTrue(js.contains("const reorderable = count > 1;"))
-    }
-
-    /// Adding a game is one quiet line until it is used; no permanently visible
-    /// search field and no primary-coloured Add button.
-    func testAddingAPersonalPriorityIsProgressivelyDisclosed() {
-        let js = WebDashboardAssets.appJS
-        XCTAssertTrue(js.contains("id=\"openaddgame\""))
-        XCTAssertTrue(js.contains("const adder = personalAddOpen"))
-        XCTAssertTrue(js.contains("Search for a game…"))
-        XCTAssertTrue(js.contains("No personal priorities added."))
-        XCTAssertFalse(js.contains("id=\"addbtn\""))
-        // The picker appends; "Prioritise" elsewhere still means top of queue.
-        XCTAssertTrue(js.contains("if (placement === 'append') personal.push(name); else personal.unshift(name);"))
+    /// With shared priorities off, the card shows what this miner has actually
+    /// earned from: its current game, then its own claim history, deduplicated.
+    func testPrioritiesOffShowsGamesThisMinerHasMined() throws {
+        let script = WebDashboardAssets.appJS
+        let start = try XCTUnwrap(script.range(of: "function minedGames(p)"))
+        let end = try XCTUnwrap(script.range(of: "function minedGamesPreview(p)"))
+        let context = JSContext()!
+        context.evaluateScript(String(script[start.lowerBound..<end.lowerBound]))
+        let result = context.evaluateScript("""
+            JSON.stringify(minedGames({
+              activeCampaign: { game: 'THE FINALS', boxArtURL: 'https://cdn.example/finals.jpg' },
+              recentCompletedCampaigns: [
+                { game: 'ARC Raiders', boxArtURL: 'http://insecure.example/arc.jpg' },
+                { game: 'the finals', boxArtURL: 'https://cdn.example/other.jpg' },
+                { game: 'Halo Infinite', boxArtURL: 'https://cdn.example/halo.jpg' }
+              ]
+            }))
+            """)?.toString()
+        XCTAssertNil(context.exception)
+        XCTAssertEqual(result, #"[{"name":"THE FINALS","art":"https://cdn.example/finals.jpg"},{"name":"ARC Raiders","art":""},{"name":"Halo Infinite","art":"https://cdn.example/halo.jpg"}]"#)
+        XCTAssertTrue(script.contains("if (prioritySourceOf(p) !== 'global') return minedGamesPreview(p);"))
+        XCTAssertTrue(script.contains("Nothing mined yet. This miner will pick up any available campaign."))
     }
 
     /// Completed drops default to the games the miner is prioritising, with a
@@ -631,15 +540,13 @@ final class WebDashboardSecurityTests: XCTestCase {
     func testPriorityPreviewSummarisesTheEffectiveList() {
         let js = WebDashboardAssets.appJS
         XCTAssertTrue(js.contains("function priorityPreviewGames(p)"))
-        XCTAssertTrue(js.contains("if (source === 'personal') return (p.personalPriorityGames || []).slice();"))
-        XCTAssertTrue(js.contains("if (source === 'globalAndPersonal') return (p.priorityGames || []).slice();"))
+        XCTAssertTrue(js.contains("return prioritySourceOf(p) === 'global' ? globalPriorityGames(p) : [];"))
         XCTAssertTrue(js.contains("games.slice(0, PRIORITY_PREVIEW_LIMIT).map"))
         XCTAssertTrue(js.contains("const PRIORITY_PREVIEW_LIMIT = 4;"))
         XCTAssertTrue(WebDashboardAssets.appHTML.contains("aspect-ratio: 3 / 4; object-fit: contain"))
         // No resize handling: the strip must not re-render the card.
         XCTAssertFalse(js.contains("addEventListener('resize'"))
         XCTAssertTrue(js.contains("priority-art-more"))
-        XCTAssertTrue(js.contains("shared · ${personalCount} personal"))
         // The count and the attribution sit under the artwork, not beside it.
         XCTAssertTrue(js.contains("class=\"priority-preview-meta\""))
     }
@@ -773,22 +680,27 @@ final class WebDashboardSecurityTests: XCTestCase {
         XCTAssertFalse(WebDashboardAssets.appJS.contains("${esc(cfg.headline)}${watchingHTML}"))
     }
 
-    func testOperatorDetailShowsBackNavigationForDiscordAndLocalSessions() {
+    func testOperatorDetailOffersAllMinersFromTheAccountMenu() {
         let context = JSContext()!
         let script = WebDashboardAssets.appJS
-        let start = script.range(of: "function operatorBackCard(p)")!
+        let start = script.range(of: "function operatorBackMenuItem(p)")!
         let end = script.range(of: "function accountRemovalMenuItem(p)")!
         context.evaluateScript("var OPERATOR_MINERS = []; var SESSION = {provider:'discord'};")
         context.evaluateScript(String(script[start.lowerBound..<end.lowerBound]))
-        XCTAssertEqual(context.evaluateScript("operatorBackCard({})")?.toString(), "")
+        XCTAssertEqual(context.evaluateScript("operatorBackMenuItem({})")?.toString(), "", "Members have no fleet to return to")
         context.evaluateScript("OPERATOR_MINERS = [{}];")
-        XCTAssertTrue(context.evaluateScript("operatorBackCard({})")?.toString()?.contains("backoverview") == true)
-        context.evaluateScript("SESSION.provider = 'local';")
-        XCTAssertTrue(context.evaluateScript("operatorBackCard({})")?.toString()?.contains("backoverview") == true)
+        let item = context.evaluateScript("operatorBackMenuItem({})")?.toString() ?? ""
+        XCTAssertTrue(item.contains("id=\"backoverview\""))
+        XCTAssertTrue(item.contains("account-menu-item"))
+        XCTAssertTrue(item.contains("role=\"menuitem\""))
         XCTAssertNil(context.exception)
-        XCTAssertTrue(WebDashboardAssets.appJS.contains("id=\"backoverview\""))
-        XCTAssertFalse(WebDashboardAssets.appJS.contains("SESSION.provider === 'local') || OPERATOR_MINERS.length"))
+        // Lives in the menu, not the header; Completed Drops keeps its own back link.
+        XCTAssertFalse(script.contains("class=\"detail-back\" id=\"backoverview\""))
+        XCTAssertTrue(script.contains("insertAdjacentHTML('afterbegin', operatorBackMenuItem(p))"))
+        XCTAssertTrue(script.contains("id=\"backdashboard\""))
+        XCTAssertTrue(script.contains("for (const id of ['removeaccount', 'backoverview'])"))
     }
+
 
     func testLocalLoginPageShowsOnlyUsernamePasswordForm() async throws {
         let mgr = try await openTempManager()
@@ -1390,48 +1302,161 @@ final class WebDashboardSecurityTests: XCTestCase {
         XCTAssertFalse(html.contains("<img onerror="))
         XCTAssertFalse(html.contains("javascript:"))
         XCTAssertTrue(html.contains("is-claimed"))
-        XCTAssertTrue(html.contains("Ready to claim"))
-        XCTAssertTrue(html.contains("Unclaimed"))
+        // SwiftMiner claims earned rewards itself, so nothing prompts a claim.
+        XCTAssertTrue(html.contains("Earned"))
+        XCTAssertFalse(html.contains("Ready to claim"))
+        XCTAssertTrue(html.contains("Not earned"))
         XCTAssertTrue(html.contains("reward-placeholder"))
+        XCTAssertFalse(html.contains("completed-sub-note"))
+
+        // Rewards left only because they need a paid subscription say so.
+        let gated = context.evaluateScript("""
+            completedRow({game:'Gated', claimedDrops:1, totalDrops:2, rewards:[
+              {name:'Free', isClaimed:true},
+              {name:'Sub Only', isClaimed:false, isClaimable:false, requiresSubscription:true}
+            ]})
+            """)?.toString() ?? ""
+        XCTAssertTrue(gated.contains("Needs a sub"))
+        XCTAssertTrue(gated.contains("is-subscription"))
+        XCTAssertTrue(gated.contains("The remaining reward needs a paid Twitch subscription to a participating channel. Watching can't unlock it."))
         let legacy = context.evaluateScript("completedRow({game:'Legacy', claimedDrops:2, totalDrops:2})")?.toString() ?? ""
         XCTAssertFalse(legacy.contains("completed-rewards"))
         XCTAssertTrue(legacy.contains("✓ Completed"))
         XCTAssertNil(context.exception)
     }
 
-    func testInvitationDialogSeparatesExplicitDeliveryFromLinkCreationAndHandlesTerminalStates() throws {
+    func testInvitationDialogSeparatesSharingRoutesAndConfirmsConnectedAccount() throws {
         let context = try XCTUnwrap(JSContext())
         let script = WebDashboardAssets.appJS
-        let start = try XCTUnwrap(script.range(of: "function invitationDialog()"))
+        let start = try XCTUnwrap(script.range(of: "function invitationCountdown("))
         let end = try XCTUnwrap(script.range(of: "async function invitationRequest("))
         context.evaluateScript("""
-            var SESSION = {invitations:{available:true, discordDelivery:false}};
+            var SESSION = {invitations:{available:true, discordDelivery:true}};
             var operatorInvitation = null, invitationBusy = false, invitationMembers = null;
+            var invitationMethod = null, invitationRecipientId = '';
             var invitationMessage = '', invitationError = false;
             function esc(s) { return String(s || '').replaceAll('<','&lt;').replaceAll('"','&quot;'); }
-            function shortDateTime() { return '11:30'; }
+            function secureProfileImageURL(s) { return typeof s === 'string' && s.startsWith('https://') ? s : ''; }
             """)
         context.evaluateScript(String(script[start.lowerBound..<end.lowerBound]))
-        let initial = context.evaluateScript("invitationDialog()")?.toString() ?? ""
-        XCTAssertTrue(initial.contains("Create invitation link"))
-        XCTAssertTrue(initial.contains("invitation-link-glyph"))
-        XCTAssertFalse(initial.contains("Send Discord invitation"))
-        context.evaluateScript("operatorInvitation = {id:'one', invitationURL:'https://example.com/#invitation=sample', status:'pending', delivery:'link'};")
+        let chooser = context.evaluateScript("invitationDialog()")?.toString() ?? ""
+        XCTAssertTrue(chooser.contains("Share a link"))
+        XCTAssertTrue(chooser.contains("Send through Discord"))
+        XCTAssertFalse(chooser.contains("invitationmember"))
+        context.evaluateScript("invitationMethod = 'discord'; invitationMembers = [{discordId:'one', displayName:'<Sam>'}];")
+        let picker = context.evaluateScript("invitationDialog()")?.toString() ?? ""
+        XCTAssertTrue(picker.contains("Send invitation"))
+        XCTAssertTrue(picker.contains("&lt;Sam>"))
+        XCTAssertFalse(picker.contains("Copy link"))
+        context.evaluateScript("operatorInvitation = {id:'one', invitationURL:'https://example.com/#invitation=sample', expiresAt:'2099-01-01T00:00:00Z', status:'pending', delivery:'discord', recipient:{displayName:'Sam'}};")
+        let sent = context.evaluateScript("invitationDialog()")?.toString() ?? ""
+        XCTAssertTrue(sent.contains("Invitation sent"))
+        XCTAssertTrue(sent.contains("Sent to Sam"))
+        XCTAssertTrue(sent.contains("invitationcountdown"))
+        XCTAssertTrue(sent.contains("Waiting for them to connect"))
+        XCTAssertFalse(sent.contains("Copy link"))
+        XCTAssertFalse(sent.contains("invitationmember"))
+        XCTAssertFalse(sent.contains("Check connection"))
+        context.evaluateScript("invitationMethod = 'link'; operatorInvitation.delivery = 'link';")
         let link = context.evaluateScript("invitationDialog()")?.toString() ?? ""
         XCTAssertTrue(link.contains("Copy link"))
-        XCTAssertTrue(link.contains("Check connection"))
-        XCTAssertTrue(link.contains("Cancel invitation"))
-        XCTAssertFalse(link.contains("loadinvitationmembers"))
-        context.evaluateScript("SESSION.invitations.discordDelivery = true; invitationMembers = [{discordId:'one', displayName:'<Sam>'}];")
-        let discord = context.evaluateScript("invitationDialog()")?.toString() ?? ""
-        XCTAssertTrue(discord.contains("Send Discord invitation"))
-        XCTAssertTrue(discord.contains("&lt;Sam>"))
+        XCTAssertFalse(link.contains("Send invitation"))
+        context.evaluateScript("operatorInvitation.status = 'connected'; operatorInvitation.connectedAccount = {username:'<Friend>',profileImageURL:null};")
+        let connected = context.evaluateScript("invitationDialog()")?.toString() ?? ""
+        XCTAssertTrue(connected.contains("Account connected"))
+        XCTAssertTrue(connected.contains("&lt;Friend>"))
+        XCTAssertTrue(connected.contains("doneinvitation"))
+        XCTAssertFalse(connected.contains("invitationcountdown"))
         context.evaluateScript("operatorInvitation.status = 'expired';")
         let expired = context.evaluateScript("invitationDialog()")?.toString() ?? ""
-        XCTAssertTrue(expired.contains("Invitation expired"))
+        XCTAssertTrue(expired.contains("This invitation expired"))
+        XCTAssertTrue(expired.contains("Create a new invitation"))
         XCTAssertFalse(expired.contains("Copy link"))
-        XCTAssertFalse(expired.contains("Send Discord invitation"))
-        XCTAssertFalse(expired.contains("mailto:"))
+        XCTAssertEqual(context.evaluateScript("invitationCountdown('2026-01-01T00:30:00Z', Date.parse('2026-01-01T00:00:00Z'))")?.toString(), "30:00")
+        XCTAssertEqual(context.evaluateScript("invitationCountdown('2026-01-01T00:30:00Z', Date.parse('2026-01-01T00:29:59Z'))")?.toString(), "00:01")
+        XCTAssertEqual(context.evaluateScript("invitationCountdown('2026-01-01T00:30:00Z', Date.parse('2026-01-01T00:31:00Z'))")?.toString(), "00:00")
+        XCTAssertNil(context.exception)
+    }
+
+    func testInvitationMonitorConfirmsConnectionAndIgnoresResultsAfterClosing() async throws {
+        let script = WebDashboardAssets.appJS
+        let start = try XCTUnwrap(script.range(of: "function stopInvitationMonitoring()"))
+        let end = try XCTUnwrap(script.range(of: "function refreshInvitationDialog()"))
+        for closeBeforeResponse in [false, true] {
+            let context = try XCTUnwrap(JSContext())
+            context.evaluateScript("""
+                var invitationsModalOpen = true, invitationBusy = false;
+                var operatorInvitation = {id:'one',status:'pending',expiresAt:'2099-01-01T00:00:00Z'};
+                var invitationClockTimer = null, invitationPollTimer = null, invitationPollController = null;
+                var invitationMonitorGeneration = 0, invitationMethod = 'link', invitationMembers = null;
+                var invitationAvatarPolls = {id:null, remaining:3};
+                var invitationMessage = '', invitationError = false, renders = 0;
+                var timers = {}, timerId = 0, resolveRequest, requestedPath;
+                function setTimeout(fn, ms) { timers[++timerId] = {fn, ms}; return timerId; }
+                function setInterval(fn, ms) { timers[++timerId] = {fn, ms}; return timerId; }
+                function clearTimeout(id) { delete timers[id]; }
+                function clearInterval(id) { delete timers[id]; }
+                function AbortController() { this.signal = {}; this.abort = () => { this.signal.aborted = true; }; }
+                function invitationCountdown() { return '10:00'; }
+                function $(id) { return null; }
+                function invitationRequest(path) { requestedPath = path; return new Promise(resolve => { resolveRequest = resolve; }); }
+                function refreshInvitationDialog() { renders++; stopInvitationMonitoring(); }
+                """)
+            context.evaluateScript(String(script[start.lowerBound..<end.lowerBound]))
+            context.evaluateScript("startInvitationMonitoring();")
+            XCTAssertEqual(context.evaluateScript("timers[invitationPollTimer].ms")?.toInt32(), 3000)
+            XCTAssertEqual(context.evaluateScript("timers[invitationClockTimer].ms")?.toInt32(), 1000)
+            context.evaluateScript("var pollCompletion = timers[invitationPollTimer].fn(); var signal = invitationPollController.signal;")
+            if closeBeforeResponse {
+                context.evaluateScript("invitationsModalOpen = false; stopInvitationMonitoring();")
+                XCTAssertTrue(context.evaluateScript("signal.aborted")?.toBool() == true)
+            }
+            let finished = expectation(description: "Poll resolves")
+            let done: @convention(block) () -> Void = { finished.fulfill() }
+            context.setObject(done, forKeyedSubscript: "testDone" as NSString)
+            context.evaluateScript("resolveRequest({id:'one',status:'connected',connectedAccount:{username:'friend'}}); pollCompletion.then(testDone);")
+            await fulfillment(of: [finished], timeout: 2)
+            XCTAssertEqual(context.evaluateScript("operatorInvitation.status")?.toString(), closeBeforeResponse ? "pending" : "connected")
+            XCTAssertEqual(context.evaluateScript("renders")?.toInt32(), closeBeforeResponse ? 0 : 1)
+            XCTAssertEqual(context.evaluateScript("Object.keys(timers).length")?.toInt32(), 0)
+            XCTAssertEqual(context.evaluateScript("requestedPath")?.toString(), "/me/invitations/one")
+            XCTAssertNil(context.exception)
+        }
+    }
+
+    func testInvitationAvatarFollowUpPollingHasAFiniteBudget() async throws {
+        let context = try XCTUnwrap(JSContext())
+        let script = WebDashboardAssets.appJS
+        let start = try XCTUnwrap(script.range(of: "function stopInvitationMonitoring()"))
+        let end = try XCTUnwrap(script.range(of: "function refreshInvitationDialog()"))
+        context.evaluateScript("""
+            var invitationsModalOpen = true, invitationBusy = false;
+            var operatorInvitation = {id:'one',status:'connected',connectedAccount:{username:'friend',profileImageURL:null}};
+            var invitationClockTimer = null, invitationPollTimer = null, invitationPollController = null;
+            var invitationMonitorGeneration = 0, invitationAvatarPolls = {id:null,remaining:3};
+            var timers = {}, timerId = 0, requests = 0;
+            function setTimeout(fn, ms) { timers[++timerId] = {fn, ms}; return timerId; }
+            function clearTimeout(id) { delete timers[id]; }
+            function clearInterval(id) { delete timers[id]; }
+            function AbortController() { this.signal = {}; this.abort = () => {}; }
+            function $(id) { return null; }
+            function invitationRequest() { requests++; return Promise.resolve(operatorInvitation); }
+            """)
+        context.evaluateScript(String(script[start.lowerBound..<end.lowerBound]))
+        context.evaluateScript("startInvitationMonitoring();")
+        for remaining in [2, 1, 0] {
+            XCTAssertEqual(context.evaluateScript("timers[invitationPollTimer].ms")?.toInt32(), 2000)
+            let finished = expectation(description: "Avatar poll")
+            let done: @convention(block) () -> Void = { finished.fulfill() }
+            context.setObject(done, forKeyedSubscript: "testDone" as NSString)
+            context.evaluateScript("timers[invitationPollTimer].fn().then(testDone);")
+            await fulfillment(of: [finished], timeout: 2)
+            XCTAssertEqual(context.evaluateScript("invitationAvatarPolls.remaining")?.toInt32(), Int32(remaining))
+        }
+        XCTAssertEqual(context.evaluateScript("requests")?.toInt32(), 3)
+        XCTAssertEqual(context.evaluateScript("Object.keys(timers).length")?.toInt32(), 0)
+        context.evaluateScript("startInvitationMonitoring();")
+        XCTAssertEqual(context.evaluateScript("Object.keys(timers).length")?.toInt32(), 0, "Re-rendering must not restart an exhausted avatar retry budget")
         XCTAssertNil(context.exception)
     }
 

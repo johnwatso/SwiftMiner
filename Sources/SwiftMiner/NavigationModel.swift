@@ -262,29 +262,20 @@ public final class NavigationModel {
                 expiresAt: expiresAt
             )
         }
-        await routes.setOnPrioritiseGame { [weak self] discordUserId, accountId, gameName in
-            guard let self else { return nil }
-            return await self.handleDiscordPrioritiseGame(
-                discordUserId: discordUserId,
-                accountId: accountId,
-                gameName: gameName
-            )
-        }
-        await routes.setOnSetPriorities { [weak self] discordUserId, accountId, games, includeGlobalPriorities, prioritySource in
+        // Game lists in these requests are ignored: priorities are a shared-list switch.
+        await routes.setOnSetPriorities { [weak self] discordUserId, accountId, _, includeGlobalPriorities, prioritySource in
             guard let self else { return nil }
             return await self.handleDiscordSetPriorities(
                 discordUserId: discordUserId,
                 accountId: accountId,
-                games: games,
                 includeGlobalPriorities: includeGlobalPriorities,
                 prioritySource: prioritySource
             )
         }
-        await routes.setOnSetPrioritiesByAccount { [weak self] accountId, games, includeGlobalPriorities, prioritySource in
+        await routes.setOnSetPrioritiesByAccount { [weak self] accountId, _, includeGlobalPriorities, prioritySource in
             guard let self else { return nil }
             return await self.handleSetPrioritiesByAccount(
                 accountId: accountId,
-                games: games,
                 includeGlobalPriorities: includeGlobalPriorities,
                 prioritySource: prioritySource
             )

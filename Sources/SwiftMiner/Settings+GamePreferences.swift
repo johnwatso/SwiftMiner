@@ -223,13 +223,12 @@ extension Settings {
     /// A Twitch category slug for the compatibility recovery scan to open.
     ///
     /// `DirectoryPage_Game` only fires on a real category page, so the scan needs some
-    /// category to load, and a game the user already prioritises is both certain to exist
+    /// category to load, and a game the operator already prioritises is both certain to exist
     /// and the least surprising thing to see appear in Safari. Nil when nothing is
     /// prioritised anywhere — that operation then stays unobservable, which is the
     /// pre-existing behaviour rather than a regression.
     public var firstPriorityGameCategorySlug: String? {
-        let rules = accountPriorityGames.values.flatMap { $0 } + priorityGames
-        for name in PriorityGameMatcher(rules).discoveryGames {
+        for name in PriorityGameMatcher(priorityGames).discoveryGames {
             if let slug = TwitchCompatibilityRecovery.categorySlug(from: name) {
                 return slug
             }
@@ -240,14 +239,8 @@ extension Settings {
     public func priorityGames(forAccountId accountId: String) -> [String] {
         let key = accountId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { return priorityGames }
-        switch prioritySource(forAccountId: key) {
-        case .global:
-            return priorityGames
-        case .globalAndPersonal:
-            return Self.normalizedPriorityGameNames(personalPriorityGames(forAccountId: key) + priorityGames)
-        case .personal:
-            return personalPriorityGames(forAccountId: key)
-        }
+        // Priorities are a switch: the shared list, or none at all.
+        return prioritySource(forAccountId: key).followsSharedPriorities ? priorityGames : []
     }
 
     public var accountIncludesGlobalPriorityGames: [String: Bool] {
@@ -278,10 +271,7 @@ extension Settings {
     }
 
     public func includesGlobalPriorityGames(forAccountId accountId: String) -> Bool {
-        switch prioritySource(forAccountId: accountId) {
-        case .global, .globalAndPersonal: return true
-        case .personal: return false
-        }
+        prioritySource(forAccountId: accountId).followsSharedPriorities
     }
 
     public var accountPrioritySources: [String: AccountPrioritySource] {
@@ -310,14 +300,17 @@ extension Settings {
     public func prioritySource(forAccountId accountId: String) -> AccountPrioritySource {
         let key = accountId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { return .global }
-        if let source = accountPrioritySources[key] { return source }
+        // Retired Hybrid settings, and accounts that only ever saved a personal
+        // list, read as following the shared list.
+        if let source = accountPrioritySources[key] { return source.normalized }
         if accountIncludesGlobalPriorityGames[key] == false { return .personal }
-        return accountPriorityGames[key, default: []].isEmpty ? .global : .globalAndPersonal
+        return .global
     }
 
     public func setPrioritySource(_ source: AccountPrioritySource, forAccountId accountId: String) {
         let key = accountId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { return }
+        let source = source.normalized
         var sources = accountPrioritySources
         sources[key] = source
         accountPrioritySources = sources
@@ -331,108 +324,13 @@ extension Settings {
     public func setIncludesGlobalPriorityGames(_ include: Bool, forAccountId accountId: String) {
         let key = accountId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { return }
-        if include {
-            let hasPersonalPriorities = !accountPriorityGames[key, default: []].isEmpty
-            setPrioritySource(hasPersonalPriorities ? .globalAndPersonal : .global, forAccountId: key)
-        } else {
-            setPrioritySource(.personal, forAccountId: key)
-        }
+        setPrioritySource(include ? .global : .personal, forAccountId: key)
     }
 
-    /// Whether this account has an explicitly configured, per-account priority
-    /// list. The native UI uses this to expose only the reset action; creating
-    /// and editing the list belongs in the Web UI.
-    public func hasCustomPriorityGames(forAccountId accountId: String) -> Bool {
-        let key = accountId.trimmingCharacters(in: .whitespacesAndNewlines)
-        return !key.isEmpty && !accountPriorityGames[key, default: []].isEmpty
-    }
-
-    /// Removes an account's custom priority list and restores the shared global
-    /// priority order.
-    @discardableResult
-    public func resetPriorityGamesToGlobal(forAccountId accountId: String) -> [String] {
-        let key = accountId.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !key.isEmpty else { return priorityGames }
-
-        var priorities = accountPriorityGames
-        priorities.removeValue(forKey: key)
-        accountPriorityGames = priorities
-        setPrioritySource(.global, forAccountId: key)
-        return priorityGames(forAccountId: key)
-    }
-
-    @discardableResult
-    public func prioritiseGameForAccount(accountId: String, gameName: String) -> [String] {
-        let key = accountId.trimmingCharacters(in: .whitespacesAndNewlines)
-        let game = gameName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !key.isEmpty, !game.isEmpty else { return priorityGames(forAccountId: accountId) }
-
-        if prioritySource(forAccountId: key) == .global {
-            setPrioritySource(.globalAndPersonal, forAccountId: key)
-        }
-        var map = accountPriorityGames
-        let existing = priorityGames(forAccountId: key)
-        let remaining = existing.filter { $0.localizedCaseInsensitiveCompare(game) != .orderedSame }
-        let updated = Self.normalizedPriorityGameNames([game] + remaining)
-        map[key] = updated
-        accountPriorityGames = map
-        return priorityGames(forAccountId: key)
-    }
-
-    /// Remove a game from a miner's personal priority override, returning the
-    /// miner's resulting effective list. Seeds the override from the global list
-    /// first (so removing a personal game doesn't accidentally re-inherit it).
-    @discardableResult
-    public func deprioritiseGameForAccount(accountId: String, gameName: String) -> [String] {
-        let key = accountId.trimmingCharacters(in: .whitespacesAndNewlines)
-        let game = gameName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !key.isEmpty, !game.isEmpty else { return priorityGames(forAccountId: accountId) }
-
-        var map = accountPriorityGames
-        let existing = priorityGames(forAccountId: key)
-        let updated = Self.normalizedPriorityGameNames(
-            existing.filter { $0.localizedCaseInsensitiveCompare(game) != .orderedSame }
-        )
-        map[key] = updated
-        accountPriorityGames = map
-        return priorityGames(forAccountId: key)
-    }
-
-    /// Replace a miner's personal priority games with `games`, returning the miner's
-    /// resulting effective list. The stored override keeps the personal games ahead of
-    /// the global list (global still applies, at lower priority). Used by the Discord
-    /// "edit games" modal, which submits the whole personal list at once.
-    @discardableResult
-    public func setPersonalPriorityGames(accountId: String, games: [String]) -> [String] {
-        let key = accountId.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !key.isEmpty else { return priorityGames(forAccountId: accountId) }
-
-        let combined = Self.normalizedPriorityGameNames(games)
-        var map = accountPriorityGames
-        map[key] = combined
-        accountPriorityGames = map
-        if !combined.isEmpty, prioritySource(forAccountId: key) == .global {
-            setPrioritySource(.globalAndPersonal, forAccountId: key)
-        }
-        return priorityGames(forAccountId: key)
-    }
-
-    /// The games prioritised specifically for one miner. When global priorities
-    /// also apply, games that duplicate the global list are omitted from the
-    /// returned list. Stored personal priorities remain available while the
-    /// global-only source is selected, so changing sources never discards them.
-    public func personalPriorityGames(forAccountId accountId: String) -> [String] {
-        let key = accountId.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !key.isEmpty, let override = accountPriorityGames[key] else { return [] }
-        // Hide global duplicates only while the global list still applies to
-        // this miner — there they'd be redundant. When the miner opts out of
-        // global priorities, a personally-added game must stand on its own even
-        // if it also appears globally; filtering it here made adding such a
-        // game silently do nothing.
-        guard prioritySource(forAccountId: key) == .globalAndPersonal else { return override }
-        let globalKeys = Set(priorityGames.map { $0.lowercased() })
-        return override.filter { !globalKeys.contains($0.lowercased()) }
-    }
+    /// Per-miner game lists are retired: a miner follows the shared list or has
+    /// no priorities. Lists saved by older versions stay in storage untouched,
+    /// but are never mined, shown or edited.
+    public func personalPriorityGames(forAccountId accountId: String) -> [String] { [] }
 
     public var accountExcludedGames: [String: [String]] {
         get {

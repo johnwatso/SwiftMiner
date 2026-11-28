@@ -34,6 +34,8 @@ final class WebInvitationCoordinator: WebInvitationProvider {
         var sendDiscordInvitation: @MainActor (_ discordId: String, _ url: String, _ inviter: String, _ expiresAt: Date) async -> Bool
         var isMined: @MainActor (_ accountId: String) -> Bool
         var addAccount: @MainActor (Account) throws -> Void
+        /// The connected account's picture, if resolved; starts resolving it otherwise.
+        var profileImageURL: @MainActor (_ accountId: String) -> URL? = { _ in nil }
         var now: @MainActor () -> Date = { Date() }
     }
 
@@ -116,7 +118,7 @@ final class WebInvitationCoordinator: WebInvitationProvider {
                 self?.complete(id: id, with: account)
             } catch {
                 guard !Task.isCancelled else { return }
-                self?.finish(id: id, as: .failed)
+                self?.deviceFlowEnded(id: id)
             }
         }
         records[id] = record
@@ -126,7 +128,18 @@ final class WebInvitationCoordinator: WebInvitationProvider {
 
     func invitation(id: String) async throws(WebInvitationError) -> WebInvitation {
         refreshExpiry()
-        guard let record = records[id] else { throw .notFound }
+        guard var record = records[id] else { throw .notFound }
+        // The picture usually resolves a moment after the account connects, so it is
+        // read on every poll rather than frozen at connection time.
+        if let connected = record.connectedAccount, connected.profileImageURL == nil,
+           let url = dependencies.profileImageURL(connected.accountId).flatMap(WebCampaignReward.artworkURL) {
+            record.connectedAccount = WebInvitationConnectedAccount(
+                accountId: connected.accountId,
+                username: connected.username,
+                profileImageURL: url
+            )
+            records[id] = record
+        }
         return record.snapshot
     }
 
@@ -216,6 +229,17 @@ final class WebInvitationCoordinator: WebInvitationProvider {
         Logger.auth.info("Web invitation \(id) connected \(account.username)")
     }
 
+    /// Twitch ends the device flow itself when the code runs out, a poll or two
+    /// after our own deadline; that is an expiry, not a failure, to the operator.
+    private func deviceFlowEnded(id: String) {
+        guard let record = records[id] else { return }
+        let expired = dependencies.now() >= record.expiresAt.addingTimeInterval(-Self.expiryGrace)
+        finish(id: id, as: expired ? .expired : .failed)
+    }
+
+    /// Twitch polls every few seconds, so its expiry can be reported slightly early or late.
+    static let expiryGrace: TimeInterval = 15
+
     private func finish(id: String, as status: WebInvitation.Status) {
         guard var record = records[id], record.status == .pending else { return }
         record.pollingTask?.cancel()
@@ -284,6 +308,15 @@ extension WebInvitationCoordinator.Dependencies {
             addAccount: { [weak model] account in
                 guard let model else { throw WebInvitationError.unavailable("SwiftMiner is not available.") }
                 try model.addAndStartAccount(account)
+                // Same as the native sheet: resolve their picture for the success state.
+                Task { @MainActor [weak model] in
+                    guard let model,
+                          let miner = model.minerManager.miners.first(where: { $0.accountId == account.id }) else { return }
+                    await TwitchAvatarStore.shared.refresh(miner: miner, manager: model.minerManager)
+                }
+            },
+            profileImageURL: { accountId in
+                TwitchAvatarStore.shared.url(forAccountId: accountId)
             }
         )
     }

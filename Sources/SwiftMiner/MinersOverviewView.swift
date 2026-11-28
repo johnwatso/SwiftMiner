@@ -186,9 +186,9 @@ struct MinersOverviewView: View {
                         avatarURL: avatarURL(for: miner),
                         priorityTitle: miningType.title,
                         prioritySymbol: miningType.symbol,
-                        hasCustomPriorityGames: settings.hasCustomPriorityGames(forAccountId: miner.accountId),
-                        onResetPrioritiesToGlobal: {
-                            resetPrioritiesToGlobal(for: miner)
+                        followsSharedPriorities: settings.prioritySource(forAccountId: miner.accountId).followsSharedPriorities,
+                        onSetFollowsSharedPriorities: { follows in
+                            setFollowsSharedPriorities(follows, for: miner)
                         }
                     )
                     .contextMenu {
@@ -592,9 +592,9 @@ struct MinersOverviewView: View {
         return (source.displayName, source.symbolName)
     }
 
-    private func resetPrioritiesToGlobal(for miner: MinerManager.ManagedMiner) {
+    private func setFollowsSharedPriorities(_ follows: Bool, for miner: MinerManager.ManagedMiner) {
         Task {
-            _ = await navigation.resetPrioritiesToGlobal(forAccountId: miner.accountId)
+            await navigation.setFollowsSharedPriorities(follows, forAccountId: miner.accountId)
         }
     }
 

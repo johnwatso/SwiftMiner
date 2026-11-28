@@ -19,77 +19,59 @@ final class AccountPriorityGamesTests: XCTestCase {
         try await super.tearDown()
     }
 
-    func testSetPersonalPriorityGamesTrimsAndDeduplicates() {
-        let result = settings.setPersonalPriorityGames(accountId: account, games: ["  Marvel Rivals ", "Delta Force", "marvel rivals", ""])
-        XCTAssertEqual(result, ["Marvel Rivals", "Delta Force"])
-        XCTAssertEqual(settings.personalPriorityGames(forAccountId: account), ["Marvel Rivals", "Delta Force"])
+    func testFollowingSharedPrioritiesUsesTheSharedList() {
+        settings.addGamePreference(Game(id: "g-global", name: "Global Game"), state: .preferred)
+
+        XCTAssertEqual(settings.prioritySource(forAccountId: account), .global)
+        XCTAssertTrue(settings.includesGlobalPriorityGames(forAccountId: account))
+        XCTAssertEqual(settings.priorityGames(forAccountId: account), ["Global Game"])
     }
 
-    func testPersonalGamesRankAboveGlobalAndExcludeGlobalFromPersonalList() {
+    func testSwitchingOffMinesWithoutPriorities() {
         settings.addGamePreference(Game(id: "g-global", name: "Global Game"), state: .preferred)
-        XCTAssertEqual(settings.priorityGames, ["Global Game"])
 
-        let effective = settings.setPersonalPriorityGames(accountId: account, games: ["Personal Game"])
-        // Personal first, global retained at lower priority.
-        XCTAssertEqual(effective, ["Personal Game", "Global Game"])
-        // Personal-only view excludes the global game.
-        XCTAssertEqual(settings.personalPriorityGames(forAccountId: account), ["Personal Game"])
-    }
-
-    func testCanOptOutOfGlobalPriorityGames() {
-        settings.addGamePreference(Game(id: "g-global", name: "Global Game"), state: .preferred)
-        settings.setPersonalPriorityGames(accountId: account, games: ["Personal Game"])
-
-        settings.setIncludesGlobalPriorityGames(false, forAccountId: account)
+        settings.setPrioritySource(.personal, forAccountId: account)
 
         XCTAssertFalse(settings.includesGlobalPriorityGames(forAccountId: account))
-        XCTAssertEqual(settings.priorityGames(forAccountId: account), ["Personal Game"])
-        XCTAssertEqual(settings.personalPriorityGames(forAccountId: account), ["Personal Game"])
-    }
-
-    func testOptingOutWithEmptyPersonalListUsesNoPriorities() {
-        settings.addGamePreference(Game(id: "g-global", name: "Global Game"), state: .preferred)
-
-        settings.setIncludesGlobalPriorityGames(false, forAccountId: account)
-
         XCTAssertEqual(settings.priorityGames(forAccountId: account), [])
+
+        settings.setIncludesGlobalPriorityGames(true, forAccountId: account)
+        XCTAssertEqual(settings.priorityGames(forAccountId: account), ["Global Game"])
     }
 
-    func testClearingPersonalGamesFallsBackToGlobal() {
+    func testRetiredHybridModeReadsAsFollowingSharedPriorities() {
         settings.addGamePreference(Game(id: "g-global", name: "Global Game"), state: .preferred)
-        settings.setPersonalPriorityGames(accountId: account, games: ["Personal Game"])
+        // As saved by an older version, alongside a personal list.
+        settings.accountPrioritySources = [account: .globalAndPersonal]
+        settings.accountPriorityGames = [account: ["Personal Game"]]
 
-        let cleared = settings.setPersonalPriorityGames(accountId: account, games: [])
-        XCTAssertEqual(cleared, ["Global Game"])
-        XCTAssertTrue(settings.personalPriorityGames(forAccountId: account).isEmpty)
-    }
-
-    func testGlobalSourcePreservesPersonalPrioritiesForLaterUse() {
-        settings.addGamePreference(Game(id: "g-global", name: "Global Game"), state: .preferred)
-        settings.setPersonalPriorityGames(accountId: account, games: ["Personal Game"])
-
-        settings.setPrioritySource(.global, forAccountId: account)
         XCTAssertEqual(settings.prioritySource(forAccountId: account), .global)
         XCTAssertEqual(settings.priorityGames(forAccountId: account), ["Global Game"])
-        XCTAssertEqual(settings.personalPriorityGames(forAccountId: account), ["Personal Game"])
 
         settings.setPrioritySource(.globalAndPersonal, forAccountId: account)
-        XCTAssertEqual(settings.priorityGames(forAccountId: account), ["Personal Game", "Global Game"])
-        XCTAssertEqual(settings.personalPriorityGames(forAccountId: account), ["Personal Game"])
+        XCTAssertEqual(settings.accountPrioritySources[account], .global, "Hybrid is never written again")
     }
 
-    func testResettingCustomPrioritiesRestoresGlobalPriorities() {
+    func testOldPersonalListsAreInert() {
         settings.addGamePreference(Game(id: "g-global", name: "Global Game"), state: .preferred)
-        settings.setPersonalPriorityGames(accountId: account, games: ["Personal Game"])
-        settings.setPrioritySource(.personal, forAccountId: account)
-        XCTAssertTrue(settings.hasCustomPriorityGames(forAccountId: account))
+        settings.accountPriorityGames = [account: ["Personal Game"]]
 
-        let reset = settings.resetPriorityGamesToGlobal(forAccountId: account)
-
-        XCTAssertEqual(reset, ["Global Game"])
+        // A list saved without an explicit source used to imply Hybrid.
         XCTAssertEqual(settings.prioritySource(forAccountId: account), .global)
-        XCTAssertFalse(settings.hasCustomPriorityGames(forAccountId: account))
-        XCTAssertTrue(settings.personalPriorityGames(forAccountId: account).isEmpty)
+        XCTAssertEqual(settings.priorityGames(forAccountId: account), ["Global Game"])
+        XCTAssertEqual(settings.personalPriorityGames(forAccountId: account), [])
+
+        // Turning priorities off must not fall back to the old list either.
+        settings.setPrioritySource(.personal, forAccountId: account)
+        XCTAssertEqual(settings.priorityGames(forAccountId: account), [])
+        XCTAssertEqual(settings.accountPriorityGames[account], ["Personal Game"], "Stored lists are kept, just unused")
+    }
+
+    func testPrioritySourcePresentationIsASwitch() {
+        XCTAssertEqual(Settings.AccountPrioritySource.global.displayName, "Shared")
+        XCTAssertEqual(Settings.AccountPrioritySource.personal.displayName, "Off")
+        XCTAssertEqual(Settings.AccountPrioritySource.globalAndPersonal.displayName, "Shared")
+        XCTAssertEqual(Settings.AccountPrioritySource(rawValue: "globalAndPersonal")?.normalized, .global)
     }
 
     func testPriorityAuditIncludesModeChanges() {
@@ -98,11 +80,11 @@ final class AccountPriorityGamesTests: XCTestCase {
             old: ["Old Game"],
             new: ["New Game"],
             oldSource: .global,
-            newSource: .globalAndPersonal
+            newSource: .personal
         )
 
         XCTAssertEqual(messages, [
-            "sorbertman changed priority mode from Shared to Hybrid",
+            "sorbertman changed priority mode from Shared to Off",
             "sorbertman added New Game to their priority list",
             "sorbertman removed Old Game from their priority list"
         ])
