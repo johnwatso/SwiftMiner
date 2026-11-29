@@ -241,14 +241,14 @@ extension WebDashboardAssets {
         return {
           kind: 'offline',
           headline: 'Offline', subtitle: 'SwiftMiner is not currently running for this account.', color: '#8e8e93',
-          icon: `<svg class="status-svg" viewBox="0 0 24 24" fill="none" stroke="#8e8e93" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v10"></path><path d="M5.64 5.64a9 9 0 1 0 12.73 0"></path></svg>`
+          icon: `<svg class="status-svg" viewBox="0 0 24 24" fill="none" stroke="#8e8e93" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v10"></path><path d="M18.4 6.6a9 9 0 1 1-12.77.04"></path></svg>`
         };
       }
       if (diagnostics.isStalled || diagnostics.health === 'stalled') {
         return {
           kind: 'error',
           headline: 'Error', subtitle: diagnostics.statusLabel || 'Mining has stopped making progress and needs attention.', color: '#ff453a',
-          icon: `<svg class="status-svg" viewBox="0 0 24 24" fill="none" stroke="#ff453a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="M12 8v4"></path><path d="M12 16h.01"></path></svg>`
+          icon: `<svg class="status-svg" viewBox="0 0 24 24" fill="none" stroke="#ff453a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" x2="12" y1="8" y2="12"></line><line x1="12" x2="12.01" y1="16" y2="16"></line></svg>`
         };
       }
       if (p.state === 'active') {
@@ -259,10 +259,7 @@ extension WebDashboardAssets {
             headline: 'Mining',
             subtitle: streamer ? 'Watching ' + streamer + ' for ' + p.activeCampaign.game : 'Earning drops for ' + p.activeCampaign.game,
             color: '#34c759',
-            icon: `<svg class="status-svg" viewBox="0 0 24 24" fill="none" stroke="#34c759" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="2"></circle>
-              <path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14"></path>
-            </svg>`
+            icon: `<svg class="status-svg" viewBox="0 0 24 24" fill="none" stroke="#34c759" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"></path><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"></path><circle cx="12" cy="12" r="2"></circle><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"></path><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"></path></svg>`
           };
         } else {
           return {
@@ -270,11 +267,7 @@ extension WebDashboardAssets {
             headline: 'Waiting for stream',
             subtitle: 'No participating channels are live right now.',
             color: '#56bcff',
-            icon: `<svg class="status-svg" viewBox="0 0 24 24" fill="none" stroke="#56bcff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 2a10 10 0 0 1 10 10c0 2.45-1.39 4.9-3 6m-14 0c-1.61-1.1-3-3.55-3-6A10 10 0 0 1 12 2z"></path>
-              <path d="M12 12m-3 0a3 3 0 1 0 6 0 3 3 0 1 0-6 0"></path>
-              <path d="M12 12v9"></path>
-            </svg>`
+            icon: `<svg class="status-svg" viewBox="0 0 24 24" fill="none" stroke="#56bcff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 22h14"></path><path d="M5 2h14"></path><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"></path><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"></path></svg>`
           };
         }
       } else if (p.state === 'blocked') {
@@ -286,16 +279,8 @@ extension WebDashboardAssets {
           color: '#ff9f0a',
           // A padlock for sign-in problems; a warning triangle for anything else.
           icon: hasUnlinked
-            ? `<svg class="status-svg" viewBox="0 0 24 24" fill="none" stroke="#ff9f0a" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="4" y="10.5" width="16" height="11" rx="2.5"></rect>
-            <path d="M8 10.5V7a4 4 0 0 1 8 0v3.5"></path>
-            <path d="M12 15v2.5"></path>
-          </svg>`
-            : `<svg class="status-svg" viewBox="0 0 24 24" fill="none" stroke="#ff9f0a" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M10.3 3.9 2.4 17.6A2 2 0 0 0 4.1 20.6h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"></path>
-            <path d="M12 9.5v4"></path>
-            <path d="M12 17h.01"></path>
-          </svg>`
+            ? `<svg class="status-svg" viewBox="0 0 24 24" fill="none" stroke="#ff9f0a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="16" r="1"></circle><rect x="3" y="10" width="18" height="12" rx="2"></rect><path d="M7 10V7a5 5 0 0 1 10 0v3"></path></svg>`
+            : `<svg class="status-svg" viewBox="0 0 24 24" fill="none" stroke="#ff9f0a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"></path><path d="M12 9v4"></path><path d="M12 17h.01"></path></svg>`
         };
       } else if (p.state === 'idle') {
         return {
@@ -303,10 +288,7 @@ extension WebDashboardAssets {
           headline: 'Up to Date',
           subtitle: 'All currently available drops are complete.',
           color: '#34c759',
-          icon: `<svg class="status-svg" viewBox="0 0 24 24" fill="none" stroke="#34c759" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
-            <polyline points="22 4 12 14.01 9 11.01"></polyline>
-          </svg>`
+          icon: `<svg class="status-svg" viewBox="0 0 24 24" fill="none" stroke="#34c759" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.801 10A10 10 0 1 1 17 3.335"></path><path d="m9 11 3 3L22 4"></path></svg>`
         };
       } else {
         return {
@@ -316,11 +298,7 @@ extension WebDashboardAssets {
             ? 'Link Twitch to start mining.'
             : (sharedPriorityHandle(p) ? `Ask ${sharedPriorityHandle(p)} to finish setting this miner up.` : 'Ask whoever set up SwiftMiner to finish setting this miner up.'),
           color: '#8e8e93',
-          icon: `<svg class="status-svg" viewBox="0 0 24 24" fill="none" stroke="#8e8e93" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="4" y="10.5" width="16" height="11" rx="2.5"></rect>
-            <path d="M8 10.5V7a4 4 0 0 1 8 0v3.5"></path>
-            <path d="M12 15v2.5"></path>
-          </svg>`
+          icon: `<svg class="status-svg" viewBox="0 0 24 24" fill="none" stroke="#8e8e93" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="16" r="1"></circle><rect x="3" y="10" width="18" height="12" rx="2"></rect><path d="M7 10V7a5 5 0 0 1 10 0v3"></path></svg>`
         };
       }
     }
@@ -355,10 +333,7 @@ extension WebDashboardAssets {
         return `
           <div class="up-to-date-state"${styleAttr}>
             <span class="up-to-date-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="12" cy="12" r="9"></circle>
-                <path d="m8 12 2.5 2.5L16.5 8.5"></path>
-              </svg>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="m9 12 2 2 4-4"></path></svg>
             </span>
             <div>
               <div class="up-to-date-title">Up to Date</div>
@@ -424,7 +399,7 @@ extension WebDashboardAssets {
       const accId = p.account && p.account.twitchAccountId ? String(p.account.twitchAccountId) : '';
       const refresh = accId
         ? `<button class="btn-secondary status-refresh refresh-btn" data-account-id="${esc(accId)}">
-             <svg class="refresh-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3.2-6.9"></path><path d="M21 4v5h-5"></path></svg>
+             <svg class="refresh-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"></path><path d="M21 3v5h-5"></path></svg>
              <span class="refresh-label">Refresh</span>
            </button>`
         : '';
@@ -521,7 +496,7 @@ extension WebDashboardAssets {
           </div>
           <div class="status-head">
             <span class="status-icon-container" style="background:rgba(86,188,255,0.15)" aria-hidden="true">
-              <svg class="status-svg" viewBox="0 0 24 24" fill="none" stroke="var(--blue-a)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>
+              <svg class="status-svg" viewBox="0 0 24 24" fill="none" stroke="var(--blue-a)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
             </span>
             <div class="status-card-copy">
               <h3>${decision.count} eligible ${decision.count === 1 ? 'campaign' : 'campaigns'}</h3>
@@ -738,7 +713,7 @@ extension WebDashboardAssets {
       return `<section class="card section-card exception-card" id="route-issues" aria-label="Needs attention">
         <div class="section-head">
           <span class="section-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.6 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.6a2 2 0 0 0-3.4 0Z"></path><path d="M12 9v4M12 17h.01"></path></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"></path><path d="M12 9v4"></path><path d="M12 17h.01"></path></svg>
           </span>
           <div class="section-title"><h3>Needs attention</h3></div>
         </div>
@@ -1011,7 +986,7 @@ extension WebDashboardAssets {
       return `<section class="card section-card priorities-card" id="route-priorities" aria-label="Priorities">
         <div class="section-head">
           <span class="section-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"></path></svg>
           </span>
           <div class="section-title"><h3>Priorities</h3></div>
         </div>
@@ -1250,7 +1225,7 @@ extension WebDashboardAssets {
       return `<section class="card section-card exception-card" id="route-subscription" aria-label="Subscription required">
         <div class="section-head">
           <span class="section-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="10" width="18" height="11" rx="2"></rect><path d="M8 10V7a4 4 0 0 1 8 0v3"></path></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
           </span>
           <div class="section-title"><h3>Subscription required</h3></div>
           <span class="section-note">${campaigns.length} ${campaigns.length === 1 ? 'campaign' : 'campaigns'}</span>
@@ -1268,7 +1243,7 @@ extension WebDashboardAssets {
 
     // A reward only a paid subscription unlocks carries a card badge; tapping
     // it says why, without adding a line that pushes the rewards down.
-    const SUBSCRIPTION_BADGE = `<button type="button" class="reward-mark reward-sub-info" aria-label="Why: needs a paid subscription" aria-expanded="false" data-sub-info><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2.5"></rect><path d="M2.5 10h19"></path><path d="M6.5 15h3"></path></svg></button><span class="reward-popover" role="tooltip" hidden>Needs a paid Twitch subscription to a participating channel. SwiftMiner can't unlock it by watching.</span>`;
+    const SUBSCRIPTION_BADGE = `<button type="button" class="reward-mark reward-sub-info" aria-label="Why: needs a paid subscription" aria-expanded="false" data-sub-info><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="14" x="2" y="5" rx="2"></rect><line x1="2" x2="22" y1="10" y2="10"></line></svg></button><span class="reward-popover" role="tooltip" hidden>Needs a paid Twitch subscription to a participating channel. SwiftMiner can't unlock it by watching.</span>`;
 
     function wireSubscriptionInfo() {
       if (wireSubscriptionInfo.done) return;
@@ -1303,7 +1278,7 @@ extension WebDashboardAssets {
           if (url.protocol === 'https:') art = url.href;
         } catch (_) {}
         return `<li class="completed-reward is-${kind}" title="${esc(name + ' · ' + state)}">
-          <div class="reward-thumbnail"><span class="reward-placeholder" aria-hidden="true">✧</span>${art ? `<img alt="" loading="lazy" referrerpolicy="no-referrer" data-reward-art="${esc(art)}">` : ''}${kind === 'subscription' ? SUBSCRIPTION_BADGE : `<span class="reward-mark" aria-hidden="true">${kind === 'claimed' || kind === 'earned' ? '✓' : '−'}</span>`}</div>
+          <div class="reward-thumbnail"><span class="reward-placeholder" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="4" rx="1"></rect><path d="M12 8v13"></path><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"></path><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"></path></svg></span>${art ? `<img alt="" loading="lazy" referrerpolicy="no-referrer" data-reward-art="${esc(art)}">` : ''}${kind === 'subscription' ? SUBSCRIPTION_BADGE : `<span class="reward-mark" aria-hidden="true">${kind === 'claimed' || kind === 'earned' ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg>' : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"></path></svg>'}</span>`}</div>
           <span class="reward-name">${esc(name)}</span><span class="reward-state">${state}</span>
         </li>`;
       }).join('')}</ul>`;
@@ -1325,7 +1300,7 @@ extension WebDashboardAssets {
           <h3 class="completed-title">${completedTitle(c)}</h3>
           <div class="completed-when">${claimed} / ${total} rewards claimed${timing ? ' · ' + esc(timing) : ''}</div>
         </div>
-        <span class="completion-state${complete ? ' is-complete' : ''}">${complete ? '✓ Completed' : 'Partially claimed'}</span>
+        <span class="completion-state${complete ? ' is-complete' : ''}">${complete ? `<svg class="completion-check" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg>Completed` : 'Partially claimed'}</span>
         ${completedRewards(c)}
       </article>`;
     }
@@ -1391,7 +1366,7 @@ extension WebDashboardAssets {
       return `<section class="card section-card" id="route-drops" aria-label="Recent completed drops">
         <div class="section-head">
           <span class="section-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="m8.5 12 2.5 2.5 4.5-5"></path></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="m9 12 2 2 4-4"></path></svg>
           </span>
           <div class="section-title"><h3>Completed Drops</h3><p class="section-subtitle" title="${esc(countTitle)}">${esc(countLabel)}</p></div>
           ${view.filterable ? completedDropsChooser(view) : ''}
@@ -1409,7 +1384,7 @@ extension WebDashboardAssets {
       return `<section class="drops-page" id="route-drops" aria-labelledby="completed-title">
         <div class="drops-page-heading"><div><p class="eyebrow">Your rewards</p><h2 id="completed-title" tabindex="-1">Completed Drops</h2><p class="muted">Campaign rewards claimed by this miner.</p></div>
         ${view.filterable ? completedDropsChooser(view) : ''}</div>
-        <div class="weekly-summary card"><span class="section-icon" aria-hidden="true">✓</span><div><span class="muted">This week</span><strong>${Number(p.dropsClaimedThisWeek || 0)} drops claimed</strong><span class="muted">Across all games</span></div></div>
+        <div class="weekly-summary card"><span class="section-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg></span><div><span class="muted">This week</span><strong>${Number(p.dropsClaimedThisWeek || 0)} drops claimed</strong><span class="muted">Across all games</span></div></div>
         <div class="card completed-list">${rows || `<div class="empty-activity">${view.prioritiesOnly ? 'No priority games completed yet.' : 'No campaign rewards to show yet.'}</div>`}</div>
         <p class="history-retention muted">Only campaigns currently retained by SwiftMiner are shown.</p>
         ${pages > 1 ? `<nav class="history-pagination" aria-label="Campaign history pages"><button class="btn-secondary" id="dropsprevious" ${completedDropsPage === 0 ? 'disabled' : ''}>Previous</button><span role="status">Page ${completedDropsPage + 1} of ${pages}</span><button class="btn-secondary" id="dropsnext" ${completedDropsPage === pages - 1 ? 'disabled' : ''}>Next</button></nav>` : ''}
@@ -1770,12 +1745,12 @@ extension WebDashboardAssets {
       const connected = status === 'connected';
       const account = invite && invite.connectedAccount || {};
       const avatar = secureProfileImageURL(account.profileImageURL);
-      const linkIcon = `<svg class="invitation-link-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7 .2l3-3a5 5 0 0 0-7-7l-1.7 1.7"></path><path d="M14 11a5 5 0 0 0-7-.2l-3 3a5 5 0 0 0 7 7l1.7-1.7"></path></svg>`;
-      const sendIcon = `<svg class="invitation-link-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4 20-7Z"></path><path d="m22 2-11 11"></path></svg>`;
+      const linkIcon = `<svg class="invitation-link-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>`;
+      const sendIcon = `<svg class="invitation-link-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"></path><path d="m21.854 2.147-10.94 10.939"></path></svg>`;
       const title = connected ? 'Account connected' : ready ? (invite.delivery === 'discord' ? 'Invitation sent' : 'Invitation ready') : status === 'expired' ? 'This invitation expired' : status === 'failed' ? 'Connection unsuccessful' : status === 'cancelled' ? 'Invitation cancelled' : choosingMember ? 'Send through Discord' : 'Invite someone';
       let body = '';
       if (connected) {
-        body = `<div class="invitation-result"><span class="invitation-success-mark" aria-hidden="true">✓</span><div class="invitation-connected-avatar"><span aria-hidden="true">${esc(String(account.username || '?').slice(0, 2).toUpperCase())}</span>${avatar ? `<img src="${esc(avatar)}" alt="" referrerpolicy="no-referrer" data-invitation-avatar>` : ''}</div><h3>${esc(account.username || 'Twitch account')}</h3><p>Added to SwiftMiner. Mining starts automatically.</p></div><button id="doneinvitation" class="btn-primary" type="button">Done</button>`;
+        body = `<div class="invitation-result"><span class="invitation-success-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg></span><div class="invitation-connected-avatar"><span aria-hidden="true">${esc(String(account.username || '?').slice(0, 2).toUpperCase())}</span>${avatar ? `<img src="${esc(avatar)}" alt="" referrerpolicy="no-referrer" data-invitation-avatar>` : ''}</div><h3>${esc(account.username || 'Twitch account')}</h3><p>Added to SwiftMiner. Mining starts automatically.</p></div><button id="doneinvitation" class="btn-primary" type="button">Done</button>`;
       } else if (status && !pending) {
         body = `<div class="invitation-result"><span class="section-icon" aria-hidden="true">${status === 'expired' ? '◷' : '!'}</span><p>${status === 'expired' ? 'The link is no longer valid. Create a fresh invitation to try again.' : status === 'cancelled' ? 'This link can no longer connect an account.' : 'The Twitch connection did not finish. Create a new invitation to try again.'}</p></div><button id="newinvitation" class="btn-primary" type="button">Create a new invitation</button>`;
       } else if (choosingMember) {

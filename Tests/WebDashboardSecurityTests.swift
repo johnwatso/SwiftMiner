@@ -1280,7 +1280,8 @@ final class WebDashboardSecurityTests: XCTestCase {
         let endedPartial = context.evaluateScript("completedRow({game:'Game', claimedDrops:4, totalDrops:6, endsAt:'2000-01-01T00:00:00Z'})")?.toString() ?? ""
         XCTAssertTrue(endedPartial.contains("Ended"))
         let complete = context.evaluateScript("completedRow({game:'Game', claimedDrops:6, totalDrops:6})")?.toString() ?? ""
-        XCTAssertTrue(complete.contains("✓ Completed"))
+        XCTAssertTrue(complete.contains("completion-check"))
+        XCTAssertTrue(complete.contains("</svg>Completed"))
         let unknown = context.evaluateScript("completedRow({game:'Game', claimedDrops:0, totalDrops:0})")?.toString() ?? ""
         XCTAssertFalse(unknown.contains("is-complete"))
         XCTAssertNil(context.exception)
@@ -1332,7 +1333,7 @@ final class WebDashboardSecurityTests: XCTestCase {
         XCTAssertFalse(gated.contains("completed-sub-note"))
         let legacy = context.evaluateScript("completedRow({game:'Legacy', claimedDrops:2, totalDrops:2})")?.toString() ?? ""
         XCTAssertFalse(legacy.contains("completed-rewards"))
-        XCTAssertTrue(legacy.contains("✓ Completed"))
+        XCTAssertTrue(legacy.contains("</svg>Completed"))
         XCTAssertNil(context.exception)
     }
 

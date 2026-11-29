@@ -927,6 +927,7 @@ enum WebDashboardAssets {
         .completed-copy { align-self: start; padding-top: 2px; }
         .completion-state { color: #d9bd96; font-size: 11px; font-weight: 600; text-align: right; align-self: start; padding-top: 4px; }
         .completion-state.is-complete { color: #67db94; }
+        .completion-check { width: 12px; height: 12px; margin-right: 3px; vertical-align: -2px; }
         .shell { min-width: 0; }
         #app, .miner-detail, .miner-detail > *, .account-status-header .miner-identity { min-width: 0; max-width: 100%; }
         .operator-hero { display: flex; align-items: center; justify-content: space-between; gap: 28px; padding: 32px; border-radius: 24px; border-color: rgba(181,130,245,.35); background: radial-gradient(ellipse at 100% 0%, rgba(139,64,220,.22), transparent 65%), linear-gradient(115deg, rgba(109,51,172,.35), rgba(37,26,62,.85)); }
@@ -988,6 +989,7 @@ enum WebDashboardAssets {
         .invitation-result { text-align: center; display: flex; align-items: center; flex-direction: column; gap: 14px; padding: 20px 10px; }
         .invitation-result h3 { margin: 0; font-size: 24px; overflow-wrap: anywhere; }
         .invitation-success-mark { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: rgba(52,199,89,.13); color: #85e4a9; font-size: 24px; }
+        .invitation-success-mark svg { width: 24px; height: 24px; }
         .invitation-connected-avatar { position: relative; display: grid; place-items: center; width: 72px; height: 72px; border-radius: 50%; background: rgba(181,130,245,.12); border: 1px solid rgba(181,130,245,.35); color: #d2b4ff; font-size: 24px; overflow: hidden; }
         .invitation-connected-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
         .invitation-connected-avatar img:not([src]) { display: none; }
@@ -1027,7 +1029,9 @@ enum WebDashboardAssets {
         .reward-thumbnail img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; border-radius: inherit; background: var(--card-bg, #1c1729); }
         .reward-thumbnail img:not([src]) { display: none; }
         .reward-placeholder { position: absolute; inset: 0; display: grid; place-items: center; font-size: 25px; color: #9c87ba; }
+        .reward-placeholder svg { width: 22px; height: 22px; }
         .reward-mark { position: absolute; right: -5px; bottom: -5px; width: 19px; height: 19px; display: grid; place-items: center; border: 2px solid #191422; border-radius: 50%; background: #484151; color: #ddd4e9; font-size: 11px; font-weight: 700; }
+        .reward-mark svg { width: 11px; height: 11px; }
         .completed-reward.is-claimed .reward-mark { background: #214c39; color: #89efb3; }
         .completed-reward.is-earned .reward-mark { background: #214c39; color: #89efb3; }
         .completed-reward { position: relative; }
@@ -1111,8 +1115,8 @@ enum WebDashboardAssets {
           <div class="account-menu">
             <button class="account-menu-btn" id="accountmenubtn" type="button"
                     aria-haspopup="menu" aria-expanded="false" aria-label="Account menu">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.4"></circle><path d="M4.6 20a7.6 7.6 0 0 1 14.8 0"></path></svg>
-              <svg class="account-menu-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+              <svg class="account-menu-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
             </button>
             <div class="account-menu-pop" id="accountmenu" role="menu" aria-label="Account" hidden>
               <button class="account-menu-item" id="signout" type="button" role="menuitem">Sign out</button>
