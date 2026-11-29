@@ -1262,6 +1262,33 @@ final class WebDashboardSecurityTests: XCTestCase {
 
     // MARK: - Helpers
 
+    /// Waiting for a stream keeps the tall card and names the game it is
+    /// waiting on; with nothing queued it falls back to the slim status row.
+    func testWaitingForStreamNamesTheQueuedGame() throws {
+        let context = try XCTUnwrap(JSContext())
+        let script = WebDashboardAssets.appJS
+        let start = try XCTUnwrap(script.range(of: "function minerStateCard(p)"))
+        let end = try XCTUnwrap(script.range(of: "function allowedProfileImageURL(url)"))
+        context.evaluateScript("""
+            let NEXT = { kind: 'none' };
+            function esc(s) { return String(s || ''); }
+            function endsInPhrase() { return 'Ends in 4 days'; }
+            function agoText() { return ''; } function dateLabel() { return ''; }
+            function getStatusConfig() { return { kind: 'waiting', headline: 'Waiting for stream', subtitle: 'No participating channels are live right now.', color: '#56bcff', icon: '' }; }
+            function upNextDecision() { return NEXT; }
+            """)
+        context.evaluateScript(String(script[start.lowerBound..<end.lowerBound]))
+        let queued = context.evaluateScript("NEXT = { kind: 'campaign', campaign: { campaignId: 'c1', game: 'THE FINALS', endsAt: 'x' } }; minerStateCard({ state: 'active', account: { twitchAccountId: 'a' } })")?.toString() ?? ""
+        XCTAssertTrue(queued.contains("state-feature"))
+        XCTAssertTrue(queued.contains(">Waiting for stream<"))
+        XCTAssertTrue(queued.contains("No live channels for THE FINALS right now"))
+        XCTAssertTrue(queued.contains("data-focus-campaign=\"c1\""))
+        let nothing = context.evaluateScript("NEXT = { kind: 'none' }; minerStateCard({ state: 'active', account: { twitchAccountId: 'a' } })")?.toString() ?? ""
+        XCTAssertFalse(nothing.contains("state-feature"))
+        XCTAssertTrue(nothing.contains("No participating channels are live right now."))
+        XCTAssertNil(context.exception)
+    }
+
     func testCompletedRowsDistinguishPartialAndUnknownTotals() throws {
         let context = try XCTUnwrap(JSContext())
         let script = WebDashboardAssets.appJS

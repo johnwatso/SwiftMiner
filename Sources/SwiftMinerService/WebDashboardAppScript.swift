@@ -411,7 +411,31 @@ extension WebDashboardAssets {
       // there is no "next" worth promising while the miner cannot mine.
       const problem = cfg.kind === 'offline' || cfg.kind === 'error'
         || cfg.kind === 'blocked' || cfg.kind === 'notConfigured';
-      if (problem || (!p.activeCampaign && cfg.kind === 'waiting')) {
+      // Waiting for a stream keeps the tall feature shape when we know which
+      // game it is waiting on, so the page does not jump when mining resumes.
+      const waitingFor = !problem && !p.activeCampaign && cfg.kind === 'waiting' ? upNextDecision(p) : null;
+      if (waitingFor && waitingFor.kind === 'campaign') {
+        const c = waitingFor.campaign;
+        const ends = endsInPhrase(c.endsAt);
+        return `${open}
+          <div class="state-head">
+            <span class="state-eyebrow live">Waiting for stream</span>
+            ${refresh}
+          </div>
+          <div class="state-feature" data-campaign-id="${esc(c.campaignId || '')}">
+            <img class="state-art" alt="" data-game="${esc(c.game)}" data-art="${esc(c.boxArtURL || '')}">
+            <div class="state-feature-copy">
+              <div class="state-title">${esc(c.game)}</div>
+              <div class="state-detail">No live channels for ${esc(c.game)} right now</div>
+              ${ends ? `<div class="state-detail">${esc(ends)}</div>` : ''}
+            </div>
+          </div>
+          <div class="section-foot">
+            <button class="text-action" id="viewcampaigns" data-focus-campaign="${esc(c.campaignId || '')}" type="button">View campaign →</button>
+          </div>
+        </section>`;
+      }
+      if (problem || waitingFor) {
         return `${open}
           <div class="status-head">
             <span class="status-icon-container" aria-hidden="true">${cfg.icon}</span>
