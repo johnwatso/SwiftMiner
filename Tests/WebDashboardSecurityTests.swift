@@ -1267,7 +1267,7 @@ final class WebDashboardSecurityTests: XCTestCase {
         let script = WebDashboardAssets.appJS
         let start = try XCTUnwrap(script.range(of: "function completedTitle(c)"))
         let end = try XCTUnwrap(script.range(of: "function readCompletedDropsFilter()"))
-        context.evaluateScript("function esc(s) { return String(s || ''); } function agoText() { return ''; }")
+        context.evaluateScript("function esc(s) { return String(s || ''); } function agoText(iso) { return iso ? '2d ago' : ''; } function endsInPhrase() { return 'Ends in 3 days'; }")
         context.evaluateScript(String(script[start.lowerBound..<end.lowerBound]))
         let partial = context.evaluateScript("completedRow({game:'Game', claimedDrops:4, totalDrops:6})")?.toString() ?? ""
         XCTAssertTrue(partial.contains("4 / 6 rewards claimed"))
@@ -1275,6 +1275,10 @@ final class WebDashboardSecurityTests: XCTestCase {
         XCTAssertFalse(partial.contains("completed-tally"))
         XCTAssertTrue(partial.contains("Partially claimed"))
         XCTAssertFalse(partial.contains("is-complete"))
+        let datedPartial = context.evaluateScript("completedRow({game:'Game', claimedDrops:4, totalDrops:6, completedAt:'2026-11-28T00:00:00Z', endsAt:'2099-01-01T00:00:00Z'})")?.toString() ?? ""
+        XCTAssertTrue(datedPartial.contains("Claimed 2d ago · Ends in 3 days"))
+        let endedPartial = context.evaluateScript("completedRow({game:'Game', claimedDrops:4, totalDrops:6, endsAt:'2000-01-01T00:00:00Z'})")?.toString() ?? ""
+        XCTAssertTrue(endedPartial.contains("Ended"))
         let complete = context.evaluateScript("completedRow({game:'Game', claimedDrops:6, totalDrops:6})")?.toString() ?? ""
         XCTAssertTrue(complete.contains("✓ Completed"))
         let unknown = context.evaluateScript("completedRow({game:'Game', claimedDrops:0, totalDrops:0})")?.toString() ?? ""

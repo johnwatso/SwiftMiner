@@ -42,6 +42,7 @@
 		23A92BAE34A832BE0D14E3EC /* HTTPTransportMetrics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23F1E3A5B2FEE98049DF5790 /* HTTPTransportMetrics.swift */; };
 		245392822F0E53198CD945B0 /* RestrictedChannelMonitoringTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BA4F5ECCEEA111F5A1C8045 /* RestrictedChannelMonitoringTests.swift */; };
 		249C7DE2B2D13F9A5AC84049 /* AccountStateStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB66D4A9EB7F4E54D88D2EC0 /* AccountStateStore.swift */; };
+		2596DE6E1BD362F4BBD86442 /* RewardLedgerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E3EB7894BF26F7BB1CA18BB /* RewardLedgerTests.swift */; };
 		25D5E5483F55EA58AE81948A /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8A9E39DA6F930F08E6C1E1E /* SettingsView.swift */; };
 		282470A799B0647FB7FB4CB3 /* MiningReliabilityChaosTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF13F08E80FAC638D0E25E6B /* MiningReliabilityChaosTests.swift */; };
 		28EDA16CBDDA751FA6447CAF /* Settings+MinerOrder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C4D557EB57A18925A899B44 /* Settings+MinerOrder.swift */; };
@@ -473,6 +474,7 @@
 		3AC5F2BA81633C5B76678925 /* CampaignViewData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CampaignViewData.swift; sourceTree = "<group>"; };
 		3C27A208494D4653B30FCCB7 /* WebDashboardAppScript.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebDashboardAppScript.swift; sourceTree = "<group>"; };
 		3C67349DAA237D14A6C21D75 /* PubSubClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PubSubClient.swift; sourceTree = "<group>"; };
+		3E3EB7894BF26F7BB1CA18BB /* RewardLedgerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RewardLedgerTests.swift; sourceTree = "<group>"; };
 		3E87C19EE96031768AE0DBE4 /* Settings+GamePreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Settings+GamePreferences.swift"; sourceTree = "<group>"; };
 		401204D63B3DD71670C4C32A /* IdleSignOfLifeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IdleSignOfLifeTests.swift; sourceTree = "<group>"; };
 		40FBB48E5544E325179C696C /* EarningLedgerStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EarningLedgerStoreTests.swift; sourceTree = "<group>"; };
@@ -1161,6 +1163,7 @@
 				519C362797DC8D27C926E82A /* RemoteBrowserLoginCoordinatorTests.swift */,
 				3A6F54D0791742D8EE05F47D /* RemoteBrowserSessionBundleTests.swift */,
 				8BA4F5ECCEEA111F5A1C8045 /* RestrictedChannelMonitoringTests.swift */,
+				3E3EB7894BF26F7BB1CA18BB /* RewardLedgerTests.swift */,
 				54DD0C280A3E4F876D84D3C5 /* SecretStoreTests.swift */,
 				550FD9B06CAA7B5FEE2FA010 /* ServiceTests.swift */,
 				F2FAAA719F7BE0489949753A /* SettingsBackupTests.swift */,
@@ -1785,6 +1788,7 @@
 				148D75EA08445E5C5EA0AB21 /* RemoteBrowserLoginCoordinatorTests.swift in Sources */,
 				B1F3DF5BB38FF41AC1825B54 /* RemoteBrowserSessionBundleTests.swift in Sources */,
 				245392822F0E53198CD945B0 /* RestrictedChannelMonitoringTests.swift in Sources */,
+				2596DE6E1BD362F4BBD86442 /* RewardLedgerTests.swift in Sources */,
 				731AA0E20ADE68E5DE6672E3 /* SecretStoreTests.swift in Sources */,
 				9C2BE5015F633DB93BE09E6F /* ServiceTests.swift in Sources */,
 				DAC7FA7B5C4D11DC4DC7327B /* SettingsBackupTests.swift in Sources */,
@@ -1902,7 +1906,7 @@
 				CODE_SIGN_ENTITLEMENTS = Sources/SwiftMinerSafariExtension/SwiftMinerSafariExtension.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 2026112912;
+				CURRENT_PROJECT_VERSION = 2026113011;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				INFOPLIST_FILE = Sources/SwiftMinerSafariExtension/Info.plist;
@@ -1934,7 +1938,7 @@
 				CODE_SIGN_ENTITLEMENTS = Sources/SwiftMiner/SwiftMinerRelease.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 2026112912;
+				CURRENT_PROJECT_VERSION = 2026113011;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				EXCLUDED_SOURCE_FILE_NAMES = (
@@ -2064,7 +2068,7 @@
 				CODE_SIGN_ENTITLEMENTS = Sources/SwiftMinerSafariExtension/SwiftMinerSafariExtensionDebug.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 2026112912;
+				CURRENT_PROJECT_VERSION = 2026113011;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				INFOPLIST_FILE = Sources/SwiftMinerSafariExtension/Info.plist;
@@ -2135,7 +2139,7 @@
 				CODE_SIGN_ENTITLEMENTS = Sources/SwiftMiner/SwiftMiner.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 2026112912;
+				CURRENT_PROJECT_VERSION = 2026113011;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				INFOPLIST_FILE = Sources/SwiftMiner/Info.plist;

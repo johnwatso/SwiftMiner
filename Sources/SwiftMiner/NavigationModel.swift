@@ -773,6 +773,11 @@ public final class NavigationModel {
     public private(set) var discordDisplayNamesById: [String: String] = [:]
     public private(set) var discordUsersById: [String: SwiftBotDiscordUser] = [:]
     private let sqliteManager: SQLiteManager
+
+    /// When each of this account's rewards was claimed, from the local claim ledger.
+    func claimTimes(forAccountId accountId: String) async -> [String: Date] {
+        await sqliteManager.fetchClaimTimes(twitchId: accountId)
+    }
     private let activityLogStore: ActivityLogStore
     private var httpAPIServer: HTTPAPIServer?
     private var onboardingSetupTask: Task<Void, Never>?

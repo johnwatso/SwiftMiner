@@ -384,14 +384,37 @@ final class NavigationProjectionStateProvider: ProjectionStateProvider, @uncheck
         // Account-local persisted/cache snapshot only. Fleet aggregates can contain
         // another account's successful claims and must never back a self-service API.
         let campaigns = await service.allCampaigns()
+        let claimTimes = await model.claimTimes(forAccountId: accountId)
         return Self.completedCampaignProjections(
-            campaigns, excludedGames: Settings.shared.excludedGames(forAccountId: accountId), limit: limit
+            campaigns,
+            excludedGames: Settings.shared.excludedGames(forAccountId: accountId),
+            limit: limit,
+            claimedAtByDropId: Self.claimDates(for: miner, claimTimes: claimTimes)
         )
+    }
+
+    /// Maps each of the miner's drops to when it was claimed, using the same
+    /// `accountId:benefitId` key the claim ledger is written with.
+    @MainActor
+    static func claimDates(for miner: MinerManager.ManagedMiner, claimTimes: [String: Date]) -> [String: Date] {
+        claimDates(accountId: miner.accountId, drops: miner.allCampaigns.flatMap(\.drops), claimTimes: claimTimes)
+    }
+
+    static func claimDates(accountId: String, drops: [Drop], claimTimes: [String: Date]) -> [String: Date] {
+        guard !claimTimes.isEmpty else { return [:] }
+        var dates: [String: Date] = [:]
+        for drop in drops {
+            // Must match how NavigationModel records claims into the ledger.
+            let benefitId = drop.benefitIds.first ?? drop.benefitID.nilIfBlank ?? drop.id
+            if let date = claimTimes["\(accountId):\(benefitId)"] { dates[drop.id] = date }
+        }
+        return dates
     }
 
     @MainActor
     static func completedCampaignProjections(
-        _ accountCampaigns: [CampaignViewData], excludedGames: [String], limit: Int
+        _ accountCampaigns: [CampaignViewData], excludedGames: [String], limit: Int,
+        claimedAtByDropId: [String: Date] = [:]
     ) -> [DiscordUserProjection.RecentCampaign] {
         let excluded = GameMatchIndex(gamePreferences: [], priorityGames: [], excludedGames: excludedGames)
         return accountCampaigns
@@ -401,7 +424,7 @@ final class NavigationProjectionStateProvider: ProjectionStateProvider, @uncheck
                 return $0.id < $1.id
             }
             .prefix(max(limit, 0))
-            .map(Self.recentCampaignProjection)
+            .map { recentCampaignProjection(from: $0, claimedAtByDropId: claimedAtByDropId) }
     }
 
     /// Completed-drop history must be backed by an actual successful claim.
@@ -434,14 +457,19 @@ final class NavigationProjectionStateProvider: ProjectionStateProvider, @uncheck
         return !excluded.isExcluded(gameName: campaign.gameName, gameId: campaign.gameId)
     }
 
-    private static func recentCampaignProjection(from campaign: CampaignViewData) -> DiscordUserProjection.RecentCampaign {
+    private static func recentCampaignProjection(
+        from campaign: CampaignViewData,
+        claimedAtByDropId: [String: Date]
+    ) -> DiscordUserProjection.RecentCampaign {
         DiscordUserProjection.RecentCampaign(
             campaignId: campaign.id,
             campaignName: campaign.campaignName,
             game: campaign.gameName,
-            completedAt: nil,
+            // The latest claim among this campaign's own rewards.
+            completedAt: campaign.drops.compactMap { claimedAtByDropId[$0.id] }.max(),
             claimedDrops: campaign.dropsClaimed,
             totalDrops: campaign.totalDrops,
+            endsAt: campaign.endDate,
             boxArtURL: campaign.artworkURL?.absoluteString,
             rewards: campaign.drops.isEmpty ? nil : campaign.drops.map { drop in
                 WebCampaignReward(

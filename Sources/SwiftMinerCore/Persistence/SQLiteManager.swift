@@ -781,6 +781,32 @@ public actor SQLiteManager {
             return 0
         }
     }
+
+    /// When each of one account's rewards was claimed, keyed by the ledger's
+    /// `benefit_id` (`<twitchId>:<benefitId>`). Rewards claimed before the
+    /// ledger existed, or outside SwiftMiner, are simply absent.
+    public func fetchClaimTimes(twitchId: String) async -> [String: Date] {
+        do {
+            return try await query { db in
+                // claimed_at is SQLite's CURRENT_TIMESTAMP: UTC, "yyyy-MM-dd HH:mm:ss".
+                let sql = "SELECT benefit_id, CAST(strftime('%s', claimed_at) AS INTEGER) FROM reward_ledger WHERE twitch_id = ? AND claimed_at IS NOT NULL;"
+                var stmt: OpaquePointer?
+                guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return [:] }
+                defer { sqlite3_finalize(stmt) }
+                sqlite3_bind_text(stmt, 1, twitchId, -1, SQLITE_TRANSIENT)
+                var times: [String: Date] = [:]
+                while sqlite3_step(stmt) == SQLITE_ROW {
+                    guard let key = sqlite3_column_text(stmt, 0) else { continue }
+                    let seconds = sqlite3_column_int64(stmt, 1)
+                    guard seconds > 0 else { continue }
+                    times[String(cString: key)] = Date(timeIntervalSince1970: TimeInterval(seconds))
+                }
+                return times
+            }
+        } catch {
+            return [:]
+        }
+    }
 }
 
 /// A persisted web dashboard session, surfaced to the service layer.

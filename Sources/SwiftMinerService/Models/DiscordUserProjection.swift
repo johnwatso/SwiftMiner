@@ -248,6 +248,9 @@ public struct DiscordUserProjection: Codable, Sendable {
         public let completedAt: Date?
         public let claimedDrops: Int
         public let totalDrops: Int
+        /// When the campaign ends (or ended), so a partial one can say whether
+        /// the rest can still be earned.
+        public let endsAt: Date?
         /// Twitch box art for the game, when known.
         public let boxArtURL: String?
         /// Absent in historical records whose individual reward detail was not retained.
@@ -260,6 +263,7 @@ public struct DiscordUserProjection: Codable, Sendable {
             completedAt: Date? = nil,
             claimedDrops: Int,
             totalDrops: Int,
+            endsAt: Date? = nil,
             boxArtURL: String? = nil,
             rewards: [WebCampaignReward]? = nil
         ) {
@@ -269,6 +273,7 @@ public struct DiscordUserProjection: Codable, Sendable {
             self.completedAt = completedAt
             self.claimedDrops = claimedDrops
             self.totalDrops = totalDrops
+            self.endsAt = endsAt
             self.boxArtURL = boxArtURL
             self.rewards = rewards
         }

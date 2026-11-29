@@ -458,6 +458,8 @@ extension WebDashboardAssets {
         const done = pct >= 100;
         const channel = c.currentChannelName ? `Watching ${esc(c.currentChannelName)}` : '';
         const ends = endsInPhrase(c.endsAt);
+        const next = upNextDecision(p);
+        const then = next.kind === 'campaign' ? `<div class="state-detail">Then: ${esc(next.campaign.game)}</div>` : '';
         return `${open}
           <div class="state-head">
             <span class="state-eyebrow live">Currently mining</span>
@@ -475,6 +477,7 @@ extension WebDashboardAssets {
                 <div>
                   <div class="state-progress${done ? ' done' : ''}">${esc(progressSummary(pr))}</div>
                   ${ends ? `<div class="state-detail">${esc(ends)}</div>` : ''}
+                  ${then}
                 </div>
                 ${channel ? `<span class="state-watching">${channel}</span>` : ''}
               </div>
@@ -710,6 +713,9 @@ extension WebDashboardAssets {
       if (action.includes('link_account') && SESSION && SESSION.provider === 'discord' && !(PROJ && PROJ.account)) {
         buttons += '<button class="btn-secondary issue-action" data-action="activation">Link Twitch</button>';
       }
+      if (action.includes('link_account') && is.game && !(SESSION && SESSION.provider === 'discord' && !(PROJ && PROJ.account))) {
+        buttons += `<a class="btn-secondary issue-link" href="https://www.twitch.tv/drops/campaigns" target="_blank" rel="noopener noreferrer">Link ${esc(is.game)} account on Twitch</a>`;
+      }
       if (action.includes('ignore_campaign') && is.campaignId) {
         buttons += `<button class="btn-secondary issue-action" data-action="ignore" data-campaign="${esc(is.campaignId)}" data-scope="campaign">Ignore campaign</button>`;
       }
@@ -722,7 +728,13 @@ extension WebDashboardAssets {
     function issuesCard(p) {
       if (!p.issues || !p.issues.length) return '';
       let rows = '';
-      for (const is of p.issues) rows += `<div class="issue-row"><span class="issue-icon" aria-hidden="true">!</span><div class="issue-body"><div>${esc(is.message || is.type)}</div>${issueButtons(is)}</div></div>`;
+      for (const is of p.issues) {
+        const action = String(is.action || '');
+        const message = action.includes('link_account') && is.game
+          ? `Link your ${esc(is.game)} account to earn these drops.`
+          : esc(is.message || is.type);
+        rows += `<div class="issue-row"><span class="issue-icon" aria-hidden="true">!</span><div class="issue-body"><div>${message}</div>${issueButtons(is)}</div></div>`;
+      }
       return `<section class="card section-card exception-card" id="route-issues" aria-label="Needs attention">
         <div class="section-head">
           <span class="section-icon" aria-hidden="true">
@@ -1302,11 +1314,16 @@ extension WebDashboardAssets {
       const total = Math.max(0, Number(c.totalDrops || 0));
       const complete = total > 0 && claimed >= total;
       const when = agoText(c.completedAt);
+      const endsAt = c.endsAt ? new Date(c.endsAt).getTime() : NaN;
+      const endStatus = !complete && Number.isFinite(endsAt)
+        ? (endsAt > Date.now() ? endsInPhrase(c.endsAt) : 'Ended')
+        : '';
+      const timing = [when ? `Claimed ${when}` : '', endStatus].filter(Boolean).join(' · ');
       return `<article class="completed-row">
         <img class="completed-art" alt="" loading="lazy" data-game="${esc(c.game)}" data-art="${esc(c.boxArtURL || '')}">
         <div class="completed-copy">
           <h3 class="completed-title">${completedTitle(c)}</h3>
-          <div class="completed-when">${claimed} / ${total} rewards claimed${when ? ' · ' + esc(when) : ''}</div>
+          <div class="completed-when">${claimed} / ${total} rewards claimed${timing ? ' · ' + esc(timing) : ''}</div>
         </div>
         <span class="completion-state${complete ? ' is-complete' : ''}">${complete ? '✓ Completed' : 'Partially claimed'}</span>
         ${completedRewards(c)}

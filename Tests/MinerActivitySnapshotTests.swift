@@ -1289,6 +1289,15 @@ final class MinerActivitySnapshotTests: XCTestCase {
         XCTAssertEqual(recentB.first?.rewards?.map(\.isClaimed), [false, true, false])
         XCTAssertEqual(recentA.first?.rewards?.map(\.isClaimable), [false, true, false])
         XCTAssertEqual(recentA.first?.rewards?.first?.imageURL, "https://example.com/reward.png")
+        // A partial campaign says when it ends; with no ledger entries there is no claim date.
+        XCTAssertEqual(recentA.first?.endsAt, a.first?.endDate)
+        XCTAssertNil(recentA.first?.completedAt)
+        let claimedAt = Date(timeIntervalSince1970: 1_800_000_000)
+        let dated = NavigationProjectionStateProvider.completedCampaignProjections(
+            a, excludedGames: [], limit: 10,
+            claimedAtByDropId: ["reward-1": claimedAt.addingTimeInterval(-60), "reward-2": claimedAt, "other-campaign-drop": claimedAt.addingTimeInterval(600)]
+        )
+        XCTAssertEqual(dated.first?.completedAt, claimedAt, "Latest claim among this campaign's own rewards")
         XCTAssertTrue(NavigationProjectionStateProvider.completedCampaignProjections(
             a, excludedGames: ["Reward Game"], limit: 10).isEmpty)
         XCTAssertTrue(NavigationProjectionStateProvider.completedCampaignProjections(
