@@ -1030,13 +1030,18 @@ enum WebDashboardAssets {
         .reward-mark { position: absolute; right: -5px; bottom: -5px; width: 19px; height: 19px; display: grid; place-items: center; border: 2px solid #191422; border-radius: 50%; background: #484151; color: #ddd4e9; font-size: 11px; font-weight: 700; }
         .completed-reward.is-claimed .reward-mark { background: #214c39; color: #89efb3; }
         .completed-reward.is-earned .reward-mark { background: #214c39; color: #89efb3; }
+        .completed-reward { position: relative; }
         .completed-reward.is-subscription .reward-mark { background: #4a3566; color: #d9c2ff; }
+        .reward-sub-info { width: 24px; height: 24px; right: -7px; bottom: -7px; padding: 0; cursor: pointer; font: inherit; }
+        .reward-sub-info svg { width: 13px; height: 13px; }
+        .reward-sub-info:hover, .reward-sub-info[aria-expanded="true"] { background: #6b46a3; color: #fff; }
+        .reward-sub-info:focus-visible { outline: 2px solid rgba(145,70,255,0.7); outline-offset: 2px; }
+        .reward-popover { position: absolute; z-index: 30; top: 64px; left: 0; width: 210px; padding: 10px 12px; border-radius: 12px; border: 1px solid rgba(181,130,245,.35); background: #241a36; color: var(--text); font-size: 12px; line-height: 1.45; box-shadow: 0 12px 28px rgba(0,0,0,.45); }
         .reward-name { display: block; margin-top: 9px; font-size: 11px; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
         .reward-state { display: block; margin-top: 2px; font-size: 10px; line-height: 1.4; }
         .completed-reward.is-claimed .reward-state { color: #85dca7; }
         .completed-reward.is-earned .reward-state { color: #89efb3; }
         .completed-reward.is-subscription .reward-state { color: #c9b0f5; }
-        .completed-sub-note { margin: 6px 0 0; color: #c9b0f5; font-size: 12px; line-height: 1.45; }
         .section-explainer { margin: 0 0 12px; color: var(--muted); font-size: 13px; line-height: 1.45; }
         .drops-page { min-width: 0; }
         .drops-page-heading { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin: 12px 0 24px; }

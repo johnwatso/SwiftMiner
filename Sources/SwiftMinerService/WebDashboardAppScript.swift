@@ -889,6 +889,7 @@ extension WebDashboardAssets {
     }
 
     function globalPrioritiesModal(p) {
+      if (prioritySourceOf(p) !== 'global') return minedGamesModal(p);
       const games = priorityPreviewGames(p);
       let rows = '';
       games.forEach((game, index) => {
@@ -910,6 +911,25 @@ extension WebDashboardAssets {
               <button class="btn-secondary" id="closeglobalpriorities" type="button">Close</button>
             </div>
             <div class="campaign-list">${rows || '<div class="muted">No global priorities have been selected.</div>'}</div>
+          </section>
+        </div>`;
+    }
+
+    function minedGamesModal(p) {
+      const rows = minedGames(p).map(g => `<div class="campaign-row">
+          <img class="boxart" alt="" data-game="${esc(g.name)}" data-art="${esc(g.art || campaignArtworkURL(g.name))}">
+          <div class="copy"><div class="title">${esc(g.name)}</div></div>
+        </div>`).join('');
+      return `<div class="modal-backdrop" id="globalprioritiesmodal">
+          <section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="globalprioritiestitle" tabindex="-1">
+            <div class="modal-header">
+              <div class="copy">
+                <div class="modal-title" id="globalprioritiestitle">Mined games</div>
+                <div class="modal-subtitle">Games this miner has earned drops in, newest first.</div>
+              </div>
+              <button class="btn-secondary" id="closeglobalpriorities" type="button">Close</button>
+            </div>
+            <div class="campaign-list">${rows || '<div class="muted">Nothing mined yet.</div>'}</div>
           </section>
         </div>`;
     }
@@ -947,7 +967,6 @@ extension WebDashboardAssets {
     /// the bottom, and both when there is nothing to reorder against.
     function exclusionsRow(p) {
       if (!(p && p.account && p.account.twitchAccountId)) return '';
-      if (prioritySourceOf(p) === 'global') return '';
       const games = p.excludedGames || [];
       const summary = games.length
         ? `${games.length} ${games.length === 1 ? 'game' : 'games'} excluded`
@@ -966,13 +985,16 @@ extension WebDashboardAssets {
     /// cards describing one decision.
     function prioritiesCard(p) {
       const source = prioritySourceOf(p);
-      const explainer = source === 'global'
+      // Both positions of the switch share one layout so flipping it doesn't
+      // reflow the page: a one-line explainer, the art strip, exclusions, a footer.
+      const following = source === 'global';
+      const explainer = following
         ? 'Your next games, in shared priority order.'
-        : 'Shared priorities are off, so this miner mines any eligible campaign. Games it has earned drops in:';
+        : 'Games this miner has earned drops in.';
       const preview = priorityPreview(p);
       const viewLink = `
         <div class="section-foot">
-          <button class="text-action" id="viewglobalpriorities" type="button" aria-label="View all priorities">View all priorities →</button>
+          <button class="text-action" id="viewglobalpriorities" type="button">${following ? 'View all priorities →' : 'View all mined games →'}</button>
         </div>`;
       return `<section class="card section-card priorities-card" id="route-priorities" aria-label="Priorities">
         <div class="section-head">
@@ -987,7 +1009,7 @@ extension WebDashboardAssets {
           ${preview}
         </div>
         ${exclusionsRow(p)}
-        ${source === 'global' ? viewLink : ''}
+        ${viewLink}
       </section>`;
     }
 
@@ -1232,6 +1254,29 @@ extension WebDashboardAssets {
         : esc(c.game);
     }
 
+    // A reward only a paid subscription unlocks carries a card badge; tapping
+    // it says why, without adding a line that pushes the rewards down.
+    const SUBSCRIPTION_BADGE = `<button type="button" class="reward-mark reward-sub-info" aria-label="Why: needs a paid subscription" aria-expanded="false" data-sub-info><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2.5"></rect><path d="M2.5 10h19"></path><path d="M6.5 15h3"></path></svg></button><span class="reward-popover" role="tooltip" hidden>Needs a paid Twitch subscription to a participating channel. SwiftMiner can't unlock it by watching.</span>`;
+
+    function wireSubscriptionInfo() {
+      if (wireSubscriptionInfo.done) return;
+      wireSubscriptionInfo.done = true;
+      const closeAll = (except) => document.querySelectorAll('[data-sub-info][aria-expanded="true"]').forEach(button => {
+        if (button === except) return;
+        button.setAttribute('aria-expanded', 'false');
+        if (button.nextElementSibling) button.nextElementSibling.hidden = true;
+      });
+      document.addEventListener('click', (event) => {
+        const button = event.target.closest && event.target.closest('[data-sub-info]');
+        closeAll(button);
+        if (!button) return;
+        const open = button.getAttribute('aria-expanded') !== 'true';
+        button.setAttribute('aria-expanded', String(open));
+        if (button.nextElementSibling) button.nextElementSibling.hidden = !open;
+      });
+      document.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeAll(null); });
+    }
+
     function completedRewards(c) {
       if (!Array.isArray(c.rewards) || !c.rewards.length) return '';
       return `<ul class="completed-rewards" aria-label="Campaign rewards">${c.rewards.map(r => {
@@ -1246,21 +1291,10 @@ extension WebDashboardAssets {
           if (url.protocol === 'https:') art = url.href;
         } catch (_) {}
         return `<li class="completed-reward is-${kind}" title="${esc(name + ' · ' + state)}">
-          <div class="reward-thumbnail"><span class="reward-placeholder" aria-hidden="true">✧</span>${art ? `<img alt="" loading="lazy" referrerpolicy="no-referrer" data-reward-art="${esc(art)}">` : ''}<span class="reward-mark" aria-hidden="true">${kind === 'claimed' || kind === 'earned' ? '✓' : kind === 'subscription' ? '$' : '−'}</span></div>
+          <div class="reward-thumbnail"><span class="reward-placeholder" aria-hidden="true">✧</span>${art ? `<img alt="" loading="lazy" referrerpolicy="no-referrer" data-reward-art="${esc(art)}">` : ''}${kind === 'subscription' ? SUBSCRIPTION_BADGE : `<span class="reward-mark" aria-hidden="true">${kind === 'claimed' || kind === 'earned' ? '✓' : '−'}</span>`}</div>
           <span class="reward-name">${esc(name)}</span><span class="reward-state">${state}</span>
         </li>`;
       }).join('')}</ul>`;
-    }
-
-    /// Rewards left unclaimed only because they need a paid subscription are
-    /// not something more watching will fix, so the row says so plainly.
-    function subscriptionNote(c) {
-      if (!Array.isArray(c.rewards)) return '';
-      const remaining = c.rewards.filter(r => r.isClaimed !== true && r.isClaimable !== true);
-      const gated = remaining.filter(r => r.requiresSubscription === true).length;
-      if (!gated) return '';
-      const all = gated === remaining.length;
-      return `<p class="completed-sub-note">${all ? (gated === 1 ? 'The remaining reward needs' : 'The remaining rewards need') : `${gated} ${gated === 1 ? 'reward needs' : 'rewards need'}`} a paid Twitch subscription to a participating channel. Watching can't unlock ${gated === 1 ? 'it' : 'them'}.</p>`;
     }
 
     function completedRow(c) {
@@ -1273,7 +1307,6 @@ extension WebDashboardAssets {
         <div class="completed-copy">
           <h3 class="completed-title">${completedTitle(c)}</h3>
           <div class="completed-when">${claimed} / ${total} rewards claimed${when ? ' · ' + esc(when) : ''}</div>
-          ${subscriptionNote(c)}
         </div>
         <span class="completion-state${complete ? ' is-complete' : ''}">${complete ? '✓ Completed' : 'Partially claimed'}</span>
         ${completedRewards(c)}
@@ -1305,16 +1338,19 @@ extension WebDashboardAssets {
     function completedDropsView(p) {
       const all = p.recentCompletedCampaigns || [];
       const priorities = priorityPreviewGames(p);
-      if (!priorities.length) return { rows: all, filterable: false, prioritiesOnly: false };
+      // Keep the chooser on screen either way, so toggling priorities doesn't
+      // shift the card; with nothing to narrow to it just shows everything.
+      if (!priorities.length) return { rows: all, filterable: true, prioritiesOnly: false, prioritiesDisabled: true };
       if (completedDropsFilter === 'all') return { rows: all, filterable: true, prioritiesOnly: false };
       const rows = all.filter(c => priorityRuleIndex(p, priorities, c.game) >= 0);
       return { rows, filterable: true, prioritiesOnly: true };
     }
 
-    function completedDropsChooser() {
+    function completedDropsChooser(view = {}) {
       const option = (value, label) => {
-        const chosen = completedDropsFilter === value;
-        return `<button type="button" class="${chosen ? 'active' : ''}" data-completed-filter="${value}" aria-pressed="${chosen}">${label}</button>`;
+        const disabled = value === 'priorities' && view.prioritiesDisabled;
+        const chosen = view.prioritiesDisabled ? value === 'all' : completedDropsFilter === value;
+        return `<button type="button" class="${chosen ? 'active' : ''}" data-completed-filter="${value}" aria-pressed="${chosen}"${disabled ? ' disabled title="Shared priorities are off"' : ''}>${label}</button>`;
       };
       return `<div class="segmented completed-filter" role="group" aria-label="Show completed drops for">
         ${option('priorities', 'Priorities')}${option('all', 'All games')}
@@ -1341,7 +1377,7 @@ extension WebDashboardAssets {
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="m8.5 12 2.5 2.5 4.5-5"></path></svg>
           </span>
           <div class="section-title"><h3>Completed Drops</h3><p class="section-subtitle" title="${esc(countTitle)}">${esc(countLabel)}</p></div>
-          ${view.filterable ? completedDropsChooser() : ''}
+          ${view.filterable ? completedDropsChooser(view) : ''}
         </div>
         <div class="completed-list">${rows || empty}</div>
         <div class="section-foot"><button class="text-action" id="viewalldrops" type="button">View all completed drops →</button></div>
@@ -1355,7 +1391,7 @@ extension WebDashboardAssets {
       const rows = view.rows.slice(completedDropsPage * COMPLETED_PAGE_SIZE, (completedDropsPage + 1) * COMPLETED_PAGE_SIZE).map(completedRow).join('');
       return `<section class="drops-page" id="route-drops" aria-labelledby="completed-title">
         <div class="drops-page-heading"><div><p class="eyebrow">Your rewards</p><h2 id="completed-title" tabindex="-1">Completed Drops</h2><p class="muted">Campaign rewards claimed by this miner.</p></div>
-        ${view.filterable ? completedDropsChooser() : ''}</div>
+        ${view.filterable ? completedDropsChooser(view) : ''}</div>
         <div class="weekly-summary card"><span class="section-icon" aria-hidden="true">✓</span><div><span class="muted">This week</span><strong>${Number(p.dropsClaimedThisWeek || 0)} drops claimed</strong><span class="muted">Across all games</span></div></div>
         <div class="card completed-list">${rows || `<div class="empty-activity">${view.prioritiesOnly ? 'No priority games completed yet.' : 'No campaign rewards to show yet.'}</div>`}</div>
         <p class="history-retention muted">Only campaigns currently retained by SwiftMiner are shown.</p>
@@ -1364,6 +1400,7 @@ extension WebDashboardAssets {
     }
 
     function wireCompletedDrops() {
+      wireSubscriptionInfo();
       document.querySelectorAll('[data-completed-filter]').forEach(button => {
         button.addEventListener('click', () => setCompletedDropsFilter(button.dataset.completedFilter));
       });
@@ -1584,7 +1621,8 @@ extension WebDashboardAssets {
         const message = $('prioritysavemsg');
         if (!accountId) return;
         toggle.disabled = true;
-        if (message) { message.textContent = 'Saving…'; message.className = 'savemsg'; }
+        toggle.setAttribute('aria-checked', String(follow));
+        if (message) { message.textContent = ''; message.className = 'savemsg'; }
         try {
           const response = await api('/me/miners/' + encodeURIComponent(accountId) + '/priorities', {
             method:'PUT', headers:{'Content-Type':'application/json'},
@@ -1598,6 +1636,7 @@ extension WebDashboardAssets {
           }
           await load(false);
         } catch (error) {
+          toggle.setAttribute('aria-checked', String(!follow));
           if (message) { message.textContent = error.message; message.className = 'savemsg err'; }
         } finally {
           toggle.disabled = false;

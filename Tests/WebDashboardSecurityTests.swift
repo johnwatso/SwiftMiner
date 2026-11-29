@@ -518,14 +518,17 @@ final class WebDashboardSecurityTests: XCTestCase {
         XCTAssertTrue(js.contains("=== 'all' ? 'all' : 'priorities'"))
         // Filters against the same effective list the Priorities card previews.
         XCTAssertTrue(js.contains("const priorities = priorityPreviewGames(p);"))
-        XCTAssertTrue(js.contains("if (!priorities.length) return { rows: all, filterable: false, prioritiesOnly: false };"))
+        // The chooser stays when priorities are off, so the card doesn't jump;
+        // its Priorities option is just disabled.
+        XCTAssertTrue(js.contains("if (!priorities.length) return { rows: all, filterable: true, prioritiesOnly: false, prioritiesDisabled: true };"))
+        XCTAssertTrue(js.contains("disabled title=\"Shared priorities are off\""))
         // Wildcard entries cover a whole franchise, so rows match by rule, not exact name.
         XCTAssertTrue(js.contains("priorityRuleIndex(p, priorities, c.game) >= 0"))
         XCTAssertTrue(js.contains("data-completed-filter=\"${value}\" aria-pressed=\"${chosen}\""))
         XCTAssertTrue(js.contains("${option('priorities', 'Priorities')}${option('all', 'All games')}"))
         XCTAssertTrue(js.contains("No priority games completed yet."))
         // Both the card and the dedicated history page honour the choice.
-        XCTAssertEqual(js.components(separatedBy: "${view.filterable ? completedDropsChooser() : ''}").count - 1, 2)
+        XCTAssertEqual(js.components(separatedBy: "${view.filterable ? completedDropsChooser(view) : ''}").count - 1, 2)
     }
 
     /// Exclusions are summarised, never ranked — they have no order.
@@ -1307,7 +1310,7 @@ final class WebDashboardSecurityTests: XCTestCase {
         XCTAssertFalse(html.contains("Ready to claim"))
         XCTAssertTrue(html.contains("Not earned"))
         XCTAssertTrue(html.contains("reward-placeholder"))
-        XCTAssertFalse(html.contains("completed-sub-note"))
+        XCTAssertFalse(html.contains("data-sub-info"))
 
         // Rewards left only because they need a paid subscription say so.
         let gated = context.evaluateScript("""
@@ -1318,7 +1321,11 @@ final class WebDashboardSecurityTests: XCTestCase {
             """)?.toString() ?? ""
         XCTAssertTrue(gated.contains("Needs a sub"))
         XCTAssertTrue(gated.contains("is-subscription"))
-        XCTAssertTrue(gated.contains("The remaining reward needs a paid Twitch subscription to a participating channel. Watching can't unlock it."))
+        // Explained by a tappable card badge, not a line that pushes rewards down.
+        XCTAssertTrue(gated.contains("data-sub-info"))
+        XCTAssertTrue(gated.contains("aria-expanded=\"false\""))
+        XCTAssertTrue(gated.contains("class=\"reward-popover\" role=\"tooltip\" hidden>Needs a paid Twitch subscription to a participating channel."))
+        XCTAssertFalse(gated.contains("completed-sub-note"))
         let legacy = context.evaluateScript("completedRow({game:'Legacy', claimedDrops:2, totalDrops:2})")?.toString() ?? ""
         XCTAssertFalse(legacy.contains("completed-rewards"))
         XCTAssertTrue(legacy.contains("✓ Completed"))
