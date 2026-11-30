@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SwiftMiner 1.45.11 - Release Notes</title>
-  <meta name="description" content="Release notes for SwiftMiner 1.45.11: A richer web companion, a tidier miner overview, and community-points automation that respects your preference.">
+  <meta name="description" content="Release notes for SwiftMiner 1.45.11: A tidier miner overview and community-points automation that respects your preference.">
   <link rel="canonical" href="https://swiftminer.app/release-notes/1.45.11.html">
   <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
@@ -26,30 +26,14 @@
 <body>
   <main>
     <h1>SwiftMiner 1.45.11</h1>
-    <p class="meta">Version 1.45.11 &middot; Build 2026113012 &middot; Prepared 30 November 2026</p>
-    <p class="intro">SwiftMiner 1.45.11 adds a richer web companion, keeps the miner overview in a single row and makes the community-points automation toggle take effect while miners are running.</p>
-
-    <section>
-      <h2>A richer web companion</h2>
-      <ul>
-        <li>A wider, responsive dashboard brings your account and mining status together, with a compact row of portrait game covers and recent claimed campaigns side by side on desktop.</li>
-        <li>Completed Drops now has its own page with priority filters, weekly claims, clear partial-claim labels, and paginated campaign lists. Refined purple lighting, stronger mining status, and consistent card actions make the dashboard easier to scan.</li>
-        <li>Completed campaigns now show larger game covers with individual reward thumbnails and account-specific claim states, including partially claimed campaigns. Rewards that only unlock with a paid Twitch subscription are labelled and explained, and earned rewards are shown as earned since SwiftMiner claims them automatically. Older history remains available when reward details are missing.</li>
-        <li>Completed Drops now show when a reward was last claimed and whether a partial campaign is still running or has ended. While mining, the dashboard names the next eligible game when it can determine one. Account-linking issues include a direct link to Twitch's campaign page.</li>
-        <li>The operator overview now matches the new dashboard, with clear miner status cards and direct access to each account. Operators can create single-use Twitch invitation links, copy them or explicitly send them through Discord, and cancel invitations from the WebUI. A choice-first sharing flow, live expiry countdown and automatic account confirmation keep each invitation easy to follow.</li>
-        <li>Priorities are now a single switch. Follow shared priorities to mine the shared list in order, or turn it off to mine any eligible campaign; with it off, the dashboard shows the games that miner has earned drops in. Hybrid and per-miner game lists are retired, and miners that used them now follow the shared list.</li>
-        <li>Disconnect Twitch lives in the account menu, alongside a quick way back to all miners, keeping the dashboard focused while retaining the existing confirmation and Twitch revocation flow.</li>
-        <li>Dashboard icons now use one consistent icon set, including a clearer hourglass for Waiting for stream.</li>
-        <li>While waiting for a live stream, the dashboard names the game it is waiting on and keeps the same card size, so the page no longer jumps when mining resumes.</li>
-      </ul>
-    </section>
+    <p class="meta">Version 1.45.11 &middot; Build 2026112821 &middot; Prepared 28 November 2026</p>
+    <p class="intro">SwiftMiner 1.45.11 keeps the miner overview in a single row and makes the community-points automation toggle take effect while miners are running.</p>
 
     <section>
       <h2>Miner overview</h2>
       <ul>
-        <li>Miner cards sit in a tray matching the Priority Queue, keeping a consistent card width in a single row that scrolls horizontally when space is limited.</li>
+        <li>Miner cards sit in a tray matching the Priority Queue, sharing a single row that fits more accounts across wider windows and scrolls horizontally when space is limited.</li>
         <li>Adding another account no longer pushes the Priority Queue down with an extra row of cards. Soft fades at the scroll edges indicate when more miners are offscreen.</li>
-        <li>Each miner's Priorities menu now has a Follow Shared Priorities switch, and its status reads Shared or Off.</li>
       </ul>
     </section>
 

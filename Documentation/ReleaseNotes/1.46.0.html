@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SwiftMiner 1.46.0 - Release Notes</title>
+  <meta name="description" content="Release notes for SwiftMiner 1.46.0: A rebuilt web companion with richer drop history, simple shared priorities, and invitations from the WebUI.">
+  <link rel="canonical" href="https://swiftminer.app/release-notes/1.46.0.html">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <style>
+    :root { color-scheme: light dark; }
+    body { margin: 0; padding: 32px 20px 48px; font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #f4f6f8; color: #0f1720; }
+    main { max-width: 760px; margin: 0 auto; padding: 28px; border-radius: 22px; background: rgba(255, 255, 255, .86); box-shadow: 0 20px 60px rgba(15, 23, 32, .10); border: 1px solid rgba(82, 96, 109, .12); }
+    h1 { margin: 0 0 6px; font-size: 30px; line-height: 1.15; }
+    .meta { color: #52606d; font-size: 14px; }
+    .intro { margin: 0 0 24px; color: #384454; }
+    section { margin: 18px 0 0; padding: 18px 18px 14px; border: 1px solid rgba(82, 96, 109, .18); border-radius: 16px; border-left: 5px solid #7b4bd9; background: rgba(255, 255, 255, .42); }
+    h2 { margin: 0 0 4px; color: #7b4bd9; font-size: 18px; }
+    ul { margin: 12px 0 0; padding-left: 22px; }
+    li { margin: 0 0 8px; }
+    @media (prefers-color-scheme: dark) { body { background: #0b1015; color: #edf2f7; } main { background: rgba(15, 23, 32, .88); border-color: rgba(159, 176, 194, .14); } .meta { color: #9fb0c2; } .intro { color: #c8d3df; } section { border-color: rgba(159, 176, 194, .18); background: rgba(255, 255, 255, .04); } }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>SwiftMiner 1.46.0</h1>
+    <p class="meta">Version 1.46.0 &middot; Build 2026113013 &middot; Prepared 30 November 2026</p>
+    <p class="intro">SwiftMiner 1.46.0 rebuilds the web companion around what your miner is doing, adds a fuller history of completed drops, turns priorities into a single switch, and lets operators invite new accounts straight from the WebUI.</p>
+
+    <section>
+      <h2>A rebuilt web companion</h2>
+      <ul>
+        <li>A wider, responsive dashboard brings your account and mining status together, with a compact row of portrait game covers and recent claimed campaigns side by side on desktop.</li>
+        <li>One status card always answers what the miner is doing: Currently Mining with progress and the game that comes next, Up Next when a campaign is queued, or Waiting for stream naming the game it is waiting on. The card keeps the same size between states, so the page no longer jumps when mining starts or stops.</li>
+        <li>Account-linking issues include a direct link to Twitch's campaign page.</li>
+        <li>Disconnect Twitch lives in the account menu, alongside a quick way back to all miners, keeping the dashboard focused while retaining the existing confirmation and Twitch revocation flow.</li>
+        <li>Dashboard icons now use one consistent icon set.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>Completed drops</h2>
+      <ul>
+        <li>Completed Drops now has its own page with priority filters, weekly claims, clear partial-claim labels, and paginated campaign lists.</li>
+        <li>Completed campaigns show larger game covers with individual reward thumbnails and account-specific claim states. Earned rewards are shown as earned, since SwiftMiner claims them automatically, and rewards that only unlock with a paid Twitch subscription are marked and explained.</li>
+        <li>Each campaign shows when its rewards were last claimed and, for partly claimed campaigns, whether the campaign is still running or has ended. Older history remains available when reward details are missing.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>Priorities</h2>
+      <ul>
+        <li>Priorities are now a single switch. Follow shared priorities to mine the shared list in order, or turn it off to mine any eligible campaign; with it off, the dashboard shows the games that miner has earned drops in. Hybrid and per-miner game lists are retired, and miners that used them now follow the shared list.</li>
+        <li>Each miner's Priorities menu in the app has a matching Follow Shared Priorities switch, and its status reads Shared or Off.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>Operators and invitations</h2>
+      <ul>
+        <li>The operator overview matches the new dashboard, with clear miner status cards and direct access to each account.</li>
+        <li>Operators can create single-use Twitch invitation links, copy them or send them through Discord, and cancel invitations from the WebUI. A choice-first sharing flow, live expiry countdown and automatic account confirmation keep each invitation easy to follow.</li>
+        <li>Miner cards in the app keep a consistent width in their single scrolling row.</li>
+      </ul>
+    </section>
+
+    <p class="meta"><a href="./index.html">All release notes</a></p>
+  </main>
+</body>
+</html>
