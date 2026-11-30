@@ -2110,7 +2110,8 @@ extension WebDashboardAssets {
       invitationsModalOpen = false;
       stopInvitationMonitoring();
       await api('/logout', { method: 'POST' });
-      location.href = accountRemoved ? '/login?account_removed=1' : '/login';
+      // Strictly true: a click handler would otherwise pass its event here.
+      location.href = accountRemoved === true ? '/login?account_removed=1' : '/login';
     }
 
     let lastPayload = null;
@@ -2296,7 +2297,7 @@ extension WebDashboardAssets {
 
     const hdr = $('hdrlogo');
     if (hdr) hideOnError(hdr);
-    $('signout').addEventListener('click', doLogout);
+    $('signout').addEventListener('click', () => doLogout());
     // Signing out is account context, not a page action: it rests in the
     // profile menu rather than sitting in the chrome as a standing button.
     wireAccountMenu();

@@ -546,13 +546,30 @@ struct WebDashboardSettingsView: View {
 
             SettingsSecondaryText("Enter the client ID and client secret from your Twitch application. These are used only for web dashboard sign-in.")
 
-            Form {
-                TextField("Client ID", text: $draftTwitchClientID)
-                    .textContentType(.username)
-                SecureField("Client Secret", text: $draftTwitchClientSecret)
-                    .textContentType(.password)
+            // Labelled fields rather than a grouped Form: a Form in a sheet
+            // has no intrinsic height and collapsed to one visible row,
+            // hiding the secret field and leaving Save disabled.
+            VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("Client ID")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    TextField("Client ID", text: $draftTwitchClientID)
+                        .textFieldStyle(.roundedBorder)
+                        .textContentType(.username)
+                }
+
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("Client Secret")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    SecureField("Client Secret", text: $draftTwitchClientSecret)
+                        .textFieldStyle(.roundedBorder)
+                        .textContentType(.password)
+                }
             }
-            .formStyle(.grouped)
+            .padding(14)
+            .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 12))
 
             if let redirect = webRedirectURL {
                 copyableValueRow(label: "Redirect URL", value: redirect)

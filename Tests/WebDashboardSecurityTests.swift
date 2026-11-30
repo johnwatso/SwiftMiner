@@ -1289,6 +1289,16 @@ final class WebDashboardSecurityTests: XCTestCase {
         XCTAssertNil(context.exception)
     }
 
+    /// Sign out must land on the plain sign-in page. Passing doLogout straight
+    /// to addEventListener handed it the click event, which read as
+    /// accountRemoved and showed the "Account removed" page.
+    func testSignOutDoesNotReportAccountRemoval() {
+        let js = WebDashboardAssets.appJS
+        XCTAssertTrue(js.contains("$('signout').addEventListener('click', () => doLogout());"))
+        XCTAssertFalse(js.contains("addEventListener('click', doLogout)"))
+        XCTAssertTrue(js.contains("accountRemoved === true ? '/login?account_removed=1' : '/login'"))
+    }
+
     func testCompletedRowsDistinguishPartialAndUnknownTotals() throws {
         let context = try XCTUnwrap(JSContext())
         let script = WebDashboardAssets.appJS
