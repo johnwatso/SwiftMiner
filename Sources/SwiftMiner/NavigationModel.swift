@@ -280,6 +280,9 @@ public final class NavigationModel {
                 prioritySource: prioritySource
             )
         }
+        await routes.setOnMinerOrder {
+            await MainActor.run { Settings.shared.minerOrder }
+        }
         await routes.setOnRuruStatus { [weak self] in
             await MainActor.run {
                 let info = Bundle.main.infoDictionary

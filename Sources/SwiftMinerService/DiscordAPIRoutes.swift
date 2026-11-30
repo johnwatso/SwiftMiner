@@ -339,6 +339,32 @@ public actor DiscordAPIRoutes {
         self.onRuruStatus = handler
     }
 
+    /// The miner arrangement the user chose in the app (account ids, first
+    /// first). The operator overview lists miners in this order.
+    private var onMinerOrder: (@Sendable () async -> [String])?
+
+    public func setOnMinerOrder(_ handler: @escaping @Sendable () async -> [String]) {
+        self.onMinerOrder = handler
+    }
+
+    /// Account ids in the saved order, with ids the order does not mention kept
+    /// in their original relative position at the end — the same rule the app
+    /// uses, so the WebUI and the app list miners identically.
+    static func orderedAccountIds(_ ids: [String], order: [String]) -> [String] {
+        guard !order.isEmpty, ids.count > 1 else { return ids }
+        var rank: [String: Int] = [:]
+        for (index, id) in order.enumerated() where rank[id] == nil {
+            rank[id] = index
+        }
+        return ids.enumerated()
+            .sorted { lhs, rhs in
+                let l = rank[lhs.element] ?? Int.max
+                let r = rank[rhs.element] ?? Int.max
+                return l == r ? lhs.offset < rhs.offset : l < r
+            }
+            .map(\.element)
+    }
+
     /// Unauthenticated, like `/health`: counts and states only. It answers 404
     /// unless the user's exposure setting allows this request, and always in the
     /// standalone service, which has no miner data to report.
@@ -1029,7 +1055,8 @@ public actor DiscordAPIRoutes {
     /// Operator overview: a projection per mined account. Used by a local
     /// (username/password) session, which represents the host, not one user.
     public func webOverview() async -> HTTPResponse {
-        let ids = await manager.allTwitchAccountIds()
+        let order = await onMinerOrder?() ?? []
+        let ids = Self.orderedAccountIds(await manager.allTwitchAccountIds(), order: order)
         var projections: [DiscordUserProjection] = []
         for id in ids {
             if let p = await projectionBuilder.buildProjection(twitchId: id) {

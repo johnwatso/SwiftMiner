@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SwiftMiner 1.46.1 - Release Notes</title>
-  <meta name="description" content="Release notes for SwiftMiner 1.46.1: Sign-out and Twitch OAuth setup fixes.">
+  <meta name="description" content="Release notes for SwiftMiner 1.46.1: Sign-out, Twitch OAuth setup and miner order fixes.">
   <link rel="canonical" href="https://swiftminer.app/release-notes/1.46.1.html">
   <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
@@ -27,13 +27,14 @@
   <main>
     <h1>SwiftMiner 1.46.1</h1>
     <p class="meta">Version 1.46.1 &middot; Build 2026113014 &middot; Prepared 30 November 2026</p>
-    <p class="intro">SwiftMiner 1.46.1 fixes signing out of the web dashboard and saving Twitch OAuth details in Settings.</p>
+    <p class="intro">SwiftMiner 1.46.1 fixes signing out of the web dashboard, saving Twitch OAuth details in Settings, and the order of miners in the web operator view.</p>
 
     <section>
       <h2>Fixes</h2>
       <ul>
         <li>Signing out of the web dashboard now returns to the sign-in page instead of showing an Account removed message. Your account was never removed.</li>
         <li>The Twitch OAuth setup sheet in Settings &rarr; Integrations now shows both the Client ID and Client Secret fields, so the details can be entered and saved.</li>
+        <li>The web operator view now lists miners in the same order you arranged them in the app, rather than alphabetically. Newly added miners appear at the end.</li>
       </ul>
     </section>
 
