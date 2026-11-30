@@ -69,7 +69,7 @@ When updating the build number:
 > [!WARNING]
 > **Agents must not update `docs/appcast.xml` / `docs/beta/appcast.xml`.** ShipHook writes to `docs/` (its only known write location), and the deploy workflow copies those files into `Website/public/` when publishing. The appcast advertises updates to every installed copy of the app, and its `sparkle:version` must always match the `CFBundleVersion` of the exact binary at the `<enclosure url>`. If an agent bumps `sparkle:version` on an ordinary dev commit while the enclosure still points at the previously released zip, Sparkle sees a "newer" build, prompts an update, downloads the *same old* binary, and nags users in an endless loop.
 >
-> `CURRENT_PROJECT_VERSION` in `project.yml` / `project.pbxproj` may be bumped freely on dev commits — but leave the appcast to ShipHook. The **only** time the appcast is edited by hand is the deliberate post-release EdDSA re-signing step the user explicitly asks for (see "Appcast EdDSA signing" below), and even then you only insert the `sparkle:edSignature` for the binary ShipHook already published — never the version/build fields.
+> `CURRENT_PROJECT_VERSION` in `project.yml` / `project.pbxproj` may be bumped freely on dev commits — but leave the appcast to ShipHook. ShipHook signs the appcast itself. The **only** time the appcast is edited by hand is a fallback re-signing the user explicitly asks for (see "Appcast EdDSA signing" below), and even then you only insert the `sparkle:edSignature` for the binary ShipHook already published — never the version/build fields.
 - Update release notes for the active marketing version:
   - Author the curated input at `Documentation/ReleaseNotes/<MARKETING_VERSION>.html`.
   - Do not place an unreleased page at `docs/release-notes/<MARKETING_VERSION>.html`:
@@ -162,19 +162,30 @@ Before committing changes that touch Sparkle, appcast, release notes, build sett
 
 ### Appcast EdDSA signing
 
-Releases are produced by ShipHook, which code-signs/notarizes under a different Apple ID and **does not** have the Sparkle EdDSA private key. As a result, ShipHook-pushed appcast commits (authored by Max Hewett, message prefix `chore(shiphook): update appcast for SwiftMiner ...`) leave the `<enclosure>` with **no** `sparkle:edSignature` attribute, and Sparkle on the client correctly rejects those updates as improperly signed.
+Releases are produced by ShipHook, which code-signs, notarizes **and EdDSA-signs** the update: ShipHook-pushed appcast commits (authored by Max Hewett, message prefix `chore(shiphook): update appcast for SwiftMiner ...`) include `sparkle:edSignature` on the `<enclosure>`. Do not re-sign a ShipHook release, and do not suggest re-signing as a routine post-release step. (Releases up to 1.45.x shipped without the signature and were re-signed by hand; that is no longer needed.)
 
-After every ShipHook release, the appcast must be re-signed locally before installs can update:
+After a ShipHook release, **verify** the signature rather than re-signing:
 
-1. Download the released zip from the GitHub Release matching the appcast `enclosure url` and `length`.
-2. Run Sparkle's `sign_update <zip>`. The binary is at `~/Library/Developer/Xcode/DerivedData/SwiftMiner-*/SourcePackages/artifacts/sparkle/Sparkle/bin/sign_update` after any build of the SparklePublisher scheme. Approve the keychain access prompt.
-3. Insert the returned `sparkle:edSignature="…"` attribute into the `<enclosure>` in `docs/appcast.xml` (and `docs/beta/appcast.xml` for beta releases). The deploy workflow copies these into `Website/public/` — do not edit the `Website/public` copies directly, they are overwritten at deploy.
-4. Verify with `sign_update --verify <zip> "<signature>"` (exit 0 = good).
-5. Commit and push so GitHub Pages serves the signed feed.
+1. Download the released zip from the GitHub Release matching the appcast `enclosure url` and confirm its size equals the enclosure `length`.
+2. Verify the appcast `sparkle:edSignature` against the zip using the public key (`SPARKLE_PUBLIC_ED_KEY` in `project.yml`). This needs no keychain access, so prefer it to `sign_update --verify`, which reads the private key from the keychain. A CryptoKit one-off works:
+
+   ```swift
+   // swift verify.swift <publicKeyBase64> <signatureBase64> <zip>
+   import CryptoKit; import Foundation
+   let a = CommandLine.arguments
+   let key = try Curve25519.Signing.PublicKey(rawRepresentation: Data(base64Encoded: a[1])!)
+   print(key.isValidSignature(Data(base64Encoded: a[2])!, for: try Data(contentsOf: URL(fileURLWithPath: a[3]))) ? "VALID" : "INVALID")
+   ```
+
+3. Check the zip's app reports the released `CFBundleShortVersionString` / `CFBundleVersion` and still contains `SUFeedURL` and `SUPublicEDKey`.
+
+If the signature is missing or does not verify, report it to the user — installed copies will reject the update — and only re-sign by hand if they ask:
+
+1. Run Sparkle's `sign_update <zip>`. The binary is at `~/Library/Developer/Xcode/DerivedData/SwiftMiner-*/SourcePackages/artifacts/sparkle/Sparkle/bin/sign_update` after any build. Approve the keychain access prompt.
+2. Set the returned `sparkle:edSignature="…"` on the `<enclosure>` in `docs/appcast.xml` (and `docs/beta/appcast.xml` for beta releases). Do not edit the `Website/public` copies; the deploy workflow overwrites them.
+3. Re-run the public-key verification above, then commit and push so GitHub Pages serves the signed feed.
 
 To confirm the keychain's private key matches the embedded public key, run `<sparkle-bin>/generate_keys -p`; the printed value must equal `SPARKLE_PUBLIC_ED_KEY` in `project.yml`. If they don't match, the resulting signature will be rejected by every installed copy of the app — do not push such a "signed" appcast and treat it as a key-rotation incident instead.
-
-`Tools/SparklePublisher/main.swift` has an `ensureEdSignaturePresent` check, but ShipHook bypasses `scripts/publish_sparkle_release.sh` entirely, so that check does not run for real releases.
 
 ## Project Generation
 
