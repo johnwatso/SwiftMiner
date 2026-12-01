@@ -33,6 +33,32 @@ Run `xcodegen` after editing `project.yml` to regenerate `SwiftMiner.xcodeproj`.
 
 After `xcodegen` runs, SourceKit may briefly surface stale diagnostics — most often `No such module 'SwiftMinerCore'` in app-target files, or `No such module 'XCTest'` in new test files. These are editor-only and clear once `xcodebuild` has produced fresh module artifacts. Trust `xcodebuild build` / `xcodebuild test` results over SourceKit warnings.
 
+## ShipHook Developer and API
+
+Use the installed ShipHook Developer CLI for local agent communication with the build Mac. Start with the [API and automation guide](https://shiphook.maxhewett.com/wiki/api/), the [full API reference](https://github.com/maxhewett/ShipHook/blob/main/API.md), and the [CLI documentation](https://github.com/maxhewett/ShipHook#use-shiphook-developer-from-an-agent) for current commands and capabilities.
+
+In ShipHook Developer, select SwiftMiner → Server Status → **Copy Agent Status Command** to obtain the current executable path and project ID. This also works when macOS runs the app from an App Translocation path; do not persist that temporary path in scripts. For a normal installation:
+
+```sh
+developer="/Applications/ShipHook Developer.app/Contents/MacOS/ShipHook Developer"
+"$developer" --cli projects
+"$developer" --cli status PROJECT_ID
+"$developer" --cli git-status PROJECT_ID
+"$developer" --cli jobs PROJECT_ID
+"$developer" --cli log PROJECT_ID JOB_ID
+"$developer" --cli download PROJECT_ID JOB_ID ./preview.zip
+```
+
+- Discover the project ID and verify its identity and capabilities; do not assume connection IDs are portable between Macs or checkouts.
+- The CLI emits JSON and uses the opted-in project's saved connection with credentials kept in Keychain. Prefer this over extracting credentials or creating another token. If a request waits on Keychain access, let the user handle any macOS credential prompt.
+- **Allow local agent access** must be enabled. Git writes, working-copy/archive uploads, and publishing have separate project permissions. Respect the current permissions and the user's task scope; a reported server capability alone does not authorize an action.
+- For an authorized private preview build, use `"$developer" --cli build PROJECT_ID preview ALLOWED_BRANCH FULL_COMMIT_SHA`. The commit must be reachable from an allowed branch. Poll jobs to a terminal state, inspect logs, and download the private ZIP when requested. Preview/test jobs are separate from beta/stable publication.
+- For direct HTTP integrations, use the server's `/api` interactive reference and scoped bearer tokens over HTTPS outside loopback. Keep tokens in a secret store, never in repository files or logs.
+- `GET /api/v1/developer/project`, `/api/v1/developer/status`, `/api/v1/developer/releases`, and `/api/v1/developer/jobs` provide project, server, release, and job information. `POST /api/v1/developer/check` checks the configured branch **without building or publishing**; poll developer status for the result.
+- The general `POST /api/v1/check` endpoint (and its `/build` alias) can build **and publish** according to repository settings. Do not use it as a read-only connectivity or status check.
+- Developer jobs accept `repositoryID`, `branch`, the full commit SHA as `commit`, and `action` (`preview`, `test`, `beta`, or `stable`). Beta/stable actions publish releases and require release authority. Poll until `completed`, `skipped`, `failed`, or `cancelled`; matching queued/running requests return the existing job.
+- Treat `feedUpdates` as hints: verify the announced commit against Git before updating a checkout. Preserve the appcast, Sparkle, versioning, and curated release-note requirements below when performing release work.
+
 ## Scope Discipline
 
 - Keep changes scoped to the user-requested feature or fix.
