@@ -30,7 +30,7 @@
     <p class="intro">SwiftMiner 1.45.2 confirms rewards before counting them, pauses background animations, and makes Activity Log errors more accurate. Engine 4.44.</p>
 
     <section>
-      <h2>Reliable reward counts</h2>
+      <h2>🐝 Bug fixes</h2>
       <ul>
         <li>Claim counts and notifications now wait for Twitch inventory to confirm the reward. An accepted request that never becomes claimed no longer inflates totals or reports a reward you have not received.</li>
         <li>Claim history survives restarting SwiftMiner. Polling and real-time events share that history, so the same reward cannot generate duplicate counts or notifications.</li>
@@ -39,7 +39,7 @@
     </section>
 
     <section>
-      <h2>Quieter inactive windows</h2>
+      <h2>🌙 Quieter inactive windows</h2>
       <ul>
         <li>The wildcard glow, Drops loading icon and diagnostics animation now pause while their window is inactive and resume when it becomes active again, avoiding unnecessary background animation work.</li>
         <li>These animations also respect the system Reduce Motion setting.</li>
@@ -47,7 +47,7 @@
     </section>
 
     <section>
-      <h2>Clearer activity errors</h2>
+      <h2>📋 Clearer activity errors</h2>
       <ul>
         <li>Streamer names such as <code>always_a_failure_</code> no longer turn normal channel-selection messages into errors. Actual failure messages retain their error level.</li>
       </ul>
