@@ -91,7 +91,7 @@
     <p class="intro">The earning checks added in 1.34.3 did not work. This release fixes both of them, and cuts SwiftMiner's Twitch campaign requests by roughly twenty times.</p>
 
     <section class="rose">
-      <h2><span class="badge" aria-hidden="true">🐛</span> Earning Checks Corrected</h2>
+      <h2>🐝 Bug fixes</h2>
       <p class="summary">Both halves of the 1.34.3 earning work were faulty. If you installed 1.34.3, treat its earning figures as unreliable.</p>
       <ul>
         <li>The <strong>Watching — Not Earning</strong> check never fired. It measured from the last status change, but normal mining moves between watching and refreshing every few minutes, so the timer reset before it could ever reach its threshold. It now measures from the last banked drop progress, falling back to when the miner started, neither of which is disturbed by routine status changes.</li>

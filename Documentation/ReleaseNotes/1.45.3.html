@@ -30,7 +30,7 @@
     <p class="intro">SwiftMiner 1.45.3 stops reporting idle miners as unhealthy and makes the diagnostic report name the real reason followed-streamer prioritisation is off. Engine 4.45.</p>
 
     <section>
-      <h2>🐝 Accurate miner health</h2>
+      <h2>🐝 Bug fixes</h2>
       <ul>
         <li>A miner with no drops left to earn is no longer marked unhealthy while it waits for its next campaign check. It now stays healthy until that check is due, and open health incidents for it are resolved as expected. A miner that misses its scheduled check is still flagged.</li>
         <li>When followed-streamer prioritisation is off because an account was signed in before the setting was turned on, the diagnostic report now says the account was never granted the follow permission, instead of saying Twitch rejected the account's token. Signing the account in again grants the permission.</li>

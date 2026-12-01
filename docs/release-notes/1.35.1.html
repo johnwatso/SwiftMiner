@@ -101,7 +101,7 @@
     <p class="intro">A follow-up to 1.35 that removes the multi-miner launch slowdown, and stops the miner status card from reporting a paywall it was never waiting on. Subscription-gated rewards are now treated as finished work: the engine already skipped them, and the interface finally says so.</p>
 
     <section class="rose">
-      <h2><span class="badge" aria-hidden="true">&#128027;</span> Bug Fixes</h2>
+      <h2>🐝 Bug fixes</h2>
       <p class="summary">Two conditions that made a working miner look stuck.</p>
       <ul>
         <li>A miner no longer reports <strong>Subscription Required</strong> as its current state. Campaigns whose only remaining rewards need a paid Twitch subscription were already excluded from scheduling, but the highest-priority one was shown in place of the miner's real status &mdash; so every idle miner appeared parked on a paywall while it was actually looking for streams for a different game. Those campaigns now count as finished, and remain visible as a mutable Pending reminder on the miner.</li>

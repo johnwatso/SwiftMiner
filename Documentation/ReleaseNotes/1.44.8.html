@@ -30,7 +30,7 @@
     <p class="intro">SwiftMiner 1.44.8 stops an account from repeatedly claiming drops that Twitch accepts but never marks as claimed. Engine 4.40.</p>
 
     <section>
-      <h2>🐝 Repeated drop claims</h2>
+      <h2>🐝 Bug fixes</h2>
       <ul>
         <li>An account that wasn't linked to a game could claim the same drops over and over: one account re-claimed seven Battlefield 6 drops about every five minutes for roughly 39 hours. Twitch accepted each claim, but the drops never showed as claimed. A drop is now retried at most twice per run, then skipped.</li>
         <li>SwiftMiner logs one warning naming the drop when it stops retrying, and mentions when the account doesn't appear to be linked to the game.</li>

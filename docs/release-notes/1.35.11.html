@@ -101,7 +101,7 @@
     <p class="intro">A reliability release for the mining loop. Every account had quietly lost its real-time drop connection, and idle miners were spending their entire Twitch request budget re-asking questions they had just answered. Both are fixed, along with the status text that hid it.</p>
 
     <section class="rose">
-      <h2><span class="badge" aria-hidden="true">&#128027;</span> Real-Time Drop Progress Restored</h2>
+      <h2>🐝 Bug fixes</h2>
       <p class="summary">The most serious fix in this release: every miner was running blind.</p>
       <ul>
         <li>Restores the live drop-progress (PubSub) connection for accounts signed in without a refresh grant. Sessions imported from cookies store no refresh token, and Twitch's web client reports no expiry, so SwiftMiner invented a 30-day deadline. Once that invented deadline passed, every token refresh failed instantly &mdash; even though the token itself was still perfectly valid and serving hundreds of successful requests. The result was silent: real-time progress went offline for the whole fleet and mining fell back to polling alone.</li>

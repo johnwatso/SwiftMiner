@@ -30,7 +30,7 @@
     <p class="intro">SwiftMiner 1.44.5 fixes automatic recovery repeatedly choosing the same stream after it stopped earning drops. Miners now prefer a different eligible stream when one is available. Engine 4.37.</p>
 
     <section>
-      <h2>🐝 Recovery that tries another stream</h2>
+      <h2>🔄 Recovery that tries another stream</h2>
       <ul>
         <li>After Twitch confirms a stall with no new progress or external claims, that stream loses preference for the affected campaign on that account for 30 minutes. Recovery then tries another verified stream instead of repeatedly returning to the most popular stalled channel.</li>
         <li>Alternative streams are checked first within the existing verification budget. Followed-streamer preferences and stream spreading no longer send recovery straight back to a stream that just failed to earn.</li>

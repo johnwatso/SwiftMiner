@@ -101,7 +101,7 @@
     <p class="intro">A reliability and quality release: SwiftMiner mines Drops more intelligently, keeps its live progress connection stable, recovers gracefully after an unexpected shutdown, and is now backed by continuous integration and a much larger automated test suite.</p>
 
     <section class="rose">
-      <h2><span class="badge" aria-hidden="true">🐛</span> Bug Fixes</h2>
+      <h2>🐝 Bug fixes</h2>
       <p class="summary">Fixes for issues that could disrupt live progress tracking and slow down how quickly SwiftMiner reacts to a stream going down.</p>
       <ul>
         <li>Fixed a reconnect loop in the Twitch live-events (PubSub) client. When a live connection was replaced, its own shutdown could be misread as a fresh connection failure and schedule additional reconnects — producing bursts of unnecessary reconnect attempts. Cancelled connections now exit quietly, keeping live drop-progress tracking stable.</li>

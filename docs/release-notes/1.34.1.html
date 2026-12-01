@@ -101,7 +101,7 @@
     <p class="intro">A focused follow-up to 1.34 that keeps a miner from getting stuck earning nothing — it now recovers its live-progress connection on its own and moves on from a campaign that can't make progress.</p>
 
     <section class="rose">
-      <h2><span class="badge" aria-hidden="true">🐛</span> Bug Fixes</h2>
+      <h2>🐝 Bug fixes</h2>
       <p class="summary">Fixes for two conditions that could leave a miner running but not making progress.</p>
       <ul>
         <li>Reconnects the Twitch live-events (PubSub) channel from within the mining loop. Previously it was only established at miner start and on an authentication refresh — so if that connection dropped mid-session, real-time progress detection stayed offline until the app or a miner was restarted, and the miner ran on periodic polling alone.</li>

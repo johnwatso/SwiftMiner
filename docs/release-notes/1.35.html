@@ -40,7 +40,7 @@
     <p class="intro">Twitch drop claims were landing but being read back as failures, so claim counts, history and notifications all stayed empty. This release repairs the claim path end to end, restores credited watch progress, rebuilds the Miners tab around a macOS Tahoe operator view, and makes campaign data and artwork available much sooner after launch.</p>
 
     <section class="rose">
-      <h2><span class="badge" aria-hidden="true">🎁</span> Drop Claiming Restored</h2>
+      <h2>🐝 Bug fixes</h2>
       <p class="summary">Claims were reaching Twitch and succeeding, but the reply was misread — so every claim was reported as a failure and nothing that depends on a claim ever ran.</p>
       <ul>
         <li>Reads Twitch's current <code>claimDropRewards</code> mutation response. SwiftMiner had been reading a different, older claim field that this response never contains, so every claim was treated as failed even though Twitch had recorded it.</li>

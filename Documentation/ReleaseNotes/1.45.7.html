@@ -30,7 +30,7 @@
     <p class="intro">SwiftMiner 1.45.7 keeps Operator renewal from stalling silently, makes a miner that is waiting for a stream look like it, and shows campaign artwork straight from the cache.</p>
 
     <section>
-      <h2>🐝 Fixes</h2>
+      <h2>🐝 Bug fixes</h2>
       <ul>
         <li>Operator renewal no longer stops for good when the hidden Twitch security check stalls. The check now gives up after two and a half minutes, logs the timeout and tries again, instead of quietly skipping every later renewal while the app said it was renewing.</li>
         <li>A miner waiting for a live stream no longer shows a green watch-progress bar under Current status, which made it look as if it were mining. It now says it is waiting for an eligible live stream; progress is still shown in the campaign queue.</li>

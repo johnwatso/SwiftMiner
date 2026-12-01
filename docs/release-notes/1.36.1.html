@@ -101,7 +101,7 @@
     <p class="intro">Follow-up reliability work on the mining loop: a miner waiting for a stream no longer describes itself as finished, and idle miners stop spending their Twitch request budget re-asking questions they have already answered.</p>
 
     <section class="rose">
-      <h2><span class="badge" aria-hidden="true">&#128027;</span> Honest Waiting State</h2>
+      <h2>🐝 Bug fixes</h2>
       <p class="summary">The same miner could report two contradictory states at once.</p>
       <ul>
         <li>A miner waiting for a stream reported <strong>Drops complete</strong> in its details while its card correctly said <strong>Looking for Streams</strong>. When no channel is available the miner clears its watch target before waiting, so nothing recorded which campaign it was waiting on, and it fell back to describing a prioritised game it had already finished.</li>
