@@ -11,6 +11,8 @@ extension WebDashboardAssets {
     let personal = [];        // editable personal priority list (working copy)
     let includeGlobalPriorities = true;
     let prioritySource = 'global';
+    let notificationSettings = new Map();
+    let notificationModalOpen = false;
     let globalPrioritiesModalOpen = false;
     let campaignsModalOpen = false;
     let campaignsModalFocusId = null;
@@ -700,6 +702,7 @@ extension WebDashboardAssets {
 
     function renderOnboarding(p) {
       PROJ = p;
+      notificationModalOpen = false;
       personal = [];
       setNavBack('');
       $('app').innerHTML = onboardingHTML();
@@ -1022,6 +1025,152 @@ extension WebDashboardAssets {
         ${exclusionsRow(p)}
         ${viewLink}
       </section>`;
+    }
+
+    function notificationSettingsModal(p) {
+      const accountId = p && p.account && p.account.twitchAccountId;
+      if (!accountId) return '';
+      const settings = notificationSettings.get(String(accountId));
+      return `<div class="modal-backdrop" id="notificationsmodal" data-notification-account="${esc(accountId)}">
+        <section class="modal-card notification-modal" role="dialog" aria-modal="true" aria-labelledby="notificationstitle" tabindex="-1">
+          <div class="modal-header">
+            <div class="copy"><div class="modal-title" id="notificationstitle">Notification settings</div><div class="modal-subtitle">Choose which alerts this miner sends and where they go.</div></div>
+            <button class="modal-close" id="closenotifications" type="button" aria-label="Close notification settings">×</button>
+          </div>
+          <div id="notificationsbody" class="notification-body">${settings ? notificationSettingsForm(accountId, settings) : '<p class="muted">Loading notification preferences…</p>'}</div>
+        </section>
+      </div>`;
+    }
+
+    function openNotificationSettingsModal() {
+      if (!PROJ || !PROJ.account || !PROJ.account.twitchAccountId) return;
+      if (accountMenuClose) accountMenuClose();
+      notificationModalOpen = true;
+      render(PROJ);
+    }
+
+    function notificationSettingsForm(accountId, s) {
+      const eventRow = (key, label, note, locked = false) => `<label class="notification-row"><span><strong>${label}</strong><small>${note}</small></span><input type="checkbox" role="switch" data-notification-event="${key}" ${s.events[key] ? 'checked' : ''} ${locked ? 'disabled checked' : ''}></label>`;
+      return `<div class="notification-settings" data-notification-form="${esc(accountId)}">
+        <h4>Events</h4>
+        ${eventRow('campaignClaimed', 'Campaign claimed', 'A reward was claimed.')}
+        ${eventRow('accountLinking', 'Account linking needed', 'Twitch needs you to relink your account.')}
+        ${eventRow('campaignDetected', 'Priority campaign found', 'A new campaign matches your priority games.')}
+        ${eventRow('signInRequired', 'Sign-in required', 'Mining pauses until you sign in again.', true)}
+        <h4>Delivery</h4>
+        ${s.discord.available ? `<label class="notification-row"><span><strong>Discord direct message</strong><small>Send alerts to your linked Discord account.</small></span><input type="checkbox" role="switch" data-notification-discord ${s.discord.enabled ? 'checked' : ''}></label>` : '<p class="notification-note">Discord DMs need a linked Discord account with SwiftBot enabled.</p>'}
+        <label class="notification-row"><span><strong>ntfy</strong><small>Send alerts to an ntfy topic. Anyone who knows the topic can read its messages.</small></span><input type="checkbox" role="switch" data-notification-ntfy ${s.ntfy.enabled ? 'checked' : ''}></label>
+        <div class="notification-ntfy-fields">
+          <label>Server<input type="url" data-notification-server value="${esc(s.ntfy.server || 'https://ntfy.sh')}" placeholder="https://ntfy.sh" autocomplete="url"></label>
+          <label>Topic<input type="text" data-notification-topic value="${esc(s.ntfy.topic || '')}" placeholder="swiftminer-…" maxlength="64" autocapitalize="off" autocomplete="off"><button class="text-action notification-generate-topic" type="button" data-notification-generate>Generate a private topic</button></label>
+          <label>Access token <span class="muted">${s.ntfy.hasToken ? 'Saved; leave blank to keep it.' : 'Optional.'}</span><input type="password" data-notification-token value="" placeholder="${s.ntfy.hasToken ? 'Saved token' : 'Token'}" autocomplete="new-password"></label>
+          ${s.ntfy.hasToken ? '<button class="text-action notification-clear-token" type="button" data-notification-clear-token>Clear saved token</button>' : ''}
+        </div>
+        <p class="notification-note">Use a hard-to-guess topic name. Anyone who knows the topic can read its messages. Save changes before sending a test.</p>
+        <p class="notification-message" data-notification-message role="status"></p>
+        <div class="notification-actions"><button class="btn-primary" type="button" data-notification-save>Save</button><button class="btn-secondary" type="button" data-notification-test ${s.ntfy.enabled && s.ntfy.topic ? '' : 'disabled'}>Send ntfy test</button></div>
+      </div>`;
+    }
+
+    async function loadNotificationSettings(accountId) {
+      const r = await api('/me/miners/' + encodeURIComponent(accountId) + '/notifications');
+      if (!r || !r.ok) {
+        const modal = document.getElementById('notificationsmodal');
+        if (modal && modal.dataset.notificationAccount === String(accountId)) modal.querySelector('#notificationsbody').innerHTML = '<p class="muted">Could not load notification preferences. Close and try again.</p>';
+        return;
+      }
+      notificationSettings.set(String(accountId), await r.json());
+      const modal = document.getElementById('notificationsmodal');
+      if (modal && modal.dataset.notificationAccount === String(accountId)) {
+        modal.querySelector('#notificationsbody').innerHTML = notificationSettingsForm(accountId, notificationSettings.get(String(accountId)));
+        wireNotificationSettings(modal, accountId);
+      }
+    }
+
+    function wireNotificationModal(modal, accountId) {
+      const dialog = modal.querySelector('[role="dialog"]');
+      if (dialog) dialog.focus();
+      const close = () => {
+        notificationModalOpen = false;
+        render(PROJ);
+        const trigger = $('accountmenubtn');
+        if (trigger) trigger.focus();
+      };
+      modal.querySelector('#closenotifications').addEventListener('click', close);
+      modal.addEventListener('click', event => { if (event.target === modal) close(); });
+      modal.addEventListener('keydown', event => {
+        if (event.key === 'Escape') { close(); return; }
+        if (event.key !== 'Tab') return;
+        const items = Array.from(modal.querySelectorAll('button:not([disabled]), input:not([disabled])'));
+        const first = items[0], last = items[items.length - 1];
+        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+      });
+      wireNotificationSettings(modal, accountId);
+    }
+
+    function wireNotificationSettings(card, accountId) {
+      const save = card.querySelector('[data-notification-save]');
+      if (save) save.onclick = async () => {
+        const form = card.querySelector('[data-notification-form]');
+        const events = {};
+        form.querySelectorAll('[data-notification-event]').forEach(input => { events[input.dataset.notificationEvent] = input.checked; });
+        const discord = form.querySelector('[data-notification-discord]');
+        const token = form.querySelector('[data-notification-token]').value;
+        const payload = { events, discord: discord ? { enabled: discord.checked } : {}, ntfy: {
+          enabled: form.querySelector('[data-notification-ntfy]').checked,
+          server: form.querySelector('[data-notification-server]').value,
+          topic: form.querySelector('[data-notification-topic]').value
+        }};
+        if (token) payload.ntfy.token = token;
+        if (form.dataset.clearToken === 'true') payload.ntfy.token = '';
+        save.disabled = true;
+        const message = form.querySelector('[data-notification-message]');
+        message.textContent = 'Saving…';
+        try {
+          const r = await api('/me/miners/' + encodeURIComponent(accountId) + '/notifications', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+          if (!r || !r.ok) { const error = r ? await r.json().catch(() => ({})) : {}; throw new Error(error.message || 'Could not save notification settings.'); }
+          const updated = await r.json();
+          notificationSettings.set(String(accountId), updated);
+          card.querySelector('#notificationsbody').innerHTML = notificationSettingsForm(accountId, updated);
+          card.querySelector('[data-notification-message]').textContent = 'Saved.';
+          wireNotificationSettings(card, accountId);
+        } catch (error) { message.textContent = error.message || 'Could not save notification settings.'; }
+        finally { const button = card.querySelector('[data-notification-save]'); if (button) button.disabled = false; }
+      };
+      const clear = card.querySelector('[data-notification-clear-token]');
+      if (clear) clear.onclick = () => { card.querySelector('[data-notification-form]').dataset.clearToken = 'true'; clear.textContent = 'Saved token will be cleared on save'; clear.disabled = true; };
+      const ntfy = card.querySelector('[data-notification-ntfy]');
+      const canTest = () => {
+        const saved = notificationSettings.get(String(accountId));
+        return !!(saved && saved.ntfy.enabled && ntfy.checked && card.querySelector('[data-notification-topic]').value.trim() === saved.ntfy.topic && card.querySelector('[data-notification-server]').value.trim() === saved.ntfy.server);
+      };
+      const refreshTest = () => { const button = card.querySelector('[data-notification-test]'); if (button) button.disabled = !canTest(); };
+      if (ntfy) ntfy.onchange = refreshTest;
+      const topic = card.querySelector('[data-notification-topic]');
+      if (topic) topic.oninput = refreshTest;
+      const server = card.querySelector('[data-notification-server]');
+      if (server) server.oninput = refreshTest;
+      const generate = card.querySelector('[data-notification-generate]');
+      if (generate) generate.onclick = () => {
+        const bytes = new Uint8Array(10);
+        crypto.getRandomValues(bytes);
+        const suffix = Array.from(bytes, byte => 'abcdefghijklmnopqrstuvwxyz0123456789'[byte % 36]).join('');
+        topic.value = 'swiftminer-' + suffix;
+        refreshTest();
+      };
+      const test = card.querySelector('[data-notification-test]');
+      if (test) test.onclick = async () => {
+        test.disabled = true;
+        const message = card.querySelector('[data-notification-message]');
+        message.textContent = 'Sending test…';
+        try {
+          const r = await api('/me/miners/' + encodeURIComponent(accountId) + '/notifications/test', { method: 'POST' });
+          if (!r || !r.ok) { const error = r ? await r.json().catch(() => ({})) : {}; throw new Error(error.message || 'Could not send ntfy test.'); }
+          message.textContent = 'Test sent. Check your ntfy topic.';
+        } catch (error) { message.textContent = error.message || 'Could not send ntfy test.'; }
+        finally { refreshTest(); }
+      };
     }
 
     function campaignArtworkURL(game) {
@@ -1448,13 +1597,18 @@ extension WebDashboardAssets {
     // Operators reach the fleet from the account menu, keeping the miner header uncluttered.
     function operatorBackMenuItem(p) {
       if (!OPERATOR_MINERS.length) return '';
-      return `<button class="account-menu-item" id="backoverview" type="button" role="menuitem">‹ All miners</button>`;
+      return `<button class="account-menu-item" id="backoverview" type="button" role="menuitem"><!-- @license lucide-static v0.460.0 - ISC --><svg class="lucide lucide-layout-grid" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="7" height="7" x="3" y="3" rx="1" /><rect width="7" height="7" x="14" y="3" rx="1" /><rect width="7" height="7" x="14" y="14" rx="1" /><rect width="7" height="7" x="3" y="14" rx="1" /></svg><span>All miners</span></button>`;
+    }
+
+    function notificationSettingsMenuItem(p) {
+      if (!(p && p.account && p.account.twitchAccountId)) return '';
+      return `<button class="account-menu-item" id="notificationsettingsmenuitem" type="button" role="menuitem"><!-- @license lucide-static v0.460.0 - ISC --><svg class="lucide lucide-settings" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" /><circle cx="12" cy="12" r="3" /></svg><span>Notification settings</span></button>`;
     }
 
     function accountRemovalMenuItem(p) {
       if (!SESSION || !(p && p.account && p.account.twitchAccountId)) return '';
       if (SESSION.provider === 'local' && !SESSION.allows_operator_account_removal) return '';
-      return `<button class="account-menu-item account-remove" id="removeaccount" role="menuitem" data-remove-account-id="${esc(p.account.twitchAccountId)}" type="button">Disconnect Twitch…</button>`;
+      return `<button class="account-menu-item account-remove account-menu-remove" id="removeaccount" role="menuitem" data-remove-account-id="${esc(p.account.twitchAccountId)}" type="button"><!-- @license lucide-static v0.460.0 - ISC --><svg class="lucide lucide-unlink" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18.84 12.25 1.72-1.71h-.02a5.004 5.004 0 0 0-.12-7.07 5.006 5.006 0 0 0-6.95 0l-1.72 1.71" /><path d="m5.17 11.75-1.71 1.71a5.004 5.004 0 0 0 .12 7.07 5.006 5.006 0 0 0 6.95 0l1.71-1.71" /><line x1="8" x2="8" y1="2" y2="5" /><line x1="2" x2="5" y1="8" y2="8" /><line x1="16" x2="16" y1="19" y2="22" /><line x1="19" x2="22" y1="16" y2="16" /></svg><span>Disconnect Twitch…</span></button>`;
     }
 
     function accountRemovalUsesLegacyAndroidSignIn() {
@@ -1576,13 +1730,16 @@ extension WebDashboardAssets {
       const isDropsPage = ROUTE.name === 'drops';
       const checked = agoText((p.diagnostics && (p.diagnostics.lastCampaignRefreshAt || p.diagnostics.lastSuccessfulPollAt)) || '');
       const dashboard = `<div class="account-status-header">${minerIdentity(p)}<div class="account-status-body">${minerStateCard(p)}${checked && (p.activeCampaign || ['offline', 'error', 'blocked', 'notConfigured', 'waiting'].includes(getStatusConfig(p).kind) || ['campaign', 'unranked'].includes(upNextDecision(p).kind)) ? `<p class="last-checked muted">Checked ${esc(checked)}</p>` : ''}</div></div>${activationCard(p)}<div class="dashboard-grid">${prioritiesCard(p)}${dropsCard(p)}</div>${issuesCard(p)}${subscriptionRequiredCard()}`;
-      $('app').innerHTML = `<main class="miner-detail">${isDropsPage ? completedDropsPageHTML(p) : dashboard}${globalPrioritiesModalOpen ? globalPrioritiesModal(p) : ''}${campaignsModalOpen ? campaignsModal(p) : ''}${exclusionsModalOpen ? exclusionsModal(p) : ''}${accountRemovalModalOpen ? accountRemovalModal() : ''}</main>`;
-      for (const id of ['removeaccount', 'backoverview']) {
+      $('app').innerHTML = `<main class="miner-detail">${isDropsPage ? completedDropsPageHTML(p) : dashboard}${notificationModalOpen ? notificationSettingsModal(p) : ''}${globalPrioritiesModalOpen ? globalPrioritiesModal(p) : ''}${campaignsModalOpen ? campaignsModal(p) : ''}${exclusionsModalOpen ? exclusionsModal(p) : ''}${accountRemovalModalOpen ? accountRemovalModal() : ''}</main>`;
+      for (const id of ['removeaccount', 'backoverview', 'notificationsettingsmenuitem']) {
         const old = $(id);
         if (old) old.remove();
       }
-      $('accountmenu').insertAdjacentHTML('afterbegin', accountRemovalMenuItem(p));
+      $('accountmenu').insertAdjacentHTML('beforeend', accountRemovalMenuItem(p));
+      $('accountmenu').insertAdjacentHTML('afterbegin', notificationSettingsMenuItem(p));
       $('accountmenu').insertAdjacentHTML('afterbegin', operatorBackMenuItem(p));
+      const notificationSettingsItem = $('notificationsettingsmenuitem');
+      if (notificationSettingsItem) notificationSettingsItem.addEventListener('click', openNotificationSettingsModal);
       setNavBack(isDropsPage ? '<button class="detail-back" id="backdashboard" type="button">‹ Dashboard</button>' : '');
       hydrateArt();
       wireActivation();
@@ -1599,6 +1756,12 @@ extension WebDashboardAssets {
       wireCompletedDrops();
       wireExclusions();
       wireAccountRemoval();
+      const notifications = $('notificationsmodal');
+      if (notifications) {
+        const accountId = notifications.dataset.notificationAccount;
+        wireNotificationModal(notifications, accountId);
+        if (!notificationSettings.has(String(accountId))) loadNotificationSettings(accountId);
+      }
       fillGameOptions();
       applyRoute();
     }
@@ -1980,6 +2143,7 @@ extension WebDashboardAssets {
 
     function renderOverview(miners, data = {}) {
       OPERATOR_MINERS.splice(0, OPERATOR_MINERS.length, ...miners);
+      notificationModalOpen = false;
       const totalMiners = data.totalMiners || miners.length;
       const activeMiners = data.activeMiners || miners.filter(m => m.state === 'active').length;
       const claimsToday = data.claimsToday || 0;
@@ -1991,7 +2155,7 @@ extension WebDashboardAssets {
       const visibleMiners = miners;
 
       const invitations = SESSION && SESSION.invitations || {};
-      let html = `<section class="operator-hero card"><div><p class="eyebrow">Your control room</p><h2>Operator Overview</h2><p>${esc(fleetSummary(totalMiners, activeMiners, attentionCount, idleCount))}</p></div><div class="operator-invite"><button class="btn-primary" id="openinvitations" type="button" ${invitations.available ? '' : 'disabled'}>${operatorInvitation && operatorInvitation.status === 'pending' ? 'View invitation' : 'Invite someone'} <span aria-hidden="true">↗</span></button>${!invitations.available ? `<p class="muted">${esc(invitations.reason || 'Invitations are unavailable.')}</p>` : `<p class="muted">${invitations.discordDelivery ? 'Share a link or invite through Discord.' : 'Share a single-use invitation link.'}</p>`}</div></section>
+      let html = `<section class="operator-hero card"><div><p class="eyebrow">Your control room</p><h2>Host Overview</h2><p>${esc(fleetSummary(totalMiners, activeMiners, attentionCount, idleCount))}</p></div><div class="operator-invite"><button class="btn-primary" id="openinvitations" type="button" ${invitations.available ? '' : 'disabled'}>${operatorInvitation && operatorInvitation.status === 'pending' ? 'View invitation' : 'Invite someone'} <span aria-hidden="true">↗</span></button>${!invitations.available ? `<p class="muted">${esc(invitations.reason || 'Invitations are unavailable.')}</p>` : `<p class="muted">${invitations.discordDelivery ? 'Share a link or invite through Discord.' : 'Share a single-use invitation link.'}</p>`}</div></section>
         <section class="operator-section" aria-labelledby="operator-miners-title"><div class="operator-section-head"><div><h2 id="operator-miners-title">Your miners <span>${Number(totalMiners)}</span></h2><p class="muted">Open a miner to manage its priorities and rewards.</p></div>${attentionCount ? `<span class="operator-attention">${attentionCount} ${attentionCount === 1 ? 'needs' : 'need'} attention</span>` : ''}</div>`;
       if (accountRemovalNotice) html += `<div class="removal-notice" role="status"><strong>Account removed</strong> ${esc(accountRemovalNotice)}</div>`;
       html += `<div class="operator-grid">${visibleMiners.map(operatorMinerCard).join('') || '<div class="card operator-empty"><h3>Start with your first miner</h3><p class="muted">Create an invitation to connect a Twitch account.</p></div>'}</div></section>`;
@@ -1999,7 +2163,7 @@ extension WebDashboardAssets {
 
       if (accountRemovalModalOpen) html += accountRemovalModal();
       PROJ = null;
-      for (const id of ['removeaccount', 'backoverview']) {
+      for (const id of ['removeaccount', 'backoverview', 'notificationsettingsmenuitem']) {
         const item = $(id);
         if (item) item.remove();
       }
@@ -2079,14 +2243,14 @@ extension WebDashboardAssets {
         if (menu.hidden) return;
         menu.hidden = true;
         trigger.setAttribute('aria-expanded', 'false');
-        document.removeEventListener('mousedown', onPointerDown, true);
+        document.removeEventListener('pointerdown', onPointerDown, true);
         document.removeEventListener('keydown', onKeydown, true);
         if (returnFocus) trigger.focus();
       };
       const open = () => {
         menu.hidden = false;
         trigger.setAttribute('aria-expanded', 'true');
-        document.addEventListener('mousedown', onPointerDown, true);
+        document.addEventListener('pointerdown', onPointerDown, true);
         document.addEventListener('keydown', onKeydown, true);
         const first = menu.querySelector('button');
         if (first) first.focus();

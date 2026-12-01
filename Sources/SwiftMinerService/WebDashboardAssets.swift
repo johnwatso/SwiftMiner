@@ -49,35 +49,46 @@ enum WebDashboardAssets {
         header img { width: 34px; height: 34px; }
         header h1 { margin: 0; font-size: 19px; letter-spacing: -0.02em; }
         header .spacer { flex: 1; }
-        /* Signing out is account context rather than a page action, so it sits
-           behind a small profile button instead of a standing top-level one. */
+        /* Account actions stay in a small profile control, out of the page flow. */
         .account-menu { position: relative; z-index: 80; }
         .account-menu-btn {
-          display: inline-flex; align-items: center; gap: 3px; padding: 6px 8px;
+          display: inline-flex; align-items: center; gap: 5px; padding: 6px 7px;
           border: 1px solid transparent; border-radius: 10px; cursor: pointer;
-          color: var(--muted); background: transparent;
+          color: var(--muted); background: transparent; -webkit-tap-highlight-color: transparent;
         }
-        .account-menu-btn svg { width: 18px; height: 18px; }
-        .account-menu-btn .account-menu-caret { width: 13px; height: 13px; opacity: 0.8; }
+        .account-menu-icon { width: 20px; height: 20px; flex: none; }
+        .account-menu-caret { width: 12px; height: 12px; flex: none; opacity: .7; }
         .account-menu-btn:hover, .account-menu-btn[aria-expanded="true"] {
-          color: var(--text); border-color: var(--glass-stroke); background: rgba(255,255,255,0.06);
+          color: var(--text); border-color: rgba(255,255,255,.12); background: rgba(255,255,255,.045);
         }
         .account-menu-btn:focus-visible { outline: 2px solid rgba(145,70,255,0.5); outline-offset: 2px; }
         .account-menu-pop {
-          position: absolute; top: calc(100% + 6px); right: 0; z-index: 80; min-width: 168px;
-          display: flex; flex-direction: column; padding: 5px; border-radius: 12px;
-          border: 1px solid var(--glass-stroke); background: rgba(32, 26, 54, 0.98);
-          box-shadow: 0 16px 38px rgba(0,0,0,0.46);
+          position: absolute; top: calc(100% + 7px); right: 0; z-index: 80; width: 190px;
+          max-width: calc(100vw - 24px); display: flex; flex-direction: column; gap: 2px;
+          padding: 5px; border: 1px solid rgba(221,205,255,.13); border-radius: 14px;
+          background: rgba(28, 22, 45, .82); color: var(--text);
+          box-shadow: 0 14px 34px rgba(0,0,0,.32), inset 0 1px rgba(255,255,255,.045);
+          -webkit-backdrop-filter: blur(24px) saturate(1.35); backdrop-filter: blur(24px) saturate(1.35);
+          transform-origin: top right; animation: account-menu-in .16s cubic-bezier(.2,.7,.2,1) both;
         }
+        @keyframes account-menu-in { from { opacity: 0; transform: translateY(-4px) scale(.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
         .account-menu-item {
-          padding: 8px 10px; border: 0; border-radius: 8px; color: var(--text); text-align: left;
-          background: transparent; cursor: pointer; font: 550 13px/1.2 inherit; font-family: inherit;
+          display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0;
+          padding: 0 10px; border: 0; border-radius: 9px; color: rgba(255,255,255,.9); text-align: left;
+          background: transparent; cursor: pointer; font: 550 13px/1 inherit; font-family: inherit;
+          -webkit-tap-highlight-color: transparent;
         }
+        .account-menu-item svg { width: 16px; height: 16px; flex: none; opacity: .83; }
         /* `display: flex/grid` on a menu would otherwise beat the UA's
            `[hidden] { display: none }`, leaving both menus permanently open. */
         .account-menu-pop[hidden], .source-menu[hidden] { display: none; }
-        .account-menu-item:hover { background: rgba(145,70,255,0.20); }
+        .account-menu-item:hover { background: rgba(181,145,255,.12); }
         .account-menu-item:focus-visible { outline: 2px solid rgba(145,70,255,0.5); outline-offset: -2px; }
+        .account-menu-remove { margin-top: 4px; padding-top: 4px; border-top: 1px solid rgba(255,255,255,.10); border-radius: 0 0 9px 9px; }
+        .account-menu-item.account-remove { color: rgba(255,160,166,.78); }
+        .account-menu-item.account-remove svg { opacity: .75; }
+        .account-menu-item.account-remove:hover { color: #ffb3b7; background: rgba(198,72,87,.10); }
+        @media (prefers-reduced-motion: reduce) { .account-menu-pop { animation: none; } }
         .ghost {
           font: 600 13px/1 inherit; font-family: inherit; color: var(--text); cursor: pointer;
           padding: 9px 14px; border-radius: 11px; border: 1px solid var(--glass-stroke);
@@ -238,6 +249,12 @@ enum WebDashboardAssets {
           background: linear-gradient(180deg, var(--glass-top), var(--glass-bottom));
           box-shadow: 0 24px 72px rgba(0,0,0,0.46);
         }
+        .notification-modal { width: min(590px, 100%); padding: 22px; background: #211b35; border-color: rgba(221,205,255,.20); }
+        .notification-modal .notification-body { padding: 0; }
+        .notification-modal .notification-settings { gap: 6px; }
+        .notification-modal .notification-row { min-height: 48px; }
+        .notification-modal .notification-actions { margin-top: 12px; }
+        .notification-modal .modal-close { width: 36px; height: 36px; flex: none; border: 1px solid var(--glass-stroke); border-radius: 10px; background: var(--field); color: var(--text); font-size: 20px; cursor: pointer; }
         .modal-header { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 16px; }
         .modal-header .copy { flex: 1; min-width: 0; }
         .modal-title { color: var(--text); font-size: 18px; font-weight: 700; }
@@ -696,6 +713,34 @@ enum WebDashboardAssets {
 
         /* Priorities: one card for source, the shared list and this miner's own. */
         .priorities-card { gap: 13px; }
+        .notification-body { padding: 0; }
+        .notification-settings { display: flex; flex-direction: column; gap: 5px; }
+        .notification-settings h4 { margin: 10px 0 3px; color: var(--muted); font-size: 10.5px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
+        .notification-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 43px; padding: 7px 0; border-bottom: 1px solid rgba(255,255,255,.055); cursor: pointer; }
+        .notification-row > span { display: flex; flex-direction: column; gap: 3px; }
+        .notification-row strong { font-size: 13px; font-weight: 600; }
+        .notification-row small, .notification-note { color: var(--muted); font-size: 11.5px; line-height: 1.4; }
+        .notification-row input[type="checkbox"] { appearance: none; -webkit-appearance: none; position: relative; flex: none; width: 46px; height: 28px; margin: 0; border-radius: 999px; border: 1px solid var(--glass-stroke); background: rgba(255,255,255,0.14); cursor: pointer; transition: background .18s ease, border-color .18s ease; }
+        .notification-row input[type="checkbox"]::before { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.35); transition: transform .18s ease; }
+        .notification-row input[type="checkbox"]:checked { background: #9146ff; border-color: #9146ff; }
+        .notification-row input[type="checkbox"]:checked::before { transform: translateX(18px); }
+        .notification-row input[type="checkbox"]:focus-visible { outline: 2px solid rgba(145,70,255,0.6); outline-offset: 2px; }
+        .notification-row input[type="checkbox"]:disabled { opacity: .55; cursor: not-allowed; }
+        .notification-row:has(input:disabled) { cursor: default; }
+        @media (prefers-reduced-motion: reduce) { .notification-row input[type="checkbox"], .notification-row input[type="checkbox"]::before { transition: none; } }
+        .notification-ntfy-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; margin-top: 8px; }
+        .notification-ntfy-fields label { display: flex; flex-direction: column; gap: 5px; color: var(--muted); font-size: 11.5px; }
+        .notification-ntfy-fields label:last-of-type { grid-column: 1 / -1; }
+        .notification-ntfy-fields input { width: 100%; min-width: 0; padding: 9px 10px; border: 1px solid var(--glass-stroke); border-radius: 9px; color: var(--text); background: rgba(0,0,0,.19); font: 13px/1.3 inherit; font-family: inherit; }
+        .notification-ntfy-fields input:focus { outline: 2px solid rgba(145,70,255,.45); border-color: transparent; }
+        .notification-clear-token { justify-self: start; }
+        .notification-note { margin: 5px 0 9px; }
+        .notification-message { min-height: 17px; margin: 7px 0 0; color: var(--muted); font-size: 12px; }
+        .notification-actions { display: flex; justify-content: flex-end; gap: 9px; margin-top: 5px; }
+        @media (max-width: 560px) {
+          .notification-ntfy-fields { grid-template-columns: 1fr; }
+          .notification-ntfy-fields label:last-of-type { grid-column: auto; }
+        }
         .priorities-card .section-head { align-items: flex-start; }
         .priorities-card .section-title { padding-top: 7px; }
         .priorities-body { display: flex; flex-direction: column; gap: 12px; }
@@ -1115,11 +1160,13 @@ enum WebDashboardAssets {
           <div class="account-menu">
             <button class="account-menu-btn" id="accountmenubtn" type="button"
                     aria-haspopup="menu" aria-expanded="false" aria-label="Account menu">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
-              <svg class="account-menu-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+              <!-- @license lucide-static v0.460.0 - ISC -->
+              <svg class="lucide lucide-circle-user account-menu-icon" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><circle cx="12" cy="10" r="3" /><path d="M7 20.662V19a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v1.662" /></svg>
+              <!-- @license lucide-static v0.460.0 - ISC -->
+              <svg class="lucide lucide-chevron-down account-menu-caret" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
             </button>
             <div class="account-menu-pop" id="accountmenu" role="menu" aria-label="Account" hidden>
-              <button class="account-menu-item" id="signout" type="button" role="menuitem">Sign out</button>
+              <button class="account-menu-item" id="signout" type="button" role="menuitem"><!-- @license lucide-static v0.460.0 - ISC --><svg class="lucide lucide-log-out" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><polyline points="16 17 21 12 16 7" /><line x1="21" x2="9" y1="12" y2="12" /></svg><span>Sign out</span></button>
             </div>
           </div>
         </header>

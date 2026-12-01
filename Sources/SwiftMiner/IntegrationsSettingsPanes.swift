@@ -169,7 +169,7 @@ struct WebDashboardSettingsView: View {
                         .foregroundStyle(.orange)
                 }
             }
-            SettingsSecondaryText("These credentials sign you in from this Mac or your local network. They are never accepted on your public dashboard, so they stay off the internet. The operator view shows all miners.")
+            SettingsSecondaryText("These credentials sign you in from this Mac or your local network. They are never accepted on your public dashboard, so they stay off the internet. The host view shows all miners.")
         } header: {
             Text("Local Access")
         }

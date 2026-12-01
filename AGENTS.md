@@ -42,6 +42,15 @@ After `xcodegen` runs, SourceKit may briefly surface stale diagnostics — most 
 
 Agents should still locate the relevant view and tests when needed. The constraint is the environment: keep the solution inside the existing Xcode project structure and target layout.
 
+## Icons
+
+Only use icons from an established icon set. Never hand-draw, trace, or invent SVG paths, and never use text glyphs (`×`, `→`, `✓`) in place of an icon.
+
+- **Web dashboard:** [Lucide](https://lucide.dev), pinned to `lucide-static@0.460.0` (ISC). Copy the icon's elements from `package/icons/<name>.svg` unmodified. Stripping `class`, `width` and `height`, and setting `stroke-width` to match neighbouring icons, is fine; editing path data is not. Do not mix in paths from a different Lucide version.
+- **Native app:** SF Symbols via `Image(systemName:)`.
+- **Brand marks** (Twitch, Discord, the SwiftMiner logo) are the exception: use the official artwork already in the project.
+- If no icon in the set fits, ask instead of drawing one.
+
 ## Versioning
 
 `MARKETING_VERSION` is manually owned by the user. Do not invent or bump it unless the user explicitly asks. If a change looks like it should ship under a new marketing version, suggest the bump and explain why instead of making it silently.

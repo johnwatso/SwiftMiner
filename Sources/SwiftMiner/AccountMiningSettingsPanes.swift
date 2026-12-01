@@ -153,7 +153,7 @@ struct AccountSettingsView: View {
                         + AccountRowMetrics.avatar + AccountRowMetrics.spacing
                 )
 
-            Text("Operator")
+            Text("Host")
                 .frame(width: AccountRowMetrics.operatorColumn, alignment: .center)
 
             Text("Picture")
@@ -269,7 +269,7 @@ struct AccountSettingsAccountRow: View {
     }
 
     private var operatorToggle: some View {
-        Toggle("Mark as operator", isOn: Binding(
+        Toggle("Mark as host", isOn: Binding(
             get: { miner.isOperator },
             set: { newValue in
                 Task {
@@ -281,8 +281,8 @@ struct AccountSettingsAccountRow: View {
         .controlSize(.small)
         .labelsHidden()
         .frame(width: AccountRowMetrics.operatorColumn, alignment: .center)
-        .help("Mark \(miner.username) as an operator")
-        .accessibilityLabel("Mark \(miner.username) as an operator")
+        .help("Mark \(miner.username) as the host")
+        .accessibilityLabel("Mark \(miner.username) as the host")
     }
 
     private var settings: Settings { .shared }

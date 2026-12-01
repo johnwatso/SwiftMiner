@@ -411,7 +411,7 @@ final class OperatorBrowserLoginService {
              TwitchBrowserIntegrityIssuer.IssuanceError.integrityUnavailable:
             return "Twitch did not approve this browser session for protected Drops requests. Reload and try again."
         default:
-            return "The operator login could not be verified: \(error.localizedDescription)"
+            return "The host login could not be verified: \(error.localizedDescription)"
         }
     }
 }

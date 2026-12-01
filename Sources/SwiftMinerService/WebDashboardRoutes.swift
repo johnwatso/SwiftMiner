@@ -227,6 +227,36 @@ public actor WebDashboardRoutes {
                 return await me.setExclusions(for: s, accountId: accountId, body: req.body)
             }
         })
+        // Notification preferences. `test` is registered first because the
+        // router takes the first pattern that matches.
+        await router.register(HTTPRoute(method: "POST", pattern: "/me/miners/:accountId/notifications/test") { req, params in
+            await me.withSession(req, requireCSRF: true) { s in
+                guard let accountId = params["accountId"] else { return .badRequest }
+                return await me.withNotificationProvider(s, accountId: accountId) { provider async throws(WebNotificationError) in
+                    try await provider.sendTestNotification(accountId: accountId)
+                    return .json(["ok": true])
+                }
+            }
+        })
+        await router.register(HTTPRoute(method: "GET", pattern: "/me/miners/:accountId/notifications") { req, params in
+            await me.withSession(req) { s in
+                guard let accountId = params["accountId"] else { return .badRequest }
+                return await me.withNotificationProvider(s, accountId: accountId) { provider async throws(WebNotificationError) in
+                    .json(try await provider.notificationSettings(accountId: accountId))
+                }
+            }
+        })
+        await router.register(HTTPRoute(method: "PUT", pattern: "/me/miners/:accountId/notifications") { req, params in
+            await me.withSession(req, requireCSRF: true) { s in
+                guard let accountId = params["accountId"],
+                      let update = try? JSONDecoder().decode(WebNotificationSettingsUpdate.self, from: req.body) else {
+                    return .badRequest
+                }
+                return await me.withNotificationProvider(s, accountId: accountId) { provider async throws(WebNotificationError) in
+                    .json(try await provider.updateNotificationSettings(accountId: accountId, update))
+                }
+            }
+        })
         await router.register(HTTPRoute(method: "POST", pattern: "/me/miners/:accountId/control/:action") { req, params in
             await me.withSession(req, requireCSRF: true) { s in
                 guard let accountId = params["accountId"], let actionStr = params["action"],
@@ -426,7 +456,7 @@ public actor WebDashboardRoutes {
             }
             accountId = requestedAccountId
             #else
-            return .error(code: "not_supported", message: "Account removal is not available from the local operator dashboard.", statusCode: 409)
+            return .error(code: "not_supported", message: "Account removal is not available from the local host dashboard.", statusCode: 409)
             #endif
         default:
             return .error(code: "not_supported", message: "Account removal is not available for this session.", statusCode: 409)
@@ -451,7 +481,7 @@ public actor WebDashboardRoutes {
         let discordId: String
         switch s.principalType {
         case Self.localPrincipal:
-            return .error(code: "not_supported", message: "Campaign decisions aren't available for the local operator view.", statusCode: 409)
+            return .error(code: "not_supported", message: "Campaign decisions aren't available for the local host view.", statusCode: 409)
         case WebProvider.twitch.rawValue:
             guard let owner = await manager.ownerDiscordId(forTwitchAccount: s.principalId) else {
                 return .error(code: "link_required", message: "Link a Discord account to manage campaign decisions.", statusCode: 409)
@@ -653,7 +683,7 @@ public actor WebDashboardRoutes {
             // Only Twitch accounts that SwiftMiner actually mines may sign in.
             guard let account = await manager.twitchAccount(twitchId: id) else {
                 await audit?("Twitch user \(twitchUser.login) tried to sign in, but their account isn't mined here")
-                return .html(WebDashboardAssets.message("This Twitch account isn't being mined here. Ask the operator to add it first.", linkToLogin: true), statusCode: 403)
+                return .html(WebDashboardAssets.message("This Twitch account isn't being mined here. Ask the host to add it first.", linkToLogin: true), statusCode: 403)
             }
             await audit?("\(account.username) signed in to the web dashboard (Twitch)")
             principal = (.twitch, id)
@@ -811,10 +841,45 @@ public actor WebDashboardRoutes {
         _ body: (any WebInvitationProvider) async throws(WebInvitationError) -> HTTPResponse
     ) async -> HTTPResponse {
         guard await isOperatorSession(s) else {
-            return .error(code: "not_operator", message: "Only the operator can manage invitations.", statusCode: 403)
+            return .error(code: "not_operator", message: "Only the host can manage invitations.", statusCode: 403)
         }
         guard let provider = await apiRoutes.invitationProvider else {
             return WebInvitationError.unavailable("Invitations aren't available on this SwiftMiner.").response
+        }
+        do {
+            return try await body(provider)
+        } catch {
+            return error.response
+        }
+    }
+
+    /// Whether this session may manage `accountId`: its own miner, a miner its
+    /// Discord user owns, or any miner for the operator.
+    private func canManageMiner(_ s: WebSessionRecord, accountId: String) async -> Bool {
+        switch s.principalType {
+        case Self.localPrincipal:
+            return true
+        case WebProvider.twitch.rawValue:
+            if accountId == s.principalId { return true }
+            return await apiRoutes.isOperatorTwitch(twitchId: s.principalId)
+        case WebProvider.discord.rawValue:
+            if await apiRoutes.webVerifiesDiscordOwnership(discordId: s.principalId, accountId: accountId) { return true }
+            return await apiRoutes.isOperatorDiscord(discordId: s.principalId)
+        default:
+            return false
+        }
+    }
+
+    private func withNotificationProvider(
+        _ s: WebSessionRecord,
+        accountId: String,
+        _ body: (any WebNotificationProvider) async throws(WebNotificationError) -> HTTPResponse
+    ) async -> HTTPResponse {
+        guard await canManageMiner(s, accountId: accountId) else {
+            return .error(code: "forbidden", message: "You can only manage your own miner.", statusCode: 403)
+        }
+        guard let provider = await apiRoutes.notificationProvider else {
+            return WebNotificationError.unavailable.response
         }
         do {
             return try await body(provider)

@@ -388,6 +388,14 @@ public actor DiscordAPIRoutes {
         self.invitationProvider = provider
     }
 
+    /// Per-miner notification preferences for the web dashboard; nil when the
+    /// host app has not wired them (the standalone service).
+    public private(set) var notificationProvider: (any WebNotificationProvider)?
+
+    public func setNotificationProvider(_ provider: any WebNotificationProvider) {
+        self.notificationProvider = provider
+    }
+
     public func setOnKnownGames(_ handler: @escaping @Sendable () async -> [String]) {
         self.onKnownGames = handler
     }
@@ -902,7 +910,7 @@ public actor DiscordAPIRoutes {
 
     static let personalPrioritiesDisabled = HTTPResponse.error(
         code: "personal_priorities_disabled",
-        message: "Priorities follow the shared list. Ask the operator to change it.",
+        message: "Priorities follow the shared list. Ask the host to change it.",
         statusCode: 409
     )
 

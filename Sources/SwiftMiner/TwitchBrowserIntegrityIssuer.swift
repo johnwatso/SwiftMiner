@@ -44,7 +44,7 @@ final class TwitchBrowserIntegrityValidator: TwitchBrowserIntegrityValidating {
         var errorDescription: String? {
             switch self {
             case .identity:
-                return "Twitch did not confirm the Operator identity"
+                return "Twitch did not confirm the Host identity"
             case .dashboard:
                 return "Twitch rejected the rotated session for the Drops dashboard"
             case .inventory:

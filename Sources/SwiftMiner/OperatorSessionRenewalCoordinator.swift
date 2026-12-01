@@ -50,7 +50,7 @@ final class OperatorSessionRenewalCoordinator {
             case .replayedIntegrity:
                 return "Twitch returned an existing or non-advancing integrity token"
             case .expiredSDKCookie:
-                return "The Operator's Twitch browser session has expired. Choose Reconnect Twitch on the Operator and sign in again"
+                return "The Host's Twitch browser session has expired. Choose Reconnect Twitch on the Host and sign in again"
             case .invalidGeneration:
                 return "The browser session generation can no longer be incremented"
             }
@@ -125,7 +125,7 @@ final class OperatorSessionRenewalCoordinator {
             // A successful renewal logs itself; a non-browser Operator has nothing to renew.
             _ = try await renewNowIfNeeded(force: true)
         } catch {
-            logToOperator("[Operator session] Twitch rejected the browser security check and renewing it failed: \(error.localizedDescription). Retrying automatically.")
+            logToOperator("[Host session] Twitch rejected the browser security check and renewing it failed: \(error.localizedDescription). Retrying automatically.")
         }
     }
 
@@ -249,7 +249,7 @@ final class OperatorSessionRenewalCoordinator {
             "Rotated Operator browser integrity seed to generation \(renewedBrowser.generation); next integrity expiry is \(renewedBrowser.expiresAt)"
         )
         logToOperator(
-            "[Operator session] Renewed browser security check (generation \(renewedBrowser.generation)); valid until \(renewedBrowser.expiresAt.formatted(date: .omitted, time: .shortened))"
+            "[Host session] Renewed browser security check (generation \(renewedBrowser.generation)); valid until \(renewedBrowser.expiresAt.formatted(date: .omitted, time: .shortened))"
         )
         return .renewed(generation: renewedBrowser.generation)
     }
@@ -284,7 +284,7 @@ final class OperatorSessionRenewalCoordinator {
                         "Operator browser seed rotation failed; retrying in \(Int(delay))s: \(error.localizedDescription)"
                     )
                     logToOperator(
-                        "[Operator session] Renewal failed (attempt \(failureCount)): \(error.localizedDescription). Retrying in \(Int(delay / 60)) min."
+                        "[Host session] Renewal failed (attempt \(failureCount)): \(error.localizedDescription). Retrying in \(Int(delay / 60)) min."
                     )
                 }
 

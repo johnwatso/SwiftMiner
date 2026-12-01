@@ -241,7 +241,7 @@ struct AuthRequiredSheet: View {
         case .operatorOverview: return "Set Up SwiftMiner"
         case .browserAuthentication:
             return reconnectingMinerId == nil
-                ? (navigation.minerManager.miners.isEmpty ? "Connect Operator Account" : "Connect Twitch")
+                ? (navigation.minerManager.miners.isEmpty ? "Connect Host Account" : "Connect Twitch")
                 : "Reconnect Twitch"
         case .choice: return "Add Account"
         case .localOverview: return "On This Mac"
@@ -337,7 +337,7 @@ struct AuthRequiredSheet: View {
                 ("Verify the full session", "SwiftMiner checks the campaign dashboard and inventory before it saves the account."),
                 ("Add remote miners normally", "Friends can still use the WebUI or SwiftBot device-code flow. Their progress, inventory and claims remain their own.")
             ],
-            note: "This first account becomes the Operator. Its complete campaign catalogue helps newer TV-session miners discover every available campaign."
+            note: "This first account becomes the Host. Its complete campaign catalogue helps newer TV-session miners discover every available campaign."
         )
     }
 
@@ -452,7 +452,7 @@ struct AuthRequiredSheet: View {
                 ("Verify the session", "SwiftMiner detects your login automatically and checks the campaign dashboard and inventory."),
                 ("Mining starts here", "The new account gets its own miner and its own priorities.")
             ],
-            note: "Your password and two-factor prompts go directly to Twitch. The existing Operator stays selected."
+            note: "Your password and two-factor prompts go directly to Twitch. The existing Host stays selected."
         )
     }
 
@@ -924,7 +924,7 @@ struct AuthRequiredSheet: View {
         if isSuccessState { return .success }
         switch stage {
         case .operatorOverview:
-            return .primaryOnly(title: "Connect Operator") {
+            return .primaryOnly(title: "Connect Host") {
                 stage = .browserAuthentication
                 browserLoginService.start()
             }

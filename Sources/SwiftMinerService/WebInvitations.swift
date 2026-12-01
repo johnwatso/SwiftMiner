@@ -23,7 +23,7 @@ public struct WebInvitationAvailability: Codable, Sendable, Equatable {
     public static let notOperator = WebInvitationAvailability(
         available: false,
         discordDelivery: false,
-        reason: "Only the operator can invite people."
+        reason: "Only the host can invite people."
     )
 }
 

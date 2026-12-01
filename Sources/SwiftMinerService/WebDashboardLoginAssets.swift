@@ -245,14 +245,14 @@ extension WebDashboardAssets {
         }
         if blocks.isEmpty {
             blocks = accountRemoved
-                ? #"<p class="hint">Ask the SwiftMiner operator to add this Twitch account again.</p>"#
-                : #"<p class="hint">No sign-in methods are configured yet. Ask the operator to finish setup in SwiftMiner's Web settings.</p>"#
+                ? #"<p class="hint">Ask the SwiftMiner host to add this Twitch account again.</p>"#
+                : #"<p class="hint">No sign-in methods are configured yet. Ask the host to finish setup in SwiftMiner's Web settings.</p>"#
         }
         let title = accountRemoved ? "Account removed" : "SwiftMiner"
         let subtitle = accountRemoved
             ? "Your miner was removed and its Twitch authorization was revoked."
             : local && discordSSOURL == nil && !twitch
-            ? "Sign in locally with your operator account"
+            ? "Sign in locally with your host account"
             : "Sign in to manage your miner"
         let tagline = loginTaglines.randomElement() ?? "Twitch Drops, handled in the background"
         let saluteEasterEgg = tagline == "Press F to pay respects to missed Drops."

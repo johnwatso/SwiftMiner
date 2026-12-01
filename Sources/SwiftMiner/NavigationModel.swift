@@ -317,6 +317,7 @@ public final class NavigationModel {
             }.value
         }
         await routes.setInvitationProvider(WebInvitationCoordinator(model: self))
+        await routes.setNotificationProvider(WebNotificationCoordinator(model: self))
         await routes.setOnCampaignSummaries { [weak self] accountId in
             guard let self else { return [] }
             return await MainActor.run {
@@ -879,6 +880,10 @@ public final class NavigationModel {
             portalBase: Self.portalBase()
         )
         self.dmEventService = dmEventService
+        // Each owner's own choices: which events, and Discord and/or ntfy.
+        await dmEventService.setNotificationRouter { accountId, event in
+            await MainActor.run { Settings.shared.notificationRouting(accountId: accountId, event: event) }
+        }
 
         // No Discord DM is sent per drop claim — user-facing DMs are sent only
         // when the full campaign completes, to keep DM volume low.
@@ -1051,6 +1056,7 @@ public final class NavigationModel {
             Task { @MainActor [weak self] in
                 Settings.shared.removeAvatarSource(forAccountId: twitchAccountId)
                 Settings.shared.removeExcludedGames(forAccountId: twitchAccountId)
+                Settings.shared.removeNotificationSettings(forAccountId: twitchAccountId)
                 await self?.adminLinkingService.deleteAccountRow(twitchId: twitchAccountId)
             }
         }

@@ -697,6 +697,20 @@ public final class Settings {
         }
     }
 
+    /// JSON-encoded `[accountId: MinerNotificationPreferences]`. Accounts with
+    /// no entry use the defaults. ntfy access tokens are kept in the Keychain.
+    var notificationPreferencesData: String {
+        get {
+            access(keyPath: \.notificationPreferencesData)
+            return Self.read("notificationPreferencesData", default: "{}")
+        }
+        set {
+            withMutation(keyPath: \.notificationPreferencesData) {
+                Self.write("notificationPreferencesData", newValue)
+            }
+        }
+    }
+
     /// JSON-encoded warnings that should be suppressed.
     /// Format: "accountId:gameId:warningType"
     var ignoredWarningsData: String {

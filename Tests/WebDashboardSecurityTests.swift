@@ -570,7 +570,7 @@ final class WebDashboardSecurityTests: XCTestCase {
     func testMinerDetailFollowsTheStatusFirstHierarchy() {
         let js = WebDashboardAssets.appJS
         XCTAssertTrue(js.contains("class=\"account-status-header\""))
-        XCTAssertTrue(js.contains("insertAdjacentHTML('afterbegin', accountRemovalMenuItem(p))"))
+        XCTAssertTrue(js.contains("insertAdjacentHTML('beforeend', accountRemovalMenuItem(p))"))
         XCTAssertTrue(js.contains("<h3>Completed Drops</h3>"))
         // One consolidated Priorities card, not a global card plus a personal card.
         XCTAssertTrue(js.contains("function prioritiesCard(p)"))
@@ -696,12 +696,64 @@ final class WebDashboardSecurityTests: XCTestCase {
         XCTAssertTrue(item.contains("id=\"backoverview\""))
         XCTAssertTrue(item.contains("account-menu-item"))
         XCTAssertTrue(item.contains("role=\"menuitem\""))
+        XCTAssertTrue(item.contains("<span>All miners</span>"))
+        XCTAssertTrue(item.contains("lucide-layout-grid"), "All miners uses the pinned Lucide grid icon")
+        XCTAssertTrue(item.contains("@license lucide-static v0.460.0 - ISC"))
         XCTAssertNil(context.exception)
         // Lives in the menu, not the header; Completed Drops keeps its own back link.
         XCTAssertFalse(script.contains("class=\"detail-back\" id=\"backoverview\""))
         XCTAssertTrue(script.contains("insertAdjacentHTML('afterbegin', operatorBackMenuItem(p))"))
+        XCTAssertTrue(script.contains("insertAdjacentHTML('afterbegin', notificationSettingsMenuItem(p))"))
+        XCTAssertTrue(script.contains("insertAdjacentHTML('beforeend', accountRemovalMenuItem(p))"))
         XCTAssertTrue(script.contains("id=\"backdashboard\""))
         XCTAssertTrue(script.contains("for (const id of ['removeaccount', 'backoverview'])"))
+    }
+
+    func testAccountMenuUsesLucideAccountAndNotificationSettingsIcons() {
+        let html = WebDashboardAssets.appHTML
+        XCTAssertTrue(html.contains("class=\"account-menu-icon\""))
+        XCTAssertTrue(html.contains("lucide-circle-user"))
+        XCTAssertTrue(html.contains("<circle cx=\"12\" cy=\"12\" r=\"10\" />"))
+        XCTAssertTrue(html.contains("lucide-chevron-down"))
+        XCTAssertTrue(html.contains("lucide-log-out"))
+        XCTAssertFalse(html.contains("accountmenuavatar"))
+        XCTAssertFalse(html.contains("notification-settings-btn"))
+        XCTAssertTrue(html.contains("aria-label=\"Account menu\""))
+        XCTAssertTrue(html.contains("class=\"account-menu-pop\""))
+        let js = WebDashboardAssets.appJS
+        XCTAssertTrue(js.contains("function notificationSettingsMenuItem(p)"))
+        XCTAssertTrue(js.contains("<span>Notification settings</span>"))
+        XCTAssertTrue(js.contains("lucide-settings"))
+        XCTAssertTrue(js.contains("M12.22 2h-.44a2 2 0 0 0-2 2v.18"))
+        XCTAssertTrue(js.contains("openNotificationSettingsModal"))
+        XCTAssertTrue(html.contains("background: #211b35"))
+        XCTAssertTrue(js.contains("document.addEventListener('pointerdown', onPointerDown, true)"))
+        XCTAssertTrue(js.contains("event.key !== 'Escape'"))
+        XCTAssertTrue(WebDashboardAssets.appHTML.contains("@keyframes account-menu-in"))
+        XCTAssertTrue(WebDashboardAssets.appHTML.contains("@media (prefers-reduced-motion: reduce) { .account-menu-pop { animation: none; } }"))
+    }
+
+    func testDisconnectTwitchMenuItemHonoursExistingPermission() throws {
+        let context = try XCTUnwrap(JSContext())
+        let script = WebDashboardAssets.appJS
+        let start = try XCTUnwrap(script.range(of: "function accountRemovalMenuItem(p)"))
+        let end = try XCTUnwrap(script.range(of: "function accountRemovalUsesLegacyAndroidSignIn()"))
+        context.evaluateScript("var SESSION = {provider:'discord'}; function esc(s) { return String(s || ''); }")
+        context.evaluateScript(String(script[start.lowerBound..<end.lowerBound]))
+
+        let allowed = context.evaluateScript("accountRemovalMenuItem({account:{twitchAccountId:'twitch-123'}})")?.toString() ?? ""
+        XCTAssertTrue(allowed.contains("id=\"removeaccount\""))
+        XCTAssertTrue(allowed.contains("account-menu-remove"))
+        XCTAssertTrue(allowed.contains("<span>Disconnect Twitch…</span>"))
+        XCTAssertTrue(allowed.contains("lucide-unlink"), "Disconnect Twitch uses the pinned Lucide unlink icon")
+
+        context.evaluateScript("SESSION = {provider:'local', allows_operator_account_removal:false}")
+        XCTAssertEqual(context.evaluateScript("accountRemovalMenuItem({account:{twitchAccountId:'twitch-123'}})")?.toString(), "")
+        context.evaluateScript("SESSION = {provider:'local', allows_operator_account_removal:true}")
+        XCTAssertTrue((context.evaluateScript("accountRemovalMenuItem({account:{twitchAccountId:'twitch-123'}})")?.toString() ?? "").contains("removeaccount"))
+        XCTAssertNil(context.exception)
+        XCTAssertTrue(WebDashboardAssets.appHTML.contains(".account-menu-remove { margin-top: 4px"))
+        XCTAssertTrue(WebDashboardAssets.appHTML.contains(".account-menu-item.account-remove { color:"))
     }
 
 
@@ -741,7 +793,7 @@ final class WebDashboardSecurityTests: XCTestCase {
         XCTAssertTrue(html.contains("name=\"username\""))
         XCTAssertTrue(html.contains("name=\"password\""))
         XCTAssertTrue(html.contains("Sign in locally"))
-        XCTAssertTrue(html.contains("Sign in locally with your operator account"))
+        XCTAssertTrue(html.contains("Sign in locally with your host account"))
         XCTAssertFalse(html.contains("Sign in with Twitch"))
         XCTAssertFalse(html.contains("Sign in with Discord"))
     }
