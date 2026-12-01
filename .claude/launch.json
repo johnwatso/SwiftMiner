@@ -1,0 +1,10 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "swiftminer-debug-dashboard",
+      "url": "http://localhost:8080",
+      "port": 8080
+    }
+  ]
+}

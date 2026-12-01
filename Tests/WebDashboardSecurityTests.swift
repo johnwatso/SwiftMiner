@@ -48,12 +48,39 @@ final class WebDashboardSecurityTests: XCTestCase {
         }
     }
 
-    func testHTTPRequestFramerRejectsTransferEncoding() {
+    /// The Cloudflare tunnel forwards an empty POST from Chromium over HTTP/2
+    /// as a chunked body; rejecting it made Refresh fail with "Bad request".
+    func testHTTPRequestFramerDecodesAnEmptyChunkedBody() throws {
         var framer = HTTPRequestFramer()
-        XCTAssertThrowsError(
-            try framer.append(Data("POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n".utf8))
-        ) { error in
-            XCTAssertEqual(error as? HTTPRequestFramingError, .malformedHeaders)
+        let frame = try XCTUnwrap(framer.append(Data(
+            "POST /me/miners/1/control/refresh HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n".utf8
+        )))
+        XCTAssertEqual(frame.body, Data())
+        XCTAssertNil(frame.headers["transfer-encoding"])
+        XCTAssertEqual(frame.headers["content-length"], "0")
+    }
+
+    func testHTTPRequestFramerDecodesChunksAcrossReads() throws {
+        var framer = HTTPRequestFramer(maximumHeaderBytes: 256, maximumBodyBytes: 32)
+        XCTAssertNil(try framer.append(Data("PUT /x HTTP/1.1\r\nTransfer-Encoding: Chunked\r\n\r\n5;ext=1\r\nhel".utf8)))
+        XCTAssertNil(try framer.append(Data("lo\r\n1\r\n!\r\n0\r\nX-Trailer: t\r\n".utf8)))
+        let frame = try XCTUnwrap(framer.append(Data("\r\n".utf8)))
+        XCTAssertEqual(frame.body, Data("hello!".utf8))
+    }
+
+    func testHTTPRequestFramerRejectsAmbiguousOrOversizedChunkedBodies() {
+        let cases: [(String, HTTPRequestFramingError, Int)] = [
+            ("POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\nContent-Length: 0\r\n\r\n", .malformedHeaders, 32),
+            ("POST / HTTP/1.1\r\nTransfer-Encoding: gzip, chunked\r\n\r\n", .malformedHeaders, 32),
+            ("POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n", .malformedHeaders, 32),
+            ("POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabcX\r\n", .malformedHeaders, 32),
+            ("POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n5\r\n", .bodyTooLarge, 4),
+        ]
+        for (raw, expected, maxBody) in cases {
+            var framer = HTTPRequestFramer(maximumHeaderBytes: 256, maximumBodyBytes: maxBody)
+            XCTAssertThrowsError(try framer.append(Data(raw.utf8)), raw) { error in
+                XCTAssertEqual(error as? HTTPRequestFramingError, expected, raw)
+            }
         }
     }
 
@@ -636,8 +663,31 @@ final class WebDashboardSecurityTests: XCTestCase {
         XCTAssertTrue(js.contains("section-card exception-card\" id=\"route-subscription\""))
         // Both return early when there is nothing to report, so no empty space
         // is reserved for them.
-        XCTAssertTrue(js.contains("if (!p.issues || !p.issues.length) return '';"))
+        XCTAssertTrue(js.contains("if (!issues.length) return '';"))
         XCTAssertTrue(js.contains("if (!campaigns.length) return '';"))
+    }
+
+    /// Account-link warnings are a compact banner directly under the miner
+    /// header, not a card at the bottom, and leave no gap when there are none.
+    func testLinkWarningsAreACompactBannerUnderTheHeader() {
+        let js = WebDashboardAssets.appJS
+        let html = WebDashboardAssets.appHTML
+        XCTAssertTrue(js.contains("<div id=\"linkwarnings\" class=\"link-warnings-slot\""))
+        let header = try? XCTUnwrap(js.range(of: "<div id=\"linkwarnings\""))
+        let grid = try? XCTUnwrap(js.range(of: "<div class=\"dashboard-grid\">${prioritiesCard(p)}"))
+        if let header, let grid { XCTAssertLessThan(header.lowerBound, grid.lowerBound, "Banner sits above Priorities") }
+        XCTAssertTrue(html.contains(".link-warnings-slot:empty { display: none; }"))
+        XCTAssertTrue(js.contains("if (!warnings.length) return '';"))
+        // Link issues are the banner's job, not the Needs attention card's.
+        XCTAssertTrue(js.contains("!(String(is.action || '').includes('link_account') && is.game)"))
+        for kind in ["remindLater", "campaign", "game"] {
+            XCTAssertTrue(js.contains("data-link-suppress=\"\(kind)\""), kind)
+        }
+        for icon in ["lucide-triangle-alert", "lucide-arrow-up-right", "lucide-ellipsis", "lucide-clock", "lucide-calendar-x", "lucide-bell-off", "lucide-bell-ring"] {
+            XCTAssertTrue(js.contains(icon), icon)
+        }
+        XCTAssertTrue(js.contains("<button class=\"toast-undo\" type=\"button\">Undo</button>"))
+        XCTAssertTrue(js.contains("id=\"suppressedreminders\""))
     }
 
     /// The footer reports whatever version is actually serving the page, and
@@ -703,7 +753,8 @@ final class WebDashboardSecurityTests: XCTestCase {
         // Lives in the menu, not the header; Completed Drops keeps its own back link.
         XCTAssertFalse(script.contains("class=\"detail-back\" id=\"backoverview\""))
         XCTAssertTrue(script.contains("insertAdjacentHTML('afterbegin', operatorBackMenuItem(p))"))
-        XCTAssertTrue(script.contains("insertAdjacentHTML('afterbegin', notificationSettingsMenuItem(p))"))
+        // Notification settings live on the header bell, not in this menu.
+        XCTAssertFalse(script.contains("notificationSettingsMenuItem"))
         XCTAssertTrue(script.contains("insertAdjacentHTML('beforeend', accountRemovalMenuItem(p))"))
         XCTAssertTrue(script.contains("id=\"backdashboard\""))
         XCTAssertTrue(script.contains("for (const id of ['removeaccount', 'backoverview'])"))
@@ -711,20 +762,22 @@ final class WebDashboardSecurityTests: XCTestCase {
 
     func testAccountMenuUsesLucideAccountAndNotificationSettingsIcons() {
         let html = WebDashboardAssets.appHTML
-        XCTAssertTrue(html.contains("class=\"account-menu-icon\""))
+        XCTAssertTrue(html.contains("class=\"lucide lucide-circle-user account-menu-icon\""))
         XCTAssertTrue(html.contains("lucide-circle-user"))
         XCTAssertTrue(html.contains("<circle cx=\"12\" cy=\"12\" r=\"10\" />"))
         XCTAssertTrue(html.contains("lucide-chevron-down"))
         XCTAssertTrue(html.contains("lucide-log-out"))
         XCTAssertFalse(html.contains("accountmenuavatar"))
-        XCTAssertFalse(html.contains("notification-settings-btn"))
+        // A bell beside the account menu makes the settings findable.
+        XCTAssertTrue(html.contains("id=\"notificationsbtn\""))
+        XCTAssertTrue(html.contains("lucide-bell account-menu-icon"))
+        XCTAssertTrue(html.contains("aria-label=\"Notification settings\" title=\"Notification settings\" hidden"))
+        XCTAssertTrue(html.contains(".header-icon-btn[hidden] { display: none; }"))
+        XCTAssertTrue(WebDashboardAssets.appJS.contains("notificationsButton.addEventListener('click', openNotificationSettingsModal)"))
         XCTAssertTrue(html.contains("aria-label=\"Account menu\""))
         XCTAssertTrue(html.contains("class=\"account-menu-pop\""))
         let js = WebDashboardAssets.appJS
-        XCTAssertTrue(js.contains("function notificationSettingsMenuItem(p)"))
-        XCTAssertTrue(js.contains("<span>Notification settings</span>"))
-        XCTAssertTrue(js.contains("lucide-settings"))
-        XCTAssertTrue(js.contains("M12.22 2h-.44a2 2 0 0 0-2 2v.18"))
+        XCTAssertFalse(js.contains("id=\"notificationsettingsmenuitem\""), "One way in: the header bell")
         XCTAssertTrue(js.contains("openNotificationSettingsModal"))
         XCTAssertTrue(html.contains("background: #211b35"))
         XCTAssertTrue(js.contains("document.addEventListener('pointerdown', onPointerDown, true)"))

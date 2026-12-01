@@ -227,17 +227,7 @@ public actor WebDashboardRoutes {
                 return await me.setExclusions(for: s, accountId: accountId, body: req.body)
             }
         })
-        // Notification preferences. `test` is registered first because the
-        // router takes the first pattern that matches.
-        await router.register(HTTPRoute(method: "POST", pattern: "/me/miners/:accountId/notifications/test") { req, params in
-            await me.withSession(req, requireCSRF: true) { s in
-                guard let accountId = params["accountId"] else { return .badRequest }
-                return await me.withNotificationProvider(s, accountId: accountId) { provider async throws(WebNotificationError) in
-                    try await provider.sendTestNotification(accountId: accountId)
-                    return .json(["ok": true])
-                }
-            }
-        })
+        // Notification preferences.
         await router.register(HTTPRoute(method: "GET", pattern: "/me/miners/:accountId/notifications") { req, params in
             await me.withSession(req) { s in
                 guard let accountId = params["accountId"] else { return .badRequest }
@@ -254,6 +244,38 @@ public actor WebDashboardRoutes {
                 }
                 return await me.withNotificationProvider(s, accountId: accountId) { provider async throws(WebNotificationError) in
                     .json(try await provider.updateNotificationSettings(accountId: accountId, update))
+                }
+            }
+        })
+        // Account-link warnings: what the banner shows, and each miner's
+        // choices to hide them. Display-only; mining is untouched.
+        await router.register(HTTPRoute(method: "GET", pattern: "/me/miners/:accountId/link-warnings") { req, params in
+            await me.withSession(req) { s in
+                guard let accountId = params["accountId"] else { return .badRequest }
+                return await me.withNotificationProvider(s, accountId: accountId) { provider async throws(WebNotificationError) in
+                    .json(try await provider.linkWarnings(accountId: accountId))
+                }
+            }
+        })
+        await router.register(HTTPRoute(method: "POST", pattern: "/me/miners/:accountId/link-warnings/suppress") { req, params in
+            await me.withSession(req, requireCSRF: true) { s in
+                guard let accountId = params["accountId"] else { return .badRequest }
+                return await me.withNotificationProvider(s, accountId: accountId) { provider async throws(WebNotificationError) in
+                    guard let body = try? JSONDecoder().decode(WebLinkWarningSuppressRequest.self, from: req.body) else {
+                        return .badRequest
+                    }
+                    return .json(try await provider.suppressLinkWarning(accountId: accountId, body))
+                }
+            }
+        })
+        await router.register(HTTPRoute(method: "POST", pattern: "/me/miners/:accountId/link-warnings/restore") { req, params in
+            await me.withSession(req, requireCSRF: true) { s in
+                guard let accountId = params["accountId"] else { return .badRequest }
+                return await me.withNotificationProvider(s, accountId: accountId) { provider async throws(WebNotificationError) in
+                    guard let body = try? JSONDecoder().decode(WebLinkWarningRestoreRequest.self, from: req.body.isEmpty ? Data("{}".utf8) : req.body) else {
+                        return .badRequest
+                    }
+                    return .json(try await provider.restoreLinkWarnings(accountId: accountId, gameKey: body.gameKey))
                 }
             }
         })
@@ -875,6 +897,11 @@ public actor WebDashboardRoutes {
         accountId: String,
         _ body: (any WebNotificationProvider) async throws(WebNotificationError) -> HTTPResponse
     ) async -> HTTPResponse {
+#if DEBUG
+        if MarketingDashboardFixture.isEnabled {
+            do { return try await body(MarketingDashboardFixture.notifications) } catch { return error.response }
+        }
+#endif
         guard await canManageMiner(s, accountId: accountId) else {
             return .error(code: "forbidden", message: "You can only manage your own miner.", statusCode: 403)
         }

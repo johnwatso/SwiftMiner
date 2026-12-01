@@ -62,6 +62,9 @@ enum WebDashboardAssets {
           color: var(--text); border-color: rgba(255,255,255,.12); background: rgba(255,255,255,.045);
         }
         .account-menu-btn:focus-visible { outline: 2px solid rgba(145,70,255,0.5); outline-offset: 2px; }
+        /* Notification settings sit beside the account menu, where they can be found. */
+        .header-icon-btn { padding: 6px; margin-right: -6px; }
+        .header-icon-btn[hidden] { display: none; }
         .account-menu-pop {
           position: absolute; top: calc(100% + 7px); right: 0; z-index: 80; width: 190px;
           max-width: calc(100vw - 24px); display: flex; flex-direction: column; gap: 2px;
@@ -254,7 +257,8 @@ enum WebDashboardAssets {
         .notification-modal .notification-settings { gap: 6px; }
         .notification-modal .notification-row { min-height: 48px; }
         .notification-modal .notification-actions { margin-top: 12px; }
-        .notification-modal .modal-close { width: 36px; height: 36px; flex: none; border: 1px solid var(--glass-stroke); border-radius: 10px; background: var(--field); color: var(--text); font-size: 20px; cursor: pointer; }
+        .notification-modal .modal-close { display: grid; place-items: center; width: 36px; height: 36px; flex: none; border: 1px solid var(--glass-stroke); border-radius: 10px; background: var(--field); color: var(--text); cursor: pointer; }
+        .modal-close svg { width: 18px; height: 18px; }
         .modal-header { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 16px; }
         .modal-header .copy { flex: 1; min-width: 0; }
         .modal-title { color: var(--text); font-size: 18px; font-weight: 700; }
@@ -715,7 +719,6 @@ enum WebDashboardAssets {
         .priorities-card { gap: 13px; }
         .notification-body { padding: 0; }
         .notification-settings { display: flex; flex-direction: column; gap: 5px; }
-        .notification-settings h4 { margin: 10px 0 3px; color: var(--muted); font-size: 10.5px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
         .notification-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 43px; padding: 7px 0; border-bottom: 1px solid rgba(255,255,255,.055); cursor: pointer; }
         .notification-row > span { display: flex; flex-direction: column; gap: 3px; }
         .notification-row strong { font-size: 13px; font-weight: 600; }
@@ -728,19 +731,50 @@ enum WebDashboardAssets {
         .notification-row input[type="checkbox"]:disabled { opacity: .55; cursor: not-allowed; }
         .notification-row:has(input:disabled) { cursor: default; }
         @media (prefers-reduced-motion: reduce) { .notification-row input[type="checkbox"], .notification-row input[type="checkbox"]::before { transition: none; } }
-        .notification-ntfy-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; margin-top: 8px; }
-        .notification-ntfy-fields label { display: flex; flex-direction: column; gap: 5px; color: var(--muted); font-size: 11.5px; }
-        .notification-ntfy-fields label:last-of-type { grid-column: 1 / -1; }
-        .notification-ntfy-fields input { width: 100%; min-width: 0; padding: 9px 10px; border: 1px solid var(--glass-stroke); border-radius: 9px; color: var(--text); background: rgba(0,0,0,.19); font: 13px/1.3 inherit; font-family: inherit; }
-        .notification-ntfy-fields input:focus { outline: 2px solid rgba(145,70,255,.45); border-color: transparent; }
-        .notification-clear-token { justify-self: start; }
         .notification-note { margin: 5px 0 9px; }
         .notification-message { min-height: 17px; margin: 7px 0 0; color: var(--muted); font-size: 12px; }
         .notification-actions { display: flex; justify-content: flex-end; gap: 9px; margin-top: 5px; }
+        .notification-save { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 120px; min-height: 42px; padding: 0 22px; font-size: 14px; }
+        .notification-save svg { width: 17px; height: 17px; flex: none; }
+        /* Account-link warnings: a compact banner, not a card. */
+        .link-warnings-slot:empty { display: none; }
+        .link-warnings { border: 1px solid rgba(255,159,10,.22); border-radius: 14px; background: linear-gradient(115deg, rgba(109,51,172,.22), rgba(37,26,62,.72)); }
+        .link-warning { display: flex; align-items: center; gap: 10px; min-height: 42px; padding: 3px 6px 3px 14px; }
+        .link-warning + .link-warning { border-top: 1px solid rgba(255,255,255,.06); }
+        .link-warning-icon { display: grid; place-items: center; flex: none; color: var(--orange); }
+        .link-warning-icon svg { width: 16px; height: 16px; }
+        .link-warning-text { flex: 1; min-width: 0; margin: 0; font-size: 14px; line-height: 1.35; }
+        .link-warning-text strong { font-weight: 600; }
+        .link-warning-text span { color: var(--muted); }
+        .link-warning-actions { display: flex; align-items: center; gap: 2px; flex: none; margin-left: auto; }
+        .link-warning-connect { display: inline-flex; align-items: center; gap: 4px; padding: 6px 8px; border-radius: 8px; color: #c8b4ff; font-size: 14px; font-weight: 600; text-decoration: none; }
+        .link-warning-connect svg { width: 14px; height: 14px; }
+        .link-warning-connect:hover { color: #e3d9ff; background: rgba(181,145,255,.10); }
+        .link-warning-more { position: relative; }
+        .link-warning-menu-btn { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; color: var(--muted); background: transparent; cursor: pointer; }
+        .link-warning-menu-btn svg { width: 18px; height: 18px; }
+        .link-warning-menu-btn:hover, .link-warning-menu-btn[aria-expanded="true"] { color: var(--text); background: rgba(181,145,255,.12); }
+        .link-warning-connect:focus-visible, .link-warning-menu-btn:focus-visible { outline: 2px solid rgba(145,70,255,0.5); outline-offset: 1px; }
+        .link-warning-pop { width: 250px; z-index: 60; }
         @media (max-width: 560px) {
-          .notification-ntfy-fields { grid-template-columns: 1fr; }
-          .notification-ntfy-fields label:last-of-type { grid-column: auto; }
+          .link-warning { flex-wrap: wrap; row-gap: 0; padding: 6px 6px 4px 12px; }
+          .link-warning-text { flex-basis: calc(100% - 26px); }
+          .link-warning-actions { margin-left: 22px; }
         }
+        .toast { position: fixed; left: 50%; bottom: 24px; z-index: 200; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; max-width: calc(100vw - 32px); padding: 8px 8px 8px 16px; border: 1px solid rgba(221,205,255,.16); border-radius: 12px; background: rgba(33,27,53,.94); box-shadow: 0 12px 32px rgba(0,0,0,.35); font-size: 14px; animation: account-menu-in .16s cubic-bezier(.2,.7,.2,1) both; }
+        .toast[hidden] { display: none; }
+        .toast-undo { flex: none; padding: 6px 8px; border: 0; border-radius: 8px; color: #c8b4ff; background: transparent; cursor: pointer; font: 650 14px/1 inherit; font-family: inherit; }
+        .toast-undo:hover { color: #e3d9ff; background: rgba(181,145,255,.10); }
+        @media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
+        .suppressed-reminders { margin-top: 14px; padding-top: 6px; border-top: 1px solid rgba(255,255,255,.07); }
+        .suppressed-reminders h4 { margin: 8px 0 4px; color: var(--muted); font-size: 10.5px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
+        .suppressed-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0; border-bottom: 1px solid rgba(255,255,255,.055); }
+        .suppressed-row > span { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+        .suppressed-row strong { font-size: 13px; font-weight: 600; }
+        .suppressed-row small { color: var(--muted); font-size: 11.5px; }
+        .suppressed-row .text-action { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+        .suppressed-row .text-action svg { width: 15px; height: 15px; }
+        .suppressed-restore-all { margin-top: 4px; }
         .priorities-card .section-head { align-items: flex-start; }
         .priorities-card .section-title { padding-top: 7px; }
         .priorities-body { display: flex; flex-direction: column; gap: 12px; }
@@ -1040,7 +1074,7 @@ enum WebDashboardAssets {
         .invitation-connected-avatar img:not([src]) { display: none; }
         .invitation-link .btn-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
         .invitation-link-glyph { width: 20px; height: 20px; flex: none; }
-        .invitation-dialog .modal-close { width: 36px; height: 36px; flex: none; border: 1px solid var(--glass-stroke); border-radius: 10px; background: var(--field); color: var(--text); font-size: 20px; cursor: pointer; }
+        .invitation-dialog .modal-close { display: grid; place-items: center; width: 36px; height: 36px; flex: none; border: 1px solid var(--glass-stroke); border-radius: 10px; background: var(--field); color: var(--text); cursor: pointer; }
         .invitation-body { display: flex; flex-direction: column; gap: 16px; padding-top: 20px; }
         .invitation-body p { margin: 5px 0 0; font-size: 13px; color: var(--muted); }
         .invitation-intro { display: flex; gap: 16px; align-items: center; padding: 8px 0 10px; }
@@ -1157,6 +1191,10 @@ enum WebDashboardAssets {
           <h1>SwiftMiner</h1>
           <span id="navback"></span>
           <span class="spacer"></span>
+          <button class="account-menu-btn header-icon-btn" id="notificationsbtn" type="button" aria-label="Notification settings" title="Notification settings" hidden>
+            <!-- @license lucide-static v0.460.0 - ISC -->
+            <svg class="lucide lucide-bell account-menu-icon" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></svg>
+          </button>
           <div class="account-menu">
             <button class="account-menu-btn" id="accountmenubtn" type="button"
                     aria-haspopup="menu" aria-expanded="false" aria-label="Account menu">

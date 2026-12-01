@@ -22,6 +22,21 @@ enum MarketingDashboardFixture {
         ProcessInfo.processInfo.environment["SWIFTMINER_MARKETING_SCREENSHOTS"] == "1"
     }
 
+    /// Adds games whose accounts aren't linked on Twitch, for previewing the
+    /// link-warning banner. Off for marketing captures.
+    static var showsUnlinkedGame: Bool {
+        ProcessInfo.processInfo.environment["SWIFTMINER_FIXTURE_UNLINKED"] == "1"
+    }
+
+    static let unlinkedWarnings = [
+        WebLinkWarning(gameKey: "marketing-marvel-rivals", gameName: "Marvel Rivals", campaignIds: ["marketing-rivals-s5"], awaitingDelivery: false),
+        WebLinkWarning(gameKey: "marketing-overwatch", gameName: "Overwatch 2", campaignIds: ["marketing-ow-twitch"], awaitingDelivery: true),
+    ]
+
+    /// Notification settings for the example miner, kept in memory so the
+    /// dashboard's settings window works without touching real preferences.
+    static let notifications = FixtureNotificationProvider()
+
     /// Kept in step with `MarketingScreenshotFixture` in the app target by hand.
     /// The two cannot share a constant — the app depends on this library, not
     /// the other way round — and one name is a small enough surface to duplicate
@@ -136,6 +151,58 @@ enum MarketingDashboardFixture {
             ),
             diagnostics: nil
         )
+    }
+}
+actor FixtureNotificationProvider: WebNotificationProvider {
+    private var preferences = MinerNotificationPreferences()
+    private var suppressions: [LinkWarningSuppression] = []
+
+    private func check(_ accountId: String) throws(WebNotificationError) {
+        guard accountId == MarketingDashboardFixture.accountId else { throw .minerNotFound }
+    }
+
+    func notificationSettings(accountId: String) async throws(WebNotificationError) -> WebNotificationSettings {
+        try check(accountId)
+        return WebNotificationSettings(preferences: preferences, discordAvailable: true)
+    }
+
+    func updateNotificationSettings(accountId: String, _ update: WebNotificationSettingsUpdate) async throws(WebNotificationError) -> WebNotificationSettings {
+        try check(accountId)
+        if let value = update.events?.campaignClaimed { preferences.campaignClaimed = value }
+        if let value = update.events?.accountLinking { preferences.accountLinking = value }
+        if let value = update.events?.campaignDetected { preferences.campaignDetected = value }
+        return WebNotificationSettings(preferences: preferences, discordAvailable: true)
+    }
+
+    private var current: [WebLinkWarning] {
+        MarketingDashboardFixture.showsUnlinkedGame ? MarketingDashboardFixture.unlinkedWarnings : []
+    }
+
+    func linkWarnings(accountId: String) async throws(WebNotificationError) -> WebLinkWarnings {
+        try check(accountId)
+        return WebLinkWarnings.resolve(current: current, stored: suppressions, now: Date())
+    }
+
+    func suppressLinkWarning(accountId: String, _ request: WebLinkWarningSuppressRequest) async throws(WebNotificationError) -> WebLinkWarnings {
+        try check(accountId)
+        guard let warning = current.first(where: { $0.gameKey == request.gameKey }) else { throw .warningNotFound }
+        let now = Date()
+        suppressions.removeAll { $0.gameKey == warning.gameKey }
+        suppressions.append(LinkWarningSuppression(
+            gameKey: warning.gameKey,
+            gameName: warning.gameName,
+            kind: request.kind,
+            until: request.kind == .remindLater ? now.addingTimeInterval(LinkWarningSuppression.remindLaterInterval) : nil,
+            campaignIds: request.kind == .campaign ? warning.campaignIds : [],
+            createdAt: now
+        ))
+        return WebLinkWarnings.resolve(current: current, stored: suppressions, now: now)
+    }
+
+    func restoreLinkWarnings(accountId: String, gameKey: String?) async throws(WebNotificationError) -> WebLinkWarnings {
+        try check(accountId)
+        if let gameKey { suppressions.removeAll { $0.gameKey == gameKey } } else { suppressions = [] }
+        return WebLinkWarnings.resolve(current: current, stored: suppressions, now: Date())
     }
 }
 #endif

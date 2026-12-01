@@ -13,6 +13,10 @@ extension WebDashboardAssets {
     let prioritySource = 'global';
     let notificationSettings = new Map();
     let notificationModalOpen = false;
+    // Account-link warnings per miner: { warnings, suppressed }, from the server.
+    const LINK_WARNINGS = new Map();
+    let linkWarningMenuClose = null;
+    let toastTimer = null;
     let globalPrioritiesModalOpen = false;
     let campaignsModalOpen = false;
     let campaignsModalFocusId = null;
@@ -703,6 +707,7 @@ extension WebDashboardAssets {
     function renderOnboarding(p) {
       PROJ = p;
       notificationModalOpen = false;
+      setNotificationsButton(false);
       personal = [];
       setNavBack('');
       $('app').innerHTML = onboardingHTML();
@@ -727,10 +732,222 @@ extension WebDashboardAssets {
       return buttons ? `<div class="issue-actions">${buttons}</div>` : '';
     }
 
+    /// The compact banner under the miner header. One row per game whose
+    /// account isn't linked and that the owner hasn't hidden; nothing at all
+    /// (not even spacing) when there are none.
+    function linkWarningsBanner(accountId) {
+      const state = LINK_WARNINGS.get(String(accountId || ''));
+      const warnings = state ? state.warnings || [] : [];
+      if (!warnings.length) return '';
+      const rows = warnings.map(w => {
+        const key = esc(w.gameKey);
+        const detail = w.awaitingDelivery ? 'Account not linked · rewards waiting to be delivered' : 'Account not linked';
+        return `<div class="link-warning" data-link-warning="${key}">
+          <span class="link-warning-icon"><!-- @license lucide-static v0.460.0 - ISC --><svg class="lucide lucide-triangle-alert" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /><path d="M12 9v4" /><path d="M12 17h.01" /></svg></span>
+          <p class="link-warning-text"><strong>${esc(w.gameName)}</strong><span> — ${detail}</span></p>
+          <div class="link-warning-actions">
+            <a class="link-warning-connect" href="https://www.twitch.tv/drops/campaigns" target="_blank" rel="noopener noreferrer" aria-label="Connect ${esc(w.gameName)} on Twitch">Connect <!-- @license lucide-static v0.460.0 - ISC --><svg class="lucide lucide-arrow-up-right" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10" /><path d="M7 17 17 7" /></svg></a>
+            <div class="link-warning-more">
+              <button class="link-warning-menu-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Reminder options for ${esc(w.gameName)}" data-link-warning-menu="${key}"><!-- @license lucide-static v0.460.0 - ISC --><svg class="lucide lucide-ellipsis" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /><circle cx="5" cy="12" r="1" /></svg></button>
+              <div class="account-menu-pop link-warning-pop" role="menu" aria-label="Reminder options for ${esc(w.gameName)}" hidden>
+                <button class="account-menu-item" type="button" role="menuitem" data-link-suppress="remindLater" data-game-key="${key}"><!-- @license lucide-static v0.460.0 - ISC --><svg class="lucide lucide-clock" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></svg><span>Remind me tomorrow</span></button>
+                <button class="account-menu-item" type="button" role="menuitem" data-link-suppress="campaign" data-game-key="${key}"><!-- @license lucide-static v0.460.0 - ISC --><svg class="lucide lucide-calendar-x" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v4" /><path d="M16 2v4" /><rect width="18" height="18" x="3" y="4" rx="2" /><path d="M3 10h18" /><path d="m14 14-4 4" /><path d="m10 14 4 4" /></svg><span>Dismiss for this campaign</span></button>
+                <button class="account-menu-item" type="button" role="menuitem" data-link-suppress="game" data-game-key="${key}"><!-- @license lucide-static v0.460.0 - ISC --><svg class="lucide lucide-bell-off" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5" /><path d="M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /><path d="m2 2 20 20" /></svg><span>Don't remind me for this game</span></button>
+              </div>
+            </div>
+          </div>
+        </div>`;
+      }).join('');
+      return `<section class="link-warnings" aria-label="Game accounts to link">${rows}</section>`;
+    }
+
+    /// Redraws only the banner, so a refresh of the warnings never disturbs
+    /// the rest of the page.
+    function renderLinkWarnings() {
+      const slot = $('linkwarnings');
+      if (!slot) return;
+      if (linkWarningMenuClose) linkWarningMenuClose(false);
+      slot.innerHTML = linkWarningsBanner(slot.dataset.accountId);
+      wireLinkWarnings(slot);
+      renderSuppressedReminders();
+    }
+
+    async function loadLinkWarnings(accountId) {
+      if (!accountId) return;
+      try {
+        const r = await api('/me/miners/' + encodeURIComponent(accountId) + '/link-warnings');
+        if (!r || !r.ok) return;
+        const next = await r.json();
+        const previous = LINK_WARNINGS.get(String(accountId));
+        if (previous && JSON.stringify(previous) === JSON.stringify(next)) return;
+        LINK_WARNINGS.set(String(accountId), next);
+        renderLinkWarnings();
+      } catch (err) {
+        console.warn('Could not load link warnings:', err);
+      }
+    }
+
+    function wireLinkWarnings(root) {
+      root.querySelectorAll('[data-link-warning-menu]').forEach(trigger => {
+        const menu = trigger.parentElement.querySelector('.link-warning-pop');
+        if (!menu) return;
+        const onPointerDown = (event) => {
+          if (menu.contains(event.target) || trigger.contains(event.target)) return;
+          close(false);
+        };
+        const onKeydown = (event) => {
+          if (event.key !== 'Escape') return;
+          event.stopPropagation();
+          close(true);
+        };
+        const close = (returnFocus) => {
+          if (menu.hidden) return;
+          menu.hidden = true;
+          trigger.setAttribute('aria-expanded', 'false');
+          document.removeEventListener('pointerdown', onPointerDown, true);
+          document.removeEventListener('keydown', onKeydown, true);
+          if (linkWarningMenuClose === close) linkWarningMenuClose = null;
+          if (returnFocus) trigger.focus();
+        };
+        const open = () => {
+          if (linkWarningMenuClose) linkWarningMenuClose(false);
+          menu.hidden = false;
+          trigger.setAttribute('aria-expanded', 'true');
+          document.addEventListener('pointerdown', onPointerDown, true);
+          document.addEventListener('keydown', onKeydown, true);
+          linkWarningMenuClose = close;
+          const first = menu.querySelector('button');
+          if (first) first.focus();
+        };
+        menu.addEventListener('keydown', (event) => {
+          const items = Array.from(menu.querySelectorAll('button'));
+          let index = items.indexOf(document.activeElement);
+          if (event.key === 'ArrowDown') index = (index + 1) % items.length;
+          else if (event.key === 'ArrowUp') index = (index - 1 + items.length) % items.length;
+          else if (event.key === 'Home') index = 0;
+          else if (event.key === 'End') index = items.length - 1;
+          else return;
+          event.preventDefault();
+          if (items[index]) items[index].focus();
+        });
+        trigger.addEventListener('click', () => { if (menu.hidden) open(); else close(true); });
+      });
+      root.querySelectorAll('[data-link-suppress]').forEach(button => {
+        button.addEventListener('click', () => suppressLinkWarning(root.dataset.accountId, button.dataset.gameKey, button.dataset.linkSuppress));
+      });
+    }
+
+    const LINK_SUPPRESS_COPY = {
+      remindLater: name => `${name} reminder snoozed until tomorrow.`,
+      campaign: name => `${name} reminder dismissed for this campaign.`,
+      game: name => `You won't be reminded about ${name}.`
+    };
+
+    /// Hides the row at once, then asks the server; a failure puts it back.
+    async function suppressLinkWarning(accountId, gameKey, kind) {
+      const id = String(accountId || '');
+      const state = LINK_WARNINGS.get(id);
+      if (!state) return;
+      const warning = (state.warnings || []).find(w => w.gameKey === gameKey);
+      if (!warning) return;
+      LINK_WARNINGS.set(id, { ...state, warnings: state.warnings.filter(w => w.gameKey !== gameKey) });
+      renderLinkWarnings();
+      try {
+        const r = await api('/me/miners/' + encodeURIComponent(id) + '/link-warnings/suppress', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ gameKey, kind })
+        });
+        if (!r || !r.ok) throw new Error('suppress failed');
+        LINK_WARNINGS.set(id, await r.json());
+        renderLinkWarnings();
+        showToast((LINK_SUPPRESS_COPY[kind] || LINK_SUPPRESS_COPY.game)(warning.gameName), () => restoreLinkWarnings(id, gameKey));
+      } catch (err) {
+        LINK_WARNINGS.set(id, state);
+        renderLinkWarnings();
+        showToast('Could not update that reminder. Try again.');
+      }
+    }
+
+    /// `gameKey` null restores every game for the miner.
+    async function restoreLinkWarnings(accountId, gameKey) {
+      const id = String(accountId || '');
+      try {
+        const r = await api('/me/miners/' + encodeURIComponent(id) + '/link-warnings/restore', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(gameKey ? { gameKey } : {})
+        });
+        if (!r || !r.ok) throw new Error('restore failed');
+        LINK_WARNINGS.set(id, await r.json());
+        renderLinkWarnings();
+        return true;
+      } catch (err) {
+        showToast('Could not restore that reminder. Try again.');
+        return false;
+      }
+    }
+
+    /// A small temporary confirmation, with an optional Undo.
+    function showToast(message, undo) {
+      let toast = $('toast');
+      if (!toast) {
+        toast = document.createElement('div');
+        toast.id = 'toast';
+        toast.className = 'toast';
+        toast.setAttribute('role', 'status');
+        toast.setAttribute('aria-live', 'polite');
+        document.body.appendChild(toast);
+      }
+      clearTimeout(toastTimer);
+      toast.innerHTML = `<span>${esc(message)}</span>${undo ? '<button class="toast-undo" type="button">Undo</button>' : ''}`;
+      toast.hidden = false;
+      const hide = () => { toast.hidden = true; };
+      const button = toast.querySelector('.toast-undo');
+      if (button) button.addEventListener('click', async () => { hide(); clearTimeout(toastTimer); await undo(); });
+      toastTimer = setTimeout(hide, undo ? 7000 : 4000);
+    }
+
+    /// The hidden reminders inside Notification settings, kept apart from the
+    /// excluded-games list on purpose: hiding a reminder changes nothing else.
+    function suppressedRemindersHTML(accountId) {
+      const state = LINK_WARNINGS.get(String(accountId || ''));
+      if (!state) return '<p class="notification-note">Loading hidden reminders…</p>';
+      const list = state.suppressed || [];
+      if (!list.length) return '<p class="notification-note">No hidden reminders. Games you snooze or dismiss from the account-link banner appear here.</p>';
+      const describe = s => {
+        if (s.kind === 'game') return "Hidden for this game";
+        if (s.kind === 'campaign') return 'Hidden until a new campaign starts';
+        const until = s.until ? new Date(s.until) : null;
+        return until && !isNaN(until) ? 'Snoozed until ' + until.toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : 'Snoozed';
+      };
+      const rows = list.map(s => `<div class="suppressed-row"><span><strong>${esc(s.gameName)}</strong><small>${esc(describe(s))}</small></span><button class="text-action" type="button" data-restore-reminder="${esc(s.gameKey)}"><!-- @license lucide-static v0.460.0 - ISC --><svg class="lucide lucide-bell-ring" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /><path d="M4 2C2.8 3.7 2 5.7 2 8" /><path d="M22 8c0-2.3-.8-4.3-2-6" /></svg><span>Restore</span></button></div>`).join('');
+      const all = list.length > 1 ? '<button class="text-action suppressed-restore-all" type="button" data-restore-reminder-all>Restore all</button>' : '';
+      return rows + all;
+    }
+
+    function renderSuppressedReminders() {
+      const box = $('suppressedreminders');
+      if (!box) return;
+      const accountId = box.dataset.accountId;
+      box.innerHTML = suppressedRemindersHTML(accountId);
+      box.querySelectorAll('[data-restore-reminder]').forEach(button => {
+        button.addEventListener('click', async () => {
+          button.disabled = true;
+          if (await restoreLinkWarnings(accountId, button.dataset.restoreReminder)) showToast('Reminder restored.');
+          else button.disabled = false;
+        });
+      });
+      const all = box.querySelector('[data-restore-reminder-all]');
+      if (all) all.addEventListener('click', async () => {
+        all.disabled = true;
+        if (await restoreLinkWarnings(accountId, null)) showToast('All reminders restored.');
+        else all.disabled = false;
+      });
+    }
+
     function issuesCard(p) {
-      if (!p.issues || !p.issues.length) return '';
+      // Game account links have their own compact banner.
+      const issues = (p.issues || []).filter(is => !(String(is.action || '').includes('link_account') && is.game));
+      if (!issues.length) return '';
       let rows = '';
-      for (const is of p.issues) {
+      for (const is of issues) {
         const action = String(is.action || '');
         const message = action.includes('link_account') && is.game
           ? `Link your ${esc(is.game)} account to earn these drops.`
@@ -1034,8 +1251,8 @@ extension WebDashboardAssets {
       return `<div class="modal-backdrop" id="notificationsmodal" data-notification-account="${esc(accountId)}">
         <section class="modal-card notification-modal" role="dialog" aria-modal="true" aria-labelledby="notificationstitle" tabindex="-1">
           <div class="modal-header">
-            <div class="copy"><div class="modal-title" id="notificationstitle">Notification settings</div><div class="modal-subtitle">Choose which alerts this miner sends and where they go.</div></div>
-            <button class="modal-close" id="closenotifications" type="button" aria-label="Close notification settings">×</button>
+            <div class="copy"><div class="modal-title" id="notificationstitle">Notification settings</div><div class="modal-subtitle">Choose which Discord direct messages this miner sends you.</div></div>
+            <button class="modal-close" id="closenotifications" type="button" aria-label="Close notification settings"><!-- @license lucide-static v0.460.0 - ISC --><svg class="lucide lucide-x" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg></button>
           </div>
           <div id="notificationsbody" class="notification-body">${settings ? notificationSettingsForm(accountId, settings) : '<p class="muted">Loading notification preferences…</p>'}</div>
         </section>
@@ -1050,25 +1267,19 @@ extension WebDashboardAssets {
     }
 
     function notificationSettingsForm(accountId, s) {
-      const eventRow = (key, label, note, locked = false) => `<label class="notification-row"><span><strong>${label}</strong><small>${note}</small></span><input type="checkbox" role="switch" data-notification-event="${key}" ${s.events[key] ? 'checked' : ''} ${locked ? 'disabled checked' : ''}></label>`;
+      const eventRow = (key, label, note, locked = false) => `<label class="notification-row"><span><strong>${label}</strong><small>${note}</small></span><input type="checkbox" role="switch" data-notification-event="${key}" ${s.events[key] || locked ? 'checked' : ''} ${locked ? 'disabled' : ''}></label>`;
       return `<div class="notification-settings" data-notification-form="${esc(accountId)}">
-        <h4>Events</h4>
-        ${eventRow('campaignClaimed', 'Campaign claimed', 'A reward was claimed.')}
-        ${eventRow('accountLinking', 'Account linking needed', 'Twitch needs you to relink your account.')}
+        ${s.discordAvailable ? '' : '<p class="notification-note">Alerts are sent as Discord direct messages, which need a linked Discord account and SwiftBot. Your choices are kept for when that is set up.</p>'}
+        ${eventRow('campaignClaimed', 'Campaign complete', 'Every reward in a campaign has been claimed.')}
+        ${eventRow('accountLinking', 'Game account linking needed', 'A priority game needs its game account linked on Twitch before drops can be earned or delivered.')}
         ${eventRow('campaignDetected', 'Priority campaign found', 'A new campaign matches your priority games.')}
-        ${eventRow('signInRequired', 'Sign-in required', 'Mining pauses until you sign in again.', true)}
-        <h4>Delivery</h4>
-        ${s.discord.available ? `<label class="notification-row"><span><strong>Discord direct message</strong><small>Send alerts to your linked Discord account.</small></span><input type="checkbox" role="switch" data-notification-discord ${s.discord.enabled ? 'checked' : ''}></label>` : '<p class="notification-note">Discord DMs need a linked Discord account with SwiftBot enabled.</p>'}
-        <label class="notification-row"><span><strong>ntfy</strong><small>Send alerts to an ntfy topic. Anyone who knows the topic can read its messages.</small></span><input type="checkbox" role="switch" data-notification-ntfy ${s.ntfy.enabled ? 'checked' : ''}></label>
-        <div class="notification-ntfy-fields">
-          <label>Server<input type="url" data-notification-server value="${esc(s.ntfy.server || 'https://ntfy.sh')}" placeholder="https://ntfy.sh" autocomplete="url"></label>
-          <label>Topic<input type="text" data-notification-topic value="${esc(s.ntfy.topic || '')}" placeholder="swiftminer-…" maxlength="64" autocapitalize="off" autocomplete="off"><button class="text-action notification-generate-topic" type="button" data-notification-generate>Generate a private topic</button></label>
-          <label>Access token <span class="muted">${s.ntfy.hasToken ? 'Saved; leave blank to keep it.' : 'Optional.'}</span><input type="password" data-notification-token value="" placeholder="${s.ntfy.hasToken ? 'Saved token' : 'Token'}" autocomplete="new-password"></label>
-          ${s.ntfy.hasToken ? '<button class="text-action notification-clear-token" type="button" data-notification-clear-token>Clear saved token</button>' : ''}
-        </div>
-        <p class="notification-note">Use a hard-to-guess topic name. Anyone who knows the topic can read its messages. Save changes before sending a test.</p>
+        ${eventRow('signInRequired', 'Sign-in required', 'Mining pauses until you sign in again. Always sent.', true)}
         <p class="notification-message" data-notification-message role="status"></p>
-        <div class="notification-actions"><button class="btn-primary" type="button" data-notification-save>Save</button><button class="btn-secondary" type="button" data-notification-test ${s.ntfy.enabled && s.ntfy.topic ? '' : 'disabled'}>Send ntfy test</button></div>
+        <div class="notification-actions"><button class="btn-primary notification-save" type="button" data-notification-save><!-- @license lucide-static v0.460.0 - ISC --><svg class="lucide lucide-save" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" /><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7" /><path d="M7 3v4a1 1 0 0 0 1 1h7" /></svg><span>Save</span></button></div>
+        <section class="suppressed-reminders" aria-labelledby="suppressedtitle">
+          <h4 id="suppressedtitle">Hidden account-link reminders</h4>
+          <div id="suppressedreminders" data-account-id="${esc(accountId)}">${suppressedRemindersHTML(accountId)}</div>
+        </section>
       </div>`;
     }
 
@@ -1093,7 +1304,8 @@ extension WebDashboardAssets {
       const close = () => {
         notificationModalOpen = false;
         render(PROJ);
-        const trigger = $('accountmenubtn');
+        const bell = $('notificationsbtn');
+        const trigger = bell && !bell.hidden ? bell : $('accountmenubtn');
         if (trigger) trigger.focus();
       };
       modal.querySelector('#closenotifications').addEventListener('click', close);
@@ -1110,25 +1322,18 @@ extension WebDashboardAssets {
     }
 
     function wireNotificationSettings(card, accountId) {
+      renderSuppressedReminders();
+      if (!LINK_WARNINGS.has(String(accountId))) loadLinkWarnings(accountId);
       const save = card.querySelector('[data-notification-save]');
       if (save) save.onclick = async () => {
         const form = card.querySelector('[data-notification-form]');
         const events = {};
-        form.querySelectorAll('[data-notification-event]').forEach(input => { events[input.dataset.notificationEvent] = input.checked; });
-        const discord = form.querySelector('[data-notification-discord]');
-        const token = form.querySelector('[data-notification-token]').value;
-        const payload = { events, discord: discord ? { enabled: discord.checked } : {}, ntfy: {
-          enabled: form.querySelector('[data-notification-ntfy]').checked,
-          server: form.querySelector('[data-notification-server]').value,
-          topic: form.querySelector('[data-notification-topic]').value
-        }};
-        if (token) payload.ntfy.token = token;
-        if (form.dataset.clearToken === 'true') payload.ntfy.token = '';
+        form.querySelectorAll('[data-notification-event]:not([disabled])').forEach(input => { events[input.dataset.notificationEvent] = input.checked; });
         save.disabled = true;
         const message = form.querySelector('[data-notification-message]');
         message.textContent = 'Saving…';
         try {
-          const r = await api('/me/miners/' + encodeURIComponent(accountId) + '/notifications', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+          const r = await api('/me/miners/' + encodeURIComponent(accountId) + '/notifications', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ events }) });
           if (!r || !r.ok) { const error = r ? await r.json().catch(() => ({})) : {}; throw new Error(error.message || 'Could not save notification settings.'); }
           const updated = await r.json();
           notificationSettings.set(String(accountId), updated);
@@ -1137,39 +1342,6 @@ extension WebDashboardAssets {
           wireNotificationSettings(card, accountId);
         } catch (error) { message.textContent = error.message || 'Could not save notification settings.'; }
         finally { const button = card.querySelector('[data-notification-save]'); if (button) button.disabled = false; }
-      };
-      const clear = card.querySelector('[data-notification-clear-token]');
-      if (clear) clear.onclick = () => { card.querySelector('[data-notification-form]').dataset.clearToken = 'true'; clear.textContent = 'Saved token will be cleared on save'; clear.disabled = true; };
-      const ntfy = card.querySelector('[data-notification-ntfy]');
-      const canTest = () => {
-        const saved = notificationSettings.get(String(accountId));
-        return !!(saved && saved.ntfy.enabled && ntfy.checked && card.querySelector('[data-notification-topic]').value.trim() === saved.ntfy.topic && card.querySelector('[data-notification-server]').value.trim() === saved.ntfy.server);
-      };
-      const refreshTest = () => { const button = card.querySelector('[data-notification-test]'); if (button) button.disabled = !canTest(); };
-      if (ntfy) ntfy.onchange = refreshTest;
-      const topic = card.querySelector('[data-notification-topic]');
-      if (topic) topic.oninput = refreshTest;
-      const server = card.querySelector('[data-notification-server]');
-      if (server) server.oninput = refreshTest;
-      const generate = card.querySelector('[data-notification-generate]');
-      if (generate) generate.onclick = () => {
-        const bytes = new Uint8Array(10);
-        crypto.getRandomValues(bytes);
-        const suffix = Array.from(bytes, byte => 'abcdefghijklmnopqrstuvwxyz0123456789'[byte % 36]).join('');
-        topic.value = 'swiftminer-' + suffix;
-        refreshTest();
-      };
-      const test = card.querySelector('[data-notification-test]');
-      if (test) test.onclick = async () => {
-        test.disabled = true;
-        const message = card.querySelector('[data-notification-message]');
-        message.textContent = 'Sending test…';
-        try {
-          const r = await api('/me/miners/' + encodeURIComponent(accountId) + '/notifications/test', { method: 'POST' });
-          if (!r || !r.ok) { const error = r ? await r.json().catch(() => ({})) : {}; throw new Error(error.message || 'Could not send ntfy test.'); }
-          message.textContent = 'Test sent. Check your ntfy topic.';
-        } catch (error) { message.textContent = error.message || 'Could not send ntfy test.'; }
-        finally { refreshTest(); }
       };
     }
 
@@ -1600,11 +1772,6 @@ extension WebDashboardAssets {
       return `<button class="account-menu-item" id="backoverview" type="button" role="menuitem"><!-- @license lucide-static v0.460.0 - ISC --><svg class="lucide lucide-layout-grid" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="7" height="7" x="3" y="3" rx="1" /><rect width="7" height="7" x="14" y="3" rx="1" /><rect width="7" height="7" x="14" y="14" rx="1" /><rect width="7" height="7" x="3" y="14" rx="1" /></svg><span>All miners</span></button>`;
     }
 
-    function notificationSettingsMenuItem(p) {
-      if (!(p && p.account && p.account.twitchAccountId)) return '';
-      return `<button class="account-menu-item" id="notificationsettingsmenuitem" type="button" role="menuitem"><!-- @license lucide-static v0.460.0 - ISC --><svg class="lucide lucide-settings" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" /><circle cx="12" cy="12" r="3" /></svg><span>Notification settings</span></button>`;
-    }
-
     function accountRemovalMenuItem(p) {
       if (!SESSION || !(p && p.account && p.account.twitchAccountId)) return '';
       if (SESSION.provider === 'local' && !SESSION.allows_operator_account_removal) return '';
@@ -1716,8 +1883,16 @@ extension WebDashboardAssets {
       });
     }
 
+    /// The header bell only means something on a single miner's page.
+    function setNotificationsButton(visible) {
+      const button = $('notificationsbtn');
+      if (button) button.hidden = !visible;
+    }
+
     function render(p) {
       PROJ = p;
+      if (linkWarningMenuClose) linkWarningMenuClose(false);
+      setNotificationsButton(!!(p && p.account && p.account.twitchAccountId) && !needsOnboarding(p));
       // A re-render replaces the menu's nodes; close it first so its document
       // listeners are not left pointing at detached elements.
       if (needsOnboarding(p)) {
@@ -1729,17 +1904,14 @@ extension WebDashboardAssets {
       includeGlobalPriorities = prioritySource !== 'personal';
       const isDropsPage = ROUTE.name === 'drops';
       const checked = agoText((p.diagnostics && (p.diagnostics.lastCampaignRefreshAt || p.diagnostics.lastSuccessfulPollAt)) || '');
-      const dashboard = `<div class="account-status-header">${minerIdentity(p)}<div class="account-status-body">${minerStateCard(p)}${checked && (p.activeCampaign || ['offline', 'error', 'blocked', 'notConfigured', 'waiting'].includes(getStatusConfig(p).kind) || ['campaign', 'unranked'].includes(upNextDecision(p).kind)) ? `<p class="last-checked muted">Checked ${esc(checked)}</p>` : ''}</div></div>${activationCard(p)}<div class="dashboard-grid">${prioritiesCard(p)}${dropsCard(p)}</div>${issuesCard(p)}${subscriptionRequiredCard()}`;
+      const dashboard = `<div class="account-status-header">${minerIdentity(p)}<div class="account-status-body">${minerStateCard(p)}${checked && (p.activeCampaign || ['offline', 'error', 'blocked', 'notConfigured', 'waiting'].includes(getStatusConfig(p).kind) || ['campaign', 'unranked'].includes(upNextDecision(p).kind)) ? `<p class="last-checked muted">Checked ${esc(checked)}</p>` : ''}</div></div>${p.account && p.account.twitchAccountId ? `<div id="linkwarnings" class="link-warnings-slot" data-account-id="${esc(p.account.twitchAccountId)}">${linkWarningsBanner(p.account.twitchAccountId)}</div>` : ''}${activationCard(p)}<div class="dashboard-grid">${prioritiesCard(p)}${dropsCard(p)}</div>${issuesCard(p)}${subscriptionRequiredCard()}`;
       $('app').innerHTML = `<main class="miner-detail">${isDropsPage ? completedDropsPageHTML(p) : dashboard}${notificationModalOpen ? notificationSettingsModal(p) : ''}${globalPrioritiesModalOpen ? globalPrioritiesModal(p) : ''}${campaignsModalOpen ? campaignsModal(p) : ''}${exclusionsModalOpen ? exclusionsModal(p) : ''}${accountRemovalModalOpen ? accountRemovalModal() : ''}</main>`;
-      for (const id of ['removeaccount', 'backoverview', 'notificationsettingsmenuitem']) {
+      for (const id of ['removeaccount', 'backoverview']) {
         const old = $(id);
         if (old) old.remove();
       }
       $('accountmenu').insertAdjacentHTML('beforeend', accountRemovalMenuItem(p));
-      $('accountmenu').insertAdjacentHTML('afterbegin', notificationSettingsMenuItem(p));
       $('accountmenu').insertAdjacentHTML('afterbegin', operatorBackMenuItem(p));
-      const notificationSettingsItem = $('notificationsettingsmenuitem');
-      if (notificationSettingsItem) notificationSettingsItem.addEventListener('click', openNotificationSettingsModal);
       setNavBack(isDropsPage ? '<button class="detail-back" id="backdashboard" type="button">‹ Dashboard</button>' : '');
       hydrateArt();
       wireActivation();
@@ -1756,6 +1928,11 @@ extension WebDashboardAssets {
       wireCompletedDrops();
       wireExclusions();
       wireAccountRemoval();
+      const linkSlot = $('linkwarnings');
+      if (linkSlot) {
+        wireLinkWarnings(linkSlot);
+        loadLinkWarnings(linkSlot.dataset.accountId);
+      }
       const notifications = $('notificationsmodal');
       if (notifications) {
         const accountId = notifications.dataset.notificationAccount;
@@ -1947,7 +2124,7 @@ extension WebDashboardAssets {
       } else {
         body = `<p>How would you like to invite them?</p><button id="createinvitation" class="invitation-method" type="button" ${invitationBusy ? 'disabled' : ''}><span class="section-icon">${linkIcon}</span><span><strong>${invitationBusy ? 'Creating invitation…' : 'Share a link'}</strong><small>Copy a link to send however you like.</small></span><span aria-hidden="true">›</span></button><button id="chooseinvitationdiscord" class="invitation-method" type="button" ${invitationBusy || !availability.discordDelivery ? 'disabled' : ''}><span class="section-icon">${sendIcon}</span><span><strong>Send through Discord</strong><small>${availability.discordDelivery ? 'SwiftBot DMs someone in your server.' : 'Connect SwiftBot to send invitations through Discord.'}</small></span><span aria-hidden="true">›</span></button>`;
       }
-      return `<div class="modal-backdrop" id="invitationmodal"><section class="modal-card invitation-dialog" role="dialog" aria-modal="true" aria-labelledby="invitationtitle" tabindex="-1"><div class="modal-header"><div class="copy"><div class="modal-title" id="invitationtitle">${title}</div><p class="modal-subtitle">${connected ? 'Their Twitch connection is confirmed.' : 'One invitation. One Twitch account.'}</p></div><button class="modal-close" id="closeinvitation" type="button" aria-label="Close invitation">×</button></div><div class="invitation-body">${body}<p id="invitationmessage" class="savemsg${invitationError ? ' err' : ''}" role="status">${esc(invitationMessage)}</p></div></section></div>`;
+      return `<div class="modal-backdrop" id="invitationmodal"><section class="modal-card invitation-dialog" role="dialog" aria-modal="true" aria-labelledby="invitationtitle" tabindex="-1"><div class="modal-header"><div class="copy"><div class="modal-title" id="invitationtitle">${title}</div><p class="modal-subtitle">${connected ? 'Their Twitch connection is confirmed.' : 'One invitation. One Twitch account.'}</p></div><button class="modal-close" id="closeinvitation" type="button" aria-label="Close invitation"><!-- @license lucide-static v0.460.0 - ISC --><svg class="lucide lucide-x" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg></button></div><div class="invitation-body">${body}<p id="invitationmessage" class="savemsg${invitationError ? ' err' : ''}" role="status">${esc(invitationMessage)}</p></div></section></div>`;
     }
 
     async function invitationRequest(path, options = {}) {
@@ -2144,6 +2321,7 @@ extension WebDashboardAssets {
     function renderOverview(miners, data = {}) {
       OPERATOR_MINERS.splice(0, OPERATOR_MINERS.length, ...miners);
       notificationModalOpen = false;
+      setNotificationsButton(false);
       const totalMiners = data.totalMiners || miners.length;
       const activeMiners = data.activeMiners || miners.filter(m => m.state === 'active').length;
       const claimsToday = data.claimsToday || 0;
@@ -2163,7 +2341,7 @@ extension WebDashboardAssets {
 
       if (accountRemovalModalOpen) html += accountRemovalModal();
       PROJ = null;
-      for (const id of ['removeaccount', 'backoverview', 'notificationsettingsmenuitem']) {
+      for (const id of ['removeaccount', 'backoverview']) {
         const item = $(id);
         if (item) item.remove();
       }
@@ -2287,7 +2465,7 @@ extension WebDashboardAssets {
 
     async function load(soft) {
       // Never clobber the page while the user is typing or mid-save.
-      if (soft && (editingNow() || accountRemovalModalOpen || invitationsModalOpen || globalPrioritiesModalOpen || campaignsModalOpen || exclusionsModalOpen)) return;
+      if (soft && (editingNow() || notificationModalOpen || accountRemovalModalOpen || invitationsModalOpen || globalPrioritiesModalOpen || campaignsModalOpen || exclusionsModalOpen)) return;
       try {
         const sr = await api('/me/session');
         if (!sr) return;
@@ -2304,7 +2482,12 @@ extension WebDashboardAssets {
         if (!pr.ok) throw new Error('Projection request failed with status ' + pr.status);
         const text = await pr.text();
         // Background refresh with identical data: leave the DOM alone entirely.
-        if (soft && text === lastPayload) return;
+        // The link-warning banner has its own state, so it still refreshes.
+        if (soft && text === lastPayload) {
+          const slot = $('linkwarnings');
+          if (slot) loadLinkWarnings(slot.dataset.accountId);
+          return;
+        }
         lastPayload = text;
         const data = JSON.parse(text);
         if (data.miners) {
@@ -2410,19 +2593,22 @@ extension WebDashboardAssets {
       const accountId = btn.dataset.accountId;
       if (!accountId) return;
       
-      // Keep the glyph: only the label swaps while the refresh is in flight.
+      // Keep the glyph: only the label swaps while the refresh is in flight,
+      // then confirms for a moment so a successful refresh is visible.
       const label = btn.querySelector('.refresh-label') || btn;
-      const originalText = label.textContent;
-      label.textContent = 'Refreshed';
+      const originalText = 'Refresh';
+      label.textContent = 'Refreshing…';
       btn.disabled = true;
+      let done = originalText;
       
       try {
         const r = await api('/me/miners/' + encodeURIComponent(accountId) + '/control/refresh', {
           method: 'POST'
         });
         if (r && r.ok) {
+          done = 'Refreshed';
           await load(true);
-        } else {
+        } else if (r) {
           let detail = 'Refresh failed';
           try { detail = (await r.json()).message || detail; } catch {}
           alert(detail);
@@ -2430,8 +2616,15 @@ extension WebDashboardAssets {
       } catch (err) {
         alert('Failed to trigger refresh: ' + err.message);
       } finally {
-        label.textContent = originalText;
-        btn.disabled = false;
+        // load() may have re-rendered the card; update whichever button is live.
+        const live = document.querySelector(`.refresh-btn[data-account-id="${CSS.escape(accountId)}"]`) || btn;
+        const liveLabel = live.querySelector('.refresh-label') || live;
+        liveLabel.textContent = done;
+        live.disabled = false;
+        if (done !== originalText) setTimeout(() => {
+          const current = document.querySelector(`.refresh-btn[data-account-id="${CSS.escape(accountId)}"]`);
+          if (current) (current.querySelector('.refresh-label') || current).textContent = originalText;
+        }, 1500);
       }
     });
 
@@ -2465,6 +2658,8 @@ extension WebDashboardAssets {
     // Signing out is account context, not a page action: it rests in the
     // profile menu rather than sitting in the chrome as a standing button.
     wireAccountMenu();
+    const notificationsButton = $('notificationsbtn');
+    if (notificationsButton) notificationsButton.addEventListener('click', openNotificationSettingsModal);
     startLoadingCopy();
     ROUTE = parseRoute();
     load();

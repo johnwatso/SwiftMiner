@@ -880,9 +880,9 @@ public final class NavigationModel {
             portalBase: Self.portalBase()
         )
         self.dmEventService = dmEventService
-        // Each owner's own choices: which events, and Discord and/or ntfy.
-        await dmEventService.setNotificationRouter { accountId, event in
-            await MainActor.run { Settings.shared.notificationRouting(accountId: accountId, event: event) }
+        // Each owner's own choice of which events they are DMed about.
+        await dmEventService.setNotificationFilter { accountId, event in
+            await MainActor.run { Settings.shared.allowsNotification(accountId: accountId, event: event) }
         }
 
         // No Discord DM is sent per drop claim — user-facing DMs are sent only

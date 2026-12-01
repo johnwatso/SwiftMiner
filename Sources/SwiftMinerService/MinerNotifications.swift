@@ -2,10 +2,9 @@ import Foundation
 
 // MARK: - Miner notifications
 //
-// Each miner's owner chooses which events they hear about and where: as a
-// Discord DM through SwiftBot (as before), and optionally through ntfy. The
-// preferences live in the host app; this file is the shared vocabulary, the
-// ntfy client, and the contract the dashboard routes speak.
+// Each miner's owner chooses which events they hear about as a Discord DM
+// through SwiftBot. The preferences live in the host app; this file is the
+// shared vocabulary and the contract the dashboard routes speak.
 
 /// The events an owner can be told about.
 public enum MinerNotificationEvent: String, Codable, Sendable, CaseIterable {
@@ -20,15 +19,11 @@ public enum MinerNotificationEvent: String, Codable, Sendable, CaseIterable {
 }
 
 /// One account's choices. Defaults match the behaviour before preferences
-/// existed: every event on, delivered as a Discord DM.
+/// existed: every event on.
 public struct MinerNotificationPreferences: Codable, Sendable, Equatable {
     public var campaignClaimed = true
     public var accountLinking = true
     public var campaignDetected = true
-    public var discordEnabled = true
-    public var ntfyEnabled = false
-    public var ntfyServer = NtfyClient.defaultServer
-    public var ntfyTopic = ""
 
     public init() {}
 
@@ -42,176 +37,17 @@ public struct MinerNotificationPreferences: Codable, Sendable, Equatable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case campaignClaimed, accountLinking, campaignDetected, discordEnabled, ntfyEnabled, ntfyServer, ntfyTopic
+        case campaignClaimed, accountLinking, campaignDetected
     }
 
-    /// Missing keys keep their defaults, so preferences saved by an older
-    /// build still decode when a field is added.
+    /// Missing keys keep their defaults and unknown keys are ignored, so
+    /// preferences saved by another build still decode.
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = MinerNotificationPreferences()
         campaignClaimed = try c.decodeIfPresent(Bool.self, forKey: .campaignClaimed) ?? d.campaignClaimed
         accountLinking = try c.decodeIfPresent(Bool.self, forKey: .accountLinking) ?? d.accountLinking
         campaignDetected = try c.decodeIfPresent(Bool.self, forKey: .campaignDetected) ?? d.campaignDetected
-        discordEnabled = try c.decodeIfPresent(Bool.self, forKey: .discordEnabled) ?? d.discordEnabled
-        ntfyEnabled = try c.decodeIfPresent(Bool.self, forKey: .ntfyEnabled) ?? d.ntfyEnabled
-        ntfyServer = try c.decodeIfPresent(String.self, forKey: .ntfyServer) ?? d.ntfyServer
-        ntfyTopic = try c.decodeIfPresent(String.self, forKey: .ntfyTopic) ?? d.ntfyTopic
-    }
-}
-
-/// Where one event for one account should go.
-public struct MinerNotificationRouting: Sendable, Equatable {
-    public var discord: Bool
-    public var ntfy: NtfyDestination?
-
-    public init(discord: Bool, ntfy: NtfyDestination?) {
-        self.discord = discord
-        self.ntfy = ntfy
-    }
-
-    /// The behaviour without preferences: Discord only.
-    public static let discordOnly = MinerNotificationRouting(discord: true, ntfy: nil)
-    public static let none = MinerNotificationRouting(discord: false, ntfy: nil)
-}
-
-// MARK: - ntfy
-
-public struct NtfyDestination: Sendable, Equatable {
-    public let server: URL
-    public let topic: String
-    public let token: String?
-
-    public init(server: URL, topic: String, token: String?) {
-        self.server = server
-        self.topic = topic
-        self.token = token
-    }
-}
-
-public struct NtfyMessage: Sendable, Equatable {
-    public enum Priority: Int, Sendable {
-        case low = 2, normal = 3, high = 4
-    }
-
-    public let title: String
-    public let body: String
-    public let priority: Priority
-    public let tags: [String]
-    public let click: String?
-
-    public init(title: String, body: String, priority: Priority = .normal, tags: [String] = [], click: String? = nil) {
-        self.title = title
-        self.body = body
-        self.priority = priority
-        self.tags = tags
-        self.click = click
-    }
-}
-
-public enum NtfyError: Error, Equatable, Sendable {
-    /// The server refused the token (401/403).
-    case unauthorized
-    case rejected(statusCode: Int)
-    case unreachable
-}
-
-/// Publishes to an ntfy server with one HTTPS POST. Uses ntfy's JSON publishing
-/// form so titles with non-ASCII game names survive, which header values would
-/// not. No package is needed for this.
-public struct NtfyClient: Sendable {
-    public static let defaultServer = "https://ntfy.sh"
-
-    public typealias Transport = @Sendable (URLRequest) async throws -> (Data, URLResponse)
-
-    private let transport: Transport
-
-    public init(transport: Transport? = nil) {
-        if let transport {
-            self.transport = transport
-        } else {
-            let configuration = URLSessionConfiguration.ephemeral
-            configuration.timeoutIntervalForRequest = 10
-            configuration.timeoutIntervalForResource = 15
-            let session = URLSession(configuration: configuration)
-            self.transport = { request in try await session.data(for: request) }
-        }
-    }
-
-    public func send(_ message: NtfyMessage, to destination: NtfyDestination) async throws(NtfyError) {
-        let response: URLResponse
-        do {
-            (_, response) = try await transport(Self.request(for: message, to: destination))
-        } catch {
-            throw .unreachable
-        }
-        guard let http = response as? HTTPURLResponse else { throw .unreachable }
-        switch http.statusCode {
-        case 200..<300: return
-        case 401, 403: throw .unauthorized
-        default: throw .rejected(statusCode: http.statusCode)
-        }
-    }
-
-    static func request(for message: NtfyMessage, to destination: NtfyDestination) -> URLRequest {
-        var request = URLRequest(url: destination.server)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        if let token = destination.token, !token.isEmpty {
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        }
-        var payload: [String: Any] = [
-            "topic": destination.topic,
-            "title": message.title,
-            "message": message.body,
-            "priority": message.priority.rawValue,
-        ]
-        if !message.tags.isEmpty { payload["tags"] = message.tags }
-        if let click = message.click { payload["click"] = click }
-        request.httpBody = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
-        return request
-    }
-
-    /// The server as a URL, or nil when it is not acceptable. HTTPS always;
-    /// plain HTTP only for a self-hosted server on this machine or the local
-    /// network, where a token would not cross the internet in the clear.
-    public static func validatedServer(_ raw: String) -> URL? {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard var components = URLComponents(string: trimmed),
-              let scheme = components.scheme?.lowercased(),
-              let host = components.host?.lowercased(), !host.isEmpty,
-              components.query == nil, components.fragment == nil,
-              components.user == nil, components.password == nil else { return nil }
-        switch scheme {
-        case "https":
-            break
-        case "http":
-            guard isLocalHost(host) else { return nil }
-        default:
-            return nil
-        }
-        components.scheme = scheme
-        if components.path.hasSuffix("/") { components.path.removeLast() }
-        return components.url
-    }
-
-    /// ntfy topics are 1–64 letters, digits, `-` or `_`.
-    public static func isValidTopic(_ topic: String) -> Bool {
-        guard (1...64).contains(topic.count) else { return false }
-        return topic.unicodeScalars.allSatisfy { scalar in
-            scalar.isASCII && (CharacterSet.alphanumerics.contains(scalar) || scalar == "-" || scalar == "_")
-        }
-    }
-
-    private static func isLocalHost(_ host: String) -> Bool {
-        if host == "localhost" || host.hasSuffix(".local") || host == "::1" || host == "[::1]" { return true }
-        let octets = host.split(separator: ".").compactMap { Int($0) }
-        guard octets.count == 4, octets.allSatisfy({ (0...255).contains($0) }) else { return false }
-        switch (octets[0], octets[1]) {
-        case (10, _), (127, _), (192, 168): return true
-        case (172, let b) where (16...31).contains(b): return true
-        default: return false
-        }
     }
 }
 
@@ -227,43 +63,23 @@ public struct WebNotificationSettings: Codable, Sendable, Equatable {
         public let signInRequired: Bool
     }
 
-    public struct Discord: Codable, Sendable, Equatable {
-        /// The miner has a Discord owner and SwiftBot is enabled.
-        public let available: Bool
-        public let enabled: Bool
-    }
-
-    public struct Ntfy: Codable, Sendable, Equatable {
-        public let enabled: Bool
-        public let server: String
-        public let topic: String
-        /// Whether an access token is stored. The token itself is never returned.
-        public let hasToken: Bool
-    }
-
     public let events: Events
-    public let discord: Discord
-    public let ntfy: Ntfy
+    /// The miner has a Discord owner and SwiftBot is enabled, so DMs can be
+    /// delivered at all.
+    public let discordAvailable: Bool
 
-    public init(preferences: MinerNotificationPreferences, discordAvailable: Bool, hasToken: Bool) {
+    public init(preferences: MinerNotificationPreferences, discordAvailable: Bool) {
         events = Events(
             campaignClaimed: preferences.campaignClaimed,
             accountLinking: preferences.accountLinking,
             campaignDetected: preferences.campaignDetected,
             signInRequired: true
         )
-        discord = Discord(available: discordAvailable, enabled: preferences.discordEnabled)
-        ntfy = Ntfy(
-            enabled: preferences.ntfyEnabled,
-            server: preferences.ntfyServer,
-            topic: preferences.ntfyTopic,
-            hasToken: hasToken
-        )
+        self.discordAvailable = discordAvailable
     }
 }
 
 /// `PUT` body. Every field is optional; omitted fields keep their value.
-/// `ntfy.token`: omitted keeps the stored token, `""` clears it.
 public struct WebNotificationSettingsUpdate: Decodable, Sendable, Equatable {
     public struct Events: Decodable, Sendable, Equatable {
         public var campaignClaimed: Bool?
@@ -271,30 +87,131 @@ public struct WebNotificationSettingsUpdate: Decodable, Sendable, Equatable {
         public var campaignDetected: Bool?
     }
 
-    public struct Discord: Decodable, Sendable, Equatable {
-        public var enabled: Bool?
-    }
-
-    public struct Ntfy: Decodable, Sendable, Equatable {
-        public var enabled: Bool?
-        public var server: String?
-        public var topic: String?
-        public var token: String?
-    }
-
     public var events: Events?
-    public var discord: Discord?
-    public var ntfy: Ntfy?
+}
+
+// MARK: - Account-link warnings
+
+/// A prioritised game with a live campaign whose game account isn't linked on
+/// Twitch, as the dashboard banner shows it.
+public struct WebLinkWarning: Codable, Sendable, Equatable {
+    /// Stable game identifier: Twitch's game id, or the lowercased name when
+    /// the campaign carries none.
+    public let gameKey: String
+    public let gameName: String
+    /// The campaigns behind the warning. A "dismiss for this campaign" choice
+    /// covers exactly these.
+    public let campaignIds: [String]
+    /// Every reward is claimed; the missing link only stops delivery.
+    public let awaitingDelivery: Bool
+
+    public init(gameKey: String, gameName: String, campaignIds: [String], awaitingDelivery: Bool) {
+        self.gameKey = gameKey
+        self.gameName = gameName
+        self.campaignIds = campaignIds
+        self.awaitingDelivery = awaitingDelivery
+    }
+}
+
+/// One miner's choice to stop seeing a game's link warning on the dashboard.
+/// Display-only: it never touches priorities, exclusions or mining.
+public struct LinkWarningSuppression: Codable, Sendable, Equatable {
+    public enum Kind: String, Codable, Sendable {
+        /// Hidden until `until`.
+        case remindLater
+        /// Hidden while the warning covers only `campaignIds`; a new campaign
+        /// for the game brings it back.
+        case campaign
+        /// Hidden until restored.
+        case game
+    }
+
+    public let gameKey: String
+    public let gameName: String
+    public let kind: Kind
+    public let until: Date?
+    public let campaignIds: [String]
+    public let createdAt: Date
+
+    public init(gameKey: String, gameName: String, kind: Kind, until: Date? = nil, campaignIds: [String] = [], createdAt: Date) {
+        self.gameKey = gameKey
+        self.gameName = gameName
+        self.kind = kind
+        self.until = until
+        self.campaignIds = campaignIds
+        self.createdAt = createdAt
+    }
+
+    /// Whether this suppression hides `warning` at `now`.
+    public func hides(_ warning: WebLinkWarning, now: Date) -> Bool {
+        guard warning.gameKey == gameKey else { return false }
+        switch kind {
+        case .game:
+            return true
+        case .remindLater:
+            return (until ?? .distantPast) > now
+        case .campaign:
+            return Set(warning.campaignIds).isSubset(of: Set(campaignIds))
+        }
+    }
+
+    /// Whether the suppression can still hide anything. A reminder past its
+    /// time, or a campaign dismissal whose game now has a newer campaign, is
+    /// spent and dropped.
+    public func isLive(currentWarnings: [WebLinkWarning], now: Date) -> Bool {
+        switch kind {
+        case .game:
+            return true
+        case .remindLater:
+            return (until ?? .distantPast) > now
+        case .campaign:
+            guard let warning = currentWarnings.first(where: { $0.gameKey == gameKey }) else { return true }
+            return hides(warning, now: now)
+        }
+    }
+
+    public static let remindLaterInterval: TimeInterval = 24 * 60 * 60
+}
+
+/// `GET /me/miners/:accountId/link-warnings` and the response to every change.
+public struct WebLinkWarnings: Codable, Sendable, Equatable {
+    /// Warnings to show now.
+    public let warnings: [WebLinkWarning]
+    /// Live suppressions, for the Notification settings list.
+    public let suppressed: [LinkWarningSuppression]
+
+    public init(warnings: [WebLinkWarning], suppressed: [LinkWarningSuppression]) {
+        self.warnings = warnings
+        self.suppressed = suppressed
+    }
+
+    /// Splits `current` warnings by the live suppressions in `stored`.
+    public static func resolve(current: [WebLinkWarning], stored: [LinkWarningSuppression], now: Date) -> WebLinkWarnings {
+        let live = stored.filter { $0.isLive(currentWarnings: current, now: now) }
+        let visible = current.filter { warning in !live.contains { $0.hides(warning, now: now) } }
+        return WebLinkWarnings(
+            warnings: visible.sorted { $0.gameName.localizedCaseInsensitiveCompare($1.gameName) == .orderedAscending },
+            suppressed: live.sorted { $0.gameName.localizedCaseInsensitiveCompare($1.gameName) == .orderedAscending }
+        )
+    }
+}
+
+/// `POST .../link-warnings/suppress` body. Which campaigns a campaign dismissal
+/// covers is read from the live warning on the server, not from the client.
+public struct WebLinkWarningSuppressRequest: Decodable, Sendable, Equatable {
+    public let gameKey: String
+    public let kind: LinkWarningSuppression.Kind
+}
+
+/// `POST .../link-warnings/restore` body. Omit `gameKey` to restore every game.
+public struct WebLinkWarningRestoreRequest: Decodable, Sendable, Equatable {
+    public let gameKey: String?
 }
 
 public enum WebNotificationError: Error, Equatable, Sendable {
     case unavailable
     case minerNotFound
-    case invalidServer
-    case invalidTopic
-    case ntfyNotConfigured
-    case testRateLimited
-    case delivery(NtfyError)
+    case warningNotFound
 
     public var response: HTTPResponse {
         switch self {
@@ -302,28 +219,19 @@ public enum WebNotificationError: Error, Equatable, Sendable {
             return .error(code: "notifications_unavailable", message: "Notification settings aren't available on this SwiftMiner.", statusCode: 503)
         case .minerNotFound:
             return .error(code: "miner_not_found", message: "This miner is no longer connected.", statusCode: 404)
-        case .invalidServer:
-            return .error(code: "invalid_ntfy_server", message: "Use an https:// ntfy server, or http:// only for one on your local network.", statusCode: 400)
-        case .invalidTopic:
-            return .error(code: "invalid_ntfy_topic", message: "Topics are 1–64 letters, numbers, hyphens or underscores.", statusCode: 400)
-        case .ntfyNotConfigured:
-            return .error(code: "ntfy_not_configured", message: "Turn on ntfy and save a topic before sending a test.", statusCode: 409)
-        case .testRateLimited:
-            return .error(code: "test_rate_limited", message: "Wait a few seconds before sending another test.", statusCode: 429)
-        case .delivery(.unauthorized):
-            return .error(code: "ntfy_unauthorized", message: "The ntfy server rejected the access token.", statusCode: 502)
-        case .delivery(.rejected(let status)):
-            return .error(code: "ntfy_delivery_failed", message: "The ntfy server refused the message (HTTP \(status)).", statusCode: 502)
-        case .delivery(.unreachable):
-            return .error(code: "ntfy_unreachable", message: "The ntfy server couldn't be reached.", statusCode: 502)
+        case .warningNotFound:
+            return .error(code: "warning_not_found", message: "That warning is no longer showing.", statusCode: 404)
         }
     }
 }
 
-/// Implemented by the host app, which owns the preferences and the Keychain.
+/// Implemented by the host app, which owns the preferences and the live
+/// campaign state the link warnings come from.
 /// Callers must already have verified the viewer may manage `accountId`.
 public protocol WebNotificationProvider: Sendable {
     func notificationSettings(accountId: String) async throws(WebNotificationError) -> WebNotificationSettings
     func updateNotificationSettings(accountId: String, _ update: WebNotificationSettingsUpdate) async throws(WebNotificationError) -> WebNotificationSettings
-    func sendTestNotification(accountId: String) async throws(WebNotificationError)
+    func linkWarnings(accountId: String) async throws(WebNotificationError) -> WebLinkWarnings
+    func suppressLinkWarning(accountId: String, _ request: WebLinkWarningSuppressRequest) async throws(WebNotificationError) -> WebLinkWarnings
+    func restoreLinkWarnings(accountId: String, gameKey: String?) async throws(WebNotificationError) -> WebLinkWarnings
 }

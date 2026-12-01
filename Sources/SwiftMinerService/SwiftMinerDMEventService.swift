@@ -16,26 +16,27 @@ public actor SwiftMinerDMEventService {
     /// how a DM ends up with no button rather than a broken one.
     private var portal: SwiftMinerPortalLink?
 
-    /// Decides, per account and event, whether a DM and/or an ntfy push goes
-    /// out. Nil keeps the original behaviour: a DM whenever there is a
-    /// Discord owner. `event` is nil for courtesy messages (welcome back) that
-    /// have no user toggle and are never pushed to ntfy.
-    public typealias NotificationRouter = @Sendable (_ accountId: String?, _ event: MinerNotificationEvent?) async -> MinerNotificationRouting
-    private var router: NotificationRouter?
-    private let ntfy: NtfyClient
+    /// Decides, per account and event, whether the owner wants a DM. Nil
+    /// keeps the original behaviour: a DM whenever there is a Discord owner.
+    /// `event` is nil for courtesy messages (welcome back) that have no user
+    /// toggle.
+    public typealias NotificationFilter = @Sendable (_ accountId: String?, _ event: MinerNotificationEvent?) async -> Bool
+    private var filter: NotificationFilter?
 
     // MARK: - Dedup State (lightweight, event-side only)
 
-    /// Campaign IDs we've already notified for (session-scoped). Campaigns stay completed.
+    /// `recipient|campaignId` we've already notified for (session-scoped).
+    /// Campaigns stay completed. Keyed per recipient, as SwiftBot dedupes on
+    /// `discordUserId|eventId`, so one owner's DM never suppresses another's.
     private var notifiedCampaignIds: Set<String> = []
 
-    /// Campaign IDs we've already announced as newly detected (session-scoped).
+    /// `recipient|campaignId` already announced as newly detected (session-scoped).
     private var detectedCampaignIds: Set<String> = []
 
     /// Account IDs → last auth-failure notification time
     private var lastAuthFailure: [String: Date] = [:]
 
-    /// Game names (lowercased) → last link-warning notification time
+    /// `recipient|game name (lowercased)` → last link-warning notification time
     private var lastLinkWarning: [String: Date] = [:]
 
     /// Account IDs → last welcome-back notification time
@@ -53,14 +54,13 @@ public actor SwiftMinerDMEventService {
 
     // MARK: - Init
 
-    public init(connectionService: any SwiftBotConnectionService, portalBase: String? = nil, ntfy: NtfyClient = NtfyClient()) {
+    public init(connectionService: any SwiftBotConnectionService, portalBase: String? = nil) {
         self.connectionService = connectionService
         self.portal = SwiftMinerPortalLink(base: portalBase)
-        self.ntfy = ntfy
     }
 
-    public func setNotificationRouter(_ router: NotificationRouter?) {
-        self.router = router
+    public func setNotificationFilter(_ filter: NotificationFilter?) {
+        self.filter = filter
     }
 
     /// Point future DMs at a different portal origin (or none).
@@ -81,10 +81,8 @@ public actor SwiftMinerDMEventService {
         discordUserId: String?,
         priorityGames: [String]
     ) async {
-        let routing = await route(accountId: accountId, event: .campaignClaimed, discordUserId: discordUserId)
-        guard routing != .none else { return }
-        guard !notifiedCampaignIds.contains(campaignId) else { return }
-        notifiedCampaignIds.insert(campaignId)
+        guard let discordUserId = await recipient(accountId: accountId, event: .campaignClaimed, discordUserId: discordUserId) else { return }
+        guard notifiedCampaignIds.insert("\(discordUserId)|\(campaignId)").inserted else { return }
 
         let request = SwiftBotDMRequest(
             messageType: .campaignCompleted,
@@ -103,14 +101,8 @@ public actor SwiftMinerDMEventService {
             campaignId: campaignId
         )
 
-        let push = NtfyMessage(
-            title: "\(gameName ?? "Campaign") complete",
-            body: [minerDisplayName, "All rewards claimed for \(campaignName)."].compactMap { $0 }.joined(separator: ": "),
-            tags: ["tada"],
-            click: portal?.drops
-        )
         dmEventLogger.info("Emitting campaignCompleted campaign=\(campaignName)")
-        await deliver(request, push, to: discordUserId, routing: routing)
+        _ = await connectionService.sendEventDM(to: discordUserId, request: request)
     }
 
     public func emitReauthRequired(
@@ -119,8 +111,7 @@ public actor SwiftMinerDMEventService {
         twitchUsername: String?,
         priorityGames: [String]
     ) async {
-        let routing = await route(accountId: accountId, event: .signInRequired, discordUserId: discordUserId)
-        guard routing != .none else { return }
+        guard let discordUserId = await recipient(accountId: accountId, event: .signInRequired, discordUserId: discordUserId) else { return }
         guard !isRecentlyNotified(key: accountId, map: &lastAuthFailure, cooldown: authFailureCooldown) else { return }
 
         let request = SwiftBotDMRequest(
@@ -135,15 +126,8 @@ public actor SwiftMinerDMEventService {
             helpURL: SwiftMinerHelpLink.url(for: .connectionExpired)
         )
 
-        let push = NtfyMessage(
-            title: "Sign in to Twitch again",
-            body: "\(twitchUsername ?? "Your miner") stopped mining because its Twitch sign-in expired.",
-            priority: .high,
-            tags: ["warning"],
-            click: portal?.accountConnection
-        )
         dmEventLogger.info("Emitting reauth")
-        await deliver(request, push, to: discordUserId, routing: routing)
+        _ = await connectionService.sendEventDM(to: discordUserId, request: request)
     }
 
     /// `awaitingDelivery` means the blocked campaigns are fully claimed, so the
@@ -157,10 +141,9 @@ public actor SwiftMinerDMEventService {
         priorityGames: [String],
         awaitingDelivery: Bool = false
     ) async {
-        let routing = await route(accountId: accountId, event: .accountLinking, discordUserId: discordUserId)
-        guard routing != .none else { return }
+        guard let discordUserId = await recipient(accountId: accountId, event: .accountLinking, discordUserId: discordUserId) else { return }
         let key = gameName.lowercased()
-        guard !isRecentlyNotified(key: key, map: &lastLinkWarning, cooldown: linkWarningCooldown) else { return }
+        guard !isRecentlyNotified(key: "\(discordUserId)|\(key)", map: &lastLinkWarning, cooldown: linkWarningCooldown) else { return }
 
         let issueKind: SwiftBotIssueKind = awaitingDelivery
             ? .accountLinkDeliveryPending
@@ -182,17 +165,8 @@ public actor SwiftMinerDMEventService {
             helpURL: SwiftMinerHelpLink.url(for: issueKind)
         )
 
-        let push = NtfyMessage(
-            title: "Link your \(gameName) account",
-            body: awaitingDelivery
-                ? "Rewards for \(gameName) are claimed but can't be delivered until the game account is linked on Twitch."
-                : "\(gameName) drops can't be earned until the game account is linked on Twitch.",
-            priority: .high,
-            tags: ["link"],
-            click: portal?.campaigns
-        )
         dmEventLogger.info("Emitting prioritisedGameNeedsLinking game=\(gameName)")
-        await deliver(request, push, to: discordUserId, routing: routing)
+        _ = await connectionService.sendEventDM(to: discordUserId, request: request)
     }
 
     public func emitWelcomeBack(
@@ -201,8 +175,7 @@ public actor SwiftMinerDMEventService {
         twitchUsername: String?,
         priorityGames: [String]
     ) async {
-        let routing = await route(accountId: accountId, event: nil, discordUserId: discordUserId)
-        guard routing != .none else { return }
+        guard let discordUserId = await recipient(accountId: accountId, event: nil, discordUserId: discordUserId) else { return }
         guard !isRecentlyNotified(key: accountId, map: &lastWelcomeBack, cooldown: welcomeBackCooldown) else { return }
 
         let request = SwiftBotDMRequest(
@@ -216,7 +189,7 @@ public actor SwiftMinerDMEventService {
         )
 
         dmEventLogger.info("Emitting welcomeBack")
-        await deliver(request, nil, to: discordUserId, routing: routing)
+        _ = await connectionService.sendEventDM(to: discordUserId, request: request)
     }
 
     public func emitCampaignDetected(
@@ -230,10 +203,8 @@ public actor SwiftMinerDMEventService {
         discordUserId: String?,
         priorityGames: [String]
     ) async {
-        let routing = await route(accountId: accountId, event: .campaignDetected, discordUserId: discordUserId)
-        guard routing != .none else { return }
-        guard !detectedCampaignIds.contains(campaignId) else { return }
-        detectedCampaignIds.insert(campaignId)
+        guard let discordUserId = await recipient(accountId: accountId, event: .campaignDetected, discordUserId: discordUserId) else { return }
+        guard detectedCampaignIds.insert("\(discordUserId)|\(campaignId)").inserted else { return }
 
         let request = SwiftBotDMRequest(
             messageType: .campaignDetected,
@@ -252,14 +223,8 @@ public actor SwiftMinerDMEventService {
             campaignId: campaignId
         )
 
-        let push = NtfyMessage(
-            title: "New \(gameName) campaign",
-            body: "\(campaignName) is live.",
-            tags: ["sparkles"],
-            click: portal?.campaign(id: campaignId) ?? portal?.campaigns
-        )
         dmEventLogger.info("Emitting campaignDetected campaign=\(campaignName)")
-        await deliver(request, push, to: discordUserId, routing: routing)
+        _ = await connectionService.sendEventDM(to: discordUserId, request: request)
     }
 
     public func emitAccountActionRequired(
@@ -271,8 +236,7 @@ public actor SwiftMinerDMEventService {
         issueKind: SwiftBotIssueKind = .unknown,
         campaignId: String? = nil
     ) async {
-        let routing = await route(accountId: accountId, event: .signInRequired, discordUserId: discordUserId)
-        guard routing != .none else { return }
+        guard let discordUserId = await recipient(accountId: accountId, event: .signInRequired, discordUserId: discordUserId) else { return }
         guard !isRecentlyNotified(key: accountId, map: &lastAccountActionRequired, cooldown: accountActionCooldown) else { return }
 
         let request = SwiftBotDMRequest(
@@ -293,43 +257,18 @@ public actor SwiftMinerDMEventService {
             helpURL: SwiftMinerHelpLink.url(for: issueKind)
         )
 
-        let push = NtfyMessage(
-            title: "\(twitchUsername ?? "Your miner") needs attention",
-            body: reason,
-            priority: .high,
-            tags: ["warning"],
-            click: campaignId.flatMap { portal?.campaign(id: $0) } ?? portal?.miner(accountId: accountId) ?? portal?.dashboard
-        )
         dmEventLogger.info("Emitting accountActionRequired reason=\(reason)")
-        await deliver(request, push, to: discordUserId, routing: routing)
+        _ = await connectionService.sendEventDM(to: discordUserId, request: request)
     }
 
     // MARK: - Delivery
 
-    /// What to send, with Discord dropped when there is no owner to DM.
-    private func route(accountId: String?, event: MinerNotificationEvent?, discordUserId: String?) async -> MinerNotificationRouting {
-        var routing = await router?(accountId, event) ?? .discordOnly
-        if discordUserId == nil { routing.discord = false }
-        if event == nil { routing.ntfy = nil }
-        return routing
-    }
-
-    private func deliver(
-        _ request: SwiftBotDMRequest,
-        _ push: NtfyMessage?,
-        to discordUserId: String?,
-        routing: MinerNotificationRouting
-    ) async {
-        if routing.discord, let discordUserId {
-            _ = await connectionService.sendEventDM(to: discordUserId, request: request)
-        }
-        if let destination = routing.ntfy, let push {
-            do {
-                try await ntfy.send(push, to: destination)
-            } catch {
-                dmEventLogger.error("ntfy delivery failed: \(String(describing: error), privacy: .public)")
-            }
-        }
+    /// The Discord user to DM, or nil when there is no owner or the owner
+    /// turned this event off.
+    private func recipient(accountId: String?, event: MinerNotificationEvent?, discordUserId: String?) async -> String? {
+        guard let discordUserId else { return nil }
+        if let filter, !(await filter(accountId, event)) { return nil }
+        return discordUserId
     }
 
     // MARK: - Dedup Helpers

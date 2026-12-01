@@ -27,8 +27,6 @@ public enum SecretStore {
         case swiftMinerAPIKey
         case webDashboardTwitchClientSecret
         case webDashboardDiscordClientSecret
-        /// JSON `[accountId: token]` for each miner's ntfy access token.
-        case ntfyAccessTokens
     }
 
     private static let logger = Logger.storage

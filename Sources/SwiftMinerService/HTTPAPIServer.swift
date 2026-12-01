@@ -122,6 +122,8 @@ struct HTTPRequestFramer {
     private var expectedBodyBytes: Int?
     private var requestLine: String?
     private var headers: [String: String] = [:]
+    private var headerEnd = 0
+    private var isChunked = false
 
     init(
         maximumHeaderBytes: Int = Self.defaultMaximumHeaderBytes,
@@ -145,6 +147,7 @@ struct HTTPRequestFramer {
             guard headerRange.upperBound <= maximumHeaderBytes else {
                 throw HTTPRequestFramingError.headersTooLarge
             }
+            headerEnd = headerRange.upperBound
             guard let headerString = String(
                 data: buffer.subdata(in: 0..<headerRange.upperBound),
                 encoding: .utf8
@@ -170,13 +173,29 @@ struct HTTPRequestFramer {
                 headers[key] = value
             }
 
-            // Chunked request bodies are intentionally unsupported by this small
-            // dashboard server. Reject them instead of interpreting the request as
-            // bodyless and leaving ambiguous bytes for a proxy or later parser.
-            guard headers["transfer-encoding"] == nil else {
-                throw HTTPRequestFramingError.malformedHeaders
+            // A proxy in front of the dashboard (the Cloudflare tunnel) re-sends a
+            // body of unknown length, such as an empty POST from Chromium over
+            // HTTP/2, as `Transfer-Encoding: chunked`. Only plain `chunked` is
+            // understood, and never alongside Content-Length, so the framing of a
+            // request can't be read two ways.
+            if let transferEncoding = headers["transfer-encoding"] {
+                guard transferEncoding.lowercased() == "chunked", headers["content-length"] == nil else {
+                    throw HTTPRequestFramingError.malformedHeaders
+                }
+                bodyStart = headerRange.upperBound
+                isChunked = true
             }
+        }
 
+        if isChunked, let bodyStart {
+            guard let body = try decodeChunkedBody(from: bodyStart) else { return nil }
+            var framedHeaders = headers
+            framedHeaders["transfer-encoding"] = nil
+            framedHeaders["content-length"] = String(body.count)
+            return HTTPRequestFrame(requestLine: requestLine, headers: framedHeaders, body: body)
+        }
+
+        if bodyStart == nil {
             let contentLength: Int
             if let rawLength = headers["content-length"] {
                 guard let parsed = Int(rawLength), parsed >= 0 else {
@@ -190,7 +209,7 @@ struct HTTPRequestFramer {
                 throw HTTPRequestFramingError.bodyTooLarge
             }
 
-            bodyStart = headerRange.upperBound
+            bodyStart = headerEnd
             expectedBodyBytes = contentLength
         }
 
@@ -204,6 +223,66 @@ struct HTTPRequestFramer {
             headers: headers,
             body: buffer.subdata(in: bodyStart..<bodyEnd)
         )
+    }
+
+    /// The decoded body once the terminating chunk and trailers have arrived,
+    /// or nil while more bytes are needed. Chunk extensions and trailer fields
+    /// are read past and dropped.
+    private func decodeChunkedBody(from start: Int) throws -> Data? {
+        let crlf = Data("\r\n".utf8)
+        let maximumLineBytes = 1024
+        // Chunk framing and trailers cost bytes the decoded size doesn't count;
+        // cap the raw stream too so a trickle of tiny chunks can't grow it forever.
+        guard buffer.count - start <= maximumBodyBytes * 2 + 64 * 1024 else {
+            throw HTTPRequestFramingError.bodyTooLarge
+        }
+        var body = Data()
+        var cursor = start
+
+        func line(at index: Int) throws -> (text: String, next: Int)? {
+            guard let end = buffer.range(of: crlf, in: index..<buffer.count) else {
+                if buffer.count - index > maximumLineBytes { throw HTTPRequestFramingError.malformedHeaders }
+                return nil
+            }
+            guard end.lowerBound - index <= maximumLineBytes,
+                  let text = String(data: buffer.subdata(in: index..<end.lowerBound), encoding: .utf8) else {
+                throw HTTPRequestFramingError.malformedHeaders
+            }
+            return (text, end.upperBound)
+        }
+
+        while true {
+            guard let sizeLine = try line(at: cursor) else { return nil }
+            let sizeText = sizeLine.text.split(separator: ";", maxSplits: 1).first.map {
+                $0.trimmingCharacters(in: .whitespaces)
+            } ?? ""
+            guard !sizeText.isEmpty, sizeText.count <= 8,
+                  sizeText.allSatisfy(\.isHexDigit),
+                  let size = Int(sizeText, radix: 16) else {
+                throw HTTPRequestFramingError.malformedHeaders
+            }
+            cursor = sizeLine.next
+
+            if size == 0 {
+                // Trailer fields, if any, end with an empty line.
+                while true {
+                    guard let trailer = try line(at: cursor) else { return nil }
+                    cursor = trailer.next
+                    if trailer.text.isEmpty { return body }
+                }
+            }
+
+            guard body.count + size <= maximumBodyBytes else {
+                throw HTTPRequestFramingError.bodyTooLarge
+            }
+            guard buffer.count >= cursor + size + crlf.count else { return nil }
+            body.append(buffer.subdata(in: cursor..<(cursor + size)))
+            cursor += size
+            guard buffer.subdata(in: cursor..<(cursor + crlf.count)) == crlf else {
+                throw HTTPRequestFramingError.malformedHeaders
+            }
+            cursor += crlf.count
+        }
     }
 }
 

@@ -237,82 +237,40 @@ final class SwiftMinerDMEventServiceTests: XCTestCase {
 
 extension SwiftMinerDMEventServiceTests {
     private func makeService(
-        router: SwiftMinerDMEventService.NotificationRouter?
-    ) async -> (SwiftMinerDMEventService, RecordingConnectionService, NtfyRecorder) {
+        filter: SwiftMinerDMEventService.NotificationFilter?
+    ) async -> (SwiftMinerDMEventService, RecordingConnectionService) {
         let connection = RecordingConnectionService()
-        let recorder = NtfyRecorder()
-        let client = NtfyClient(transport: { request in
-            await recorder.record(request)
-            return (Data(), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
-        })
-        let service = SwiftMinerDMEventService(connectionService: connection, portalBase: "https://swiftminer.example.com", ntfy: client)
-        await service.setNotificationRouter(router)
-        return (service, connection, recorder)
+        let service = SwiftMinerDMEventService(connectionService: connection, portalBase: "https://swiftminer.example.com")
+        await service.setNotificationFilter(filter)
+        return (service, connection)
     }
 
-    private static let ntfy = NtfyDestination(server: URL(string: "https://ntfy.sh")!, topic: "swiftminer-test", token: nil)
+    private func completed(_ service: SwiftMinerDMEventService, campaign: String = "c1", account: String = "a1", owner: String? = "d1") async {
+        await service.emitCampaignCompleted(
+            campaignId: campaign, campaignName: "Launch", gameName: "THE FINALS", gameId: nil, gameArtworkURL: nil,
+            accountId: account, minerDisplayName: "miner", discordUserId: owner, priorityGames: []
+        )
+    }
 
     func testDisabledEventSendsNothingAndDoesNotConsumeDedup() async {
-        let (service, connection, recorder) = await makeService(router: { _, event in
-            event == .campaignClaimed ? .none : .discordOnly
-        })
-        await service.emitCampaignCompleted(
-            campaignId: "c1", campaignName: "Launch", gameName: "THE FINALS", gameId: nil, gameArtworkURL: nil,
-            accountId: "a1", minerDisplayName: "miner", discordUserId: "d1", priorityGames: []
-        )
+        let (service, connection) = await makeService(filter: { _, event in event != .campaignClaimed })
+        await completed(service)
         let sentWhileOff = await connection.sentRequests.count
-        let pushedWhileOff = await recorder.count
         XCTAssertEqual(sentWhileOff, 0)
-        XCTAssertEqual(pushedWhileOff, 0)
 
         // Turning it back on still announces the campaign: the skipped event
         // did not mark it as already notified.
-        await service.setNotificationRouter { _, _ in .discordOnly }
-        await service.emitCampaignCompleted(
-            campaignId: "c1", campaignName: "Launch", gameName: "THE FINALS", gameId: nil, gameArtworkURL: nil,
-            accountId: "a1", minerDisplayName: "miner", discordUserId: "d1", priorityGames: []
-        )
+        await service.setNotificationFilter { _, _ in true }
+        await completed(service)
         let sentAfter = await connection.sentRequests.count
         XCTAssertEqual(sentAfter, 1)
     }
 
-    func testOwnerWithoutDiscordStillGetsNtfy() async throws {
-        let (service, connection, recorder) = await makeService(router: { _, _ in
-            MinerNotificationRouting(discord: true, ntfy: Self.ntfy)
-        })
-        await service.emitPrioritisedGameNeedsLinking(
-            gameName: "Marvel Rivals", gameId: nil, accountId: "a1", minerDisplayName: "miner",
-            discordUserId: nil, priorityGames: []
-        )
-        let sent = await connection.sentRequests.count
-        XCTAssertEqual(sent, 0, "No Discord owner, so no DM")
-        let bodies = await recorder.payloads.compactMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
-        XCTAssertEqual(bodies.count, 1)
-        XCTAssertEqual(bodies.first?["topic"] as? String, "swiftminer-test")
-        XCTAssertEqual(bodies.first?["title"] as? String, "Link your Marvel Rivals account")
-        XCTAssertEqual(bodies.first?["priority"] as? Int, 4)
-        XCTAssertEqual(bodies.first?["click"] as? String, "https://swiftminer.example.com/app#/campaigns")
-    }
-
-    func testDiscordTurnedOffSendsOnlyNtfy() async {
-        let (service, connection, recorder) = await makeService(router: { _, _ in
-            MinerNotificationRouting(discord: false, ntfy: Self.ntfy)
-        })
-        await service.emitCampaignDetected(
-            campaignId: "c9", campaignName: "Season Kickoff", gameName: "Marvel Rivals", gameId: nil, gameArtworkURL: nil,
-            accountId: "a1", minerDisplayName: "miner", discordUserId: "d1", priorityGames: []
-        )
-        let sent = await connection.sentRequests.count
-        let pushed = await recorder.count
-        XCTAssertEqual(sent, 0)
-        XCTAssertEqual(pushed, 1)
-    }
-
-    func testRouterReceivesTheAccountAndEvent() async {
+    func testFilterReceivesTheAccountAndEvent() async {
         let seen = EventLog()
-        let (service, _, _) = await makeService(router: { accountId, event in
+        let (service, _) = await makeService(filter: { accountId, event in
             await seen.append(accountId, event)
-            return .discordOnly
+            return true
         })
         await service.emitReauthRequired(accountId: "a1", discordUserId: "d1", twitchUsername: "miner", priorityGames: [])
         await service.emitAccountActionRequired(accountId: "a2", reason: "stalled", discordUserId: "d2", twitchUsername: "m2", priorityGames: [])
@@ -322,45 +280,44 @@ extension SwiftMinerDMEventServiceTests {
         XCTAssertEqual(entries.map(\.1), [.signInRequired, .signInRequired, nil])
     }
 
-    func testWelcomeBackIsNeverPushedToNtfy() async {
-        let (service, connection, recorder) = await makeService(router: { _, _ in
-            MinerNotificationRouting(discord: true, ntfy: Self.ntfy)
-        })
-        await service.emitWelcomeBack(accountId: "a1", discordUserId: "d1", twitchUsername: "miner", priorityGames: [])
+    func testWithoutAFilterBehaviourIsUnchanged() async {
+        let (service, connection) = await makeService(filter: nil)
+        await completed(service, campaign: "c1")
+        await completed(service, campaign: "c2", owner: nil)
         let sent = await connection.sentRequests.count
-        let pushed = await recorder.count
-        XCTAssertEqual(sent, 1)
-        XCTAssertEqual(pushed, 0)
+        XCTAssertEqual(sent, 1, "A DM when there is a Discord owner, nothing otherwise")
     }
 
-    func testWithoutARouterBehaviourIsUnchanged() async {
-        let (service, connection, recorder) = await makeService(router: nil)
-        await service.emitCampaignCompleted(
-            campaignId: "c1", campaignName: "Launch", gameName: "THE FINALS", gameId: nil, gameArtworkURL: nil,
-            accountId: "a1", minerDisplayName: "miner", discordUserId: "d1", priorityGames: []
-        )
-        await service.emitCampaignCompleted(
-            campaignId: "c2", campaignName: "Other", gameName: "THE FINALS", gameId: nil, gameArtworkURL: nil,
-            accountId: "a1", minerDisplayName: "miner", discordUserId: nil, priorityGames: []
-        )
-        let sent = await connection.sentRequests.count
-        let pushed = await recorder.count
-        XCTAssertEqual(sent, 1, "A DM when there is a Discord owner, nothing otherwise")
-        XCTAssertEqual(pushed, 0)
+    /// Several miners usually work the same campaign. One owner's DM must not
+    /// suppress another's, while one owner is still told once per campaign.
+    func testDedupIsPerRecipient() async {
+        let (service, connection) = await makeService(filter: nil)
+        await completed(service, account: "a1", owner: "d1")
+        await completed(service, account: "a2", owner: "d2")
+        await completed(service, account: "a3", owner: "d1")
+        await completed(service, account: "a4", owner: nil)
+
+        for account in ["a1", "a2", "a3"] {
+            await service.emitCampaignDetected(
+                campaignId: "c9", campaignName: "Kickoff", gameName: "Marvel Rivals", gameId: nil, gameArtworkURL: nil,
+                accountId: account, minerDisplayName: "miner", discordUserId: account == "a2" ? "d2" : "d1", priorityGames: []
+            )
+            await service.emitPrioritisedGameNeedsLinking(
+                gameName: "Marvel Rivals", gameId: nil, accountId: account, minerDisplayName: "miner",
+                discordUserId: account == "a2" ? "d2" : "d1", priorityGames: []
+            )
+        }
+
+        let requests = await connection.sentRequests
+        XCTAssertEqual(requests.filter { $0.messageType == .campaignCompleted }.count, 2)
+        XCTAssertEqual(requests.filter { $0.messageType == .campaignDetected }.count, 2)
+        XCTAssertEqual(requests.filter { $0.messageType == .prioritisedGameNeedsLinking }.count, 2)
     }
 }
 
 private actor EventLog {
     private(set) var entries: [(String?, MinerNotificationEvent?)] = []
     func append(_ accountId: String?, _ event: MinerNotificationEvent?) { entries.append((accountId, event)) }
-}
-
-private actor NtfyRecorder {
-    private(set) var payloads: [Data] = []
-    var count: Int { payloads.count }
-    func record(_ request: URLRequest) {
-        if let data = request.httpBody { payloads.append(data) }
-    }
 }
 
 private actor RecordingConnectionService: SwiftBotConnectionService {

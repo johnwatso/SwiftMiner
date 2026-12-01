@@ -698,7 +698,7 @@ public final class Settings {
     }
 
     /// JSON-encoded `[accountId: MinerNotificationPreferences]`. Accounts with
-    /// no entry use the defaults. ntfy access tokens are kept in the Keychain.
+    /// no entry use the defaults.
     var notificationPreferencesData: String {
         get {
             access(keyPath: \.notificationPreferencesData)
@@ -707,6 +707,21 @@ public final class Settings {
         set {
             withMutation(keyPath: \.notificationPreferencesData) {
                 Self.write("notificationPreferencesData", newValue)
+            }
+        }
+    }
+
+    /// JSON-encoded `[accountId: [LinkWarningSuppression]]`: the dashboard's
+    /// per-miner choices to hide account-link warnings. Display-only, and kept
+    /// apart from `ignoredWarningsData`, which the engine reads.
+    var linkWarningSuppressionsData: String {
+        get {
+            access(keyPath: \.linkWarningSuppressionsData)
+            return Self.read("linkWarningSuppressionsData", default: "{}")
+        }
+        set {
+            withMutation(keyPath: \.linkWarningSuppressionsData) {
+                Self.write("linkWarningSuppressionsData", newValue)
             }
         }
     }
