@@ -473,22 +473,36 @@ extension TwitchAPIClient {
             return campaign
         }
 
-        // Repair the response before it is cached. `detailsCacheTTL` is four hours for a
-        // campaign with no ACL of its own, so a single degraded answer stored here takes the
-        // campaign out of mining for that whole window — and out of the persisted cache too.
-        await recordCampaignDetailsPath(basicCampaign == nil ? "network.noDashboard" : "network.noLinkState")
-        let fetched = try await fetchCampaignDetailsFromNetwork(
-            campaignId: campaignId,
-            userLogin: userLogin
-        )
-        let campaign = reconcilingCampaign(fetched, cacheKey: cacheKey)
-        cacheCampaignDetailsForAccount(campaign, cacheKey: cacheKey)
-        await SharedTwitchLookupCache.shared.storeCampaignMetadata(
-            Self.sharedCampaignMetadata(from: campaign),
-            key: sharedKey,
-            ttl: sharedMetadataTTL(for: campaign)
-        )
-        return campaign
+        // A dashboard that omits link state still requires this account's own response.
+        // Concurrent callers on this client can share it without borrowing another viewer's
+        // eligibility, progress, or claims. Install the task before the first actor hop.
+        if let pending = campaignDetailsLookups[cacheKey] {
+            await recordCampaignDetailsPath("accountInFlight")
+            return try await pending.task.value
+        }
+        let lookupID = UUID()
+        let task = Task { [self] in
+            await recordCampaignDetailsPath(basicCampaign == nil ? "network.noDashboard" : "network.noLinkState")
+            let fetched = try await fetchCampaignDetailsFromNetwork(
+                campaignId: campaignId,
+                userLogin: userLogin
+            )
+            let campaign = reconcilingCampaign(fetched, cacheKey: cacheKey)
+            cacheCampaignDetailsForAccount(campaign, cacheKey: cacheKey)
+            await SharedTwitchLookupCache.shared.storeCampaignMetadata(
+                Self.sharedCampaignMetadata(from: campaign),
+                key: sharedKey,
+                ttl: sharedMetadataTTL(for: campaign)
+            )
+            return campaign
+        }
+        campaignDetailsLookups[cacheKey] = CampaignDetailsLookup(id: lookupID, task: task)
+        defer {
+            if campaignDetailsLookups[cacheKey]?.id == lookupID {
+                campaignDetailsLookups[cacheKey] = nil
+            }
+        }
+        return try await task.value
     }
 
     /// Whether a cached entry stored while its campaign was unlinked is about to be served as

@@ -251,12 +251,14 @@ private final class FirstResultGate: @unchecked Sendable {
 /// If the endpoint is withdrawn entirely, the observable effect is a permanent outage
 /// incident on every miner, not a silent regression.
 public actor PubSubClient: NSObject {
+    private let lifecycleToken = RuntimeLifecycleDiagnostics.shared.track(.pubSubClient)
     /// Twitch's legacy PubSub edge. Named rather than inlined so the one place that pins
     /// SwiftMiner to retiring infrastructure is greppable.
     public static let endpoint = URL(string: "wss://pubsub-edge.twitch.tv/v1")!
     private let url = PubSubClient.endpoint
     private let socketFactory: PubSubSocketFactory
     private var socket: (any PubSubSocket)?
+    private var socketLifetime: RuntimeLifecycleDiagnostics.Token?
     private var isConnected = false
     /// Topics the caller wants to remain subscribed to across socket reconnects.
     private var activeTopics: Set<String> = []
@@ -607,6 +609,7 @@ public actor PubSubClient: NSObject {
 
         let newSocket = socketFactory(url)
         socket = newSocket
+        socketLifetime = RuntimeLifecycleDiagnostics.shared.track(.pubSubSocket)
         newSocket.resume()
         isConnected = true
 
@@ -639,6 +642,7 @@ public actor PubSubClient: NSObject {
         failAllPendingTopicResponses(with: PubSubError.notConnected)
         socket?.cancel()
         socket = nil
+        socketLifetime = nil
         isConnected = false
         submittedTopics.removeAll()
 
@@ -646,7 +650,9 @@ public actor PubSubClient: NSObject {
     }
 
     private func startListening(generation: UInt64) {
+        let pubSubReceiveLifetime = RuntimeLifecycleDiagnostics.shared.track(.pubSubReceive)
         listenTask = Task {
+            defer { pubSubReceiveLifetime.finish() }
             while !Task.isCancelled {
                 do {
                     guard let socket else {
@@ -731,7 +737,9 @@ public actor PubSubClient: NSObject {
     }
 
     private func startPingLoop(generation: UInt64) {
+        let pubSubPingLifetime = RuntimeLifecycleDiagnostics.shared.track(.pubSubPing)
         pingTask = Task {
+            defer { pubSubPingLifetime.finish() }
             while !Task.isCancelled {
                 do {
                     try await runtimeClock.sleep(nanoseconds: UInt64(pingInterval * 1_000_000_000))
@@ -762,7 +770,9 @@ public actor PubSubClient: NSObject {
 
     private func startPongTimeout(generation: UInt64) {
         pongTimeoutTask?.cancel()
+        let pubSubPongTimeoutLifetime = RuntimeLifecycleDiagnostics.shared.track(.pubSubPongTimeout)
         pongTimeoutTask = Task {
+            defer { pubSubPongTimeoutLifetime.finish() }
             do {
                 try await runtimeClock.sleep(nanoseconds: UInt64(pongTimeout * 1_000_000_000))
             } catch {
@@ -816,7 +826,9 @@ public actor PubSubClient: NSObject {
         if disconnected { await onConnectionStateChange?(false) }
         guard reconnectTask == nil else { return }
 
+        let pubSubReconnectLifetime = RuntimeLifecycleDiagnostics.shared.track(.pubSubReconnect)
         reconnectTask = Task { [weak self] in
+            defer { pubSubReconnectLifetime.finish() }
             await self?.runReconnectLoop()
         }
     }

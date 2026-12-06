@@ -55,6 +55,7 @@ public struct StreamStateEvent: Sendable {
 /// try await service.startWatching(userId: "123", channelId: "456")
 /// ```
 public actor DropEventsService {
+    private let lifecycleToken = RuntimeLifecycleDiagnostics.shared.track(.dropEventsService)
 
     // MARK: - Callbacks (set before calling startWatching)
 
@@ -104,9 +105,9 @@ public actor DropEventsService {
     /// Wire up the PubSubClient callback. Call this once after creating the service.
     /// Must be called from an async context before subscribing to any topics.
     public func configure() async {
-        let service = self  // strong capture — actors are Sendable reference types
-        await pubSubClient.setMessageHandler { @Sendable topic, payload in
-            await service.handleMessage(topic: topic, payload: payload)
+        // The service owns the client; its stored callback must not own the service back.
+        await pubSubClient.setMessageHandler { @Sendable [weak self] topic, payload in
+            await self?.handleMessage(topic: topic, payload: payload)
         }
     }
 

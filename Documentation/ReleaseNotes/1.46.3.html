@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SwiftMiner 1.46.3 - Release Notes</title>
-  <meta name="description" content="Release notes for SwiftMiner 1.46.3: per-miner Discord notification choices, quieter account-link reminders, and web dashboard fixes.">
+  <meta name="description" content="Release notes for SwiftMiner 1.46.3: per-miner Discord notification choices, quieter reminders, improved miner cleanup, and better diagnostics.">
   <link rel="canonical" href="https://swiftminer.app/release-notes/1.46.3.html">
   <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
@@ -26,12 +26,13 @@
 <body>
   <main>
     <h1>SwiftMiner 1.46.3</h1>
-    <p class="meta">Version 1.46.3 &middot; Build 2026120120 &middot; Prepared 1 December 2026</p>
-    <p class="intro">SwiftMiner 1.46.3 lets each miner owner choose which Discord messages they get, makes account-link reminders easy to snooze or dismiss from the web dashboard, and fixes two problems with messages and dashboard requests.</p>
+    <p class="meta">Version 1.46.3 &middot; Build 2026120511 &middot; Updated 5 December 2026</p>
+    <p class="intro">SwiftMiner 1.46.3 lets each miner owner choose which Discord messages they get, makes account-link reminders easy to snooze or dismiss from the web dashboard, improves cleanup when miners stop, and adds clearer diagnostics for long-running sessions.</p>
 
     <section>
       <h2>🐝 Bug fixes</h2>
       <ul>
+        <li>Stopping or restarting a miner, or pausing it for sign-in, now closes its real-time event connection and releases background tasks. This prevents old connections and event services from accumulating across miner restarts.</li>
         <li>When miners owned by different people finish the same campaign, each owner now gets their own message. Before, the first message could stop the others from being sent.</li>
         <li>The web dashboard now accepts requests that a proxy or tunnel forwards in chunks, so actions no longer fail when the dashboard is reached that way.</li>
       </ul>
@@ -52,6 +53,15 @@
         <li>The account-link banner in the web dashboard now has a menu for each game: Remind me tomorrow, Dismiss for this campaign, or Don&rsquo;t remind me for this game.</li>
         <li>Each choice can be undone straight away, and hidden reminders are listed in Notification settings so they can be brought back later.</li>
         <li>The person who runs SwiftMiner is now called the host throughout the app and web dashboard, in place of operator.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>🩺 Long-Running Reliability</h2>
+      <ul>
+        <li>Diagnostic exports now show live and peak counts for mining workers, event services, connections, and background loops. Hourly memory readings include worker and connection counts to help identify growth across restarts.</li>
+        <li>Overlapping campaign-detail requests for the same account now share one fetch while keeping each account&rsquo;s progress and eligibility separate.</li>
+        <li>Brief real-time reconnects stay informational in the Activity Log. Sustained outages still raise a warning, and successful subscription recovery clears it.</li>
       </ul>
     </section>
 

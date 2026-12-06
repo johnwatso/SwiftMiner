@@ -178,18 +178,21 @@ extension MinerEngine {
     func startDropEventsWatching(userId: String, channelId: String) async {
         do {
             try await dropEventsService.startWatching(userId: userId, channelId: channelId)
+            noteRealtimeEvents(connected: true)
             log("PubSub watching started for user:\(userId) channel:\(channelId)")
             return
         } catch {
-            log("Failed to start PubSub watching: \(error.localizedDescription). Reconnecting PubSub…")
+            log("[Realtime] Retry: drop-event subscription interrupted: \(error.localizedDescription). Reconnecting PubSub…")
         }
 
         do {
             try await pubSubClient.connect()
             try await dropEventsService.startWatching(userId: userId, channelId: channelId)
+            noteRealtimeEvents(connected: true)
             log("PubSub reconnected; watching started for user:\(userId) channel:\(channelId)")
         } catch {
-            log("PubSub reconnect failed: \(error.localizedDescription). Continuing with polling-only progress detection this cycle.")
+            noteRealtimeEvents(connected: false, detail: error.localizedDescription)
+            log("[Realtime] Polling: reconnect unavailable: \(error.localizedDescription). Continuing with polling-only progress detection this cycle.")
         }
     }
 
@@ -292,6 +295,7 @@ extension MinerEngine {
                 batch.channelIds,
                 limit: batch.channelIds.count
             )
+            noteRealtimeEvents(connected: true)
             reportRestrictedChannelMonitoring(monitored: monitored, requested: channelIds.count)
             return
         } catch {
@@ -301,7 +305,7 @@ extension MinerEngine {
             // approved channel to go live has no watch session, so without a reconnect here a
             // dropped socket leaves it blind to stream-up push for the rest of the session.
             log(
-                "[ChannelSelect]   Could not listen for approved-channel stream-up: "
+                "[Realtime] Retry: approved-channel subscription interrupted: "
                 + "\(error.localizedDescription). Reconnecting PubSub…"
             )
         }
@@ -312,12 +316,14 @@ extension MinerEngine {
                 batch.channelIds,
                 limit: batch.channelIds.count
             )
+            noteRealtimeEvents(connected: true)
             reportRestrictedChannelMonitoring(monitored: monitored, requested: channelIds.count)
         } catch {
+            noteRealtimeEvents(connected: false, detail: error.localizedDescription)
             // Losing the push signal costs promptness, not correctness: the 60s probe still
             // runs, so the wait carries on rather than failing.
             log(
-                "[ChannelSelect]   PubSub reconnect failed: \(error.localizedDescription). "
+                "[Realtime] Polling: reconnect unavailable: \(error.localizedDescription). "
                 + "Falling back to polling for approved-channel stream-up this wait."
             )
         }
@@ -406,7 +412,9 @@ extension MinerEngine {
 
     func startMaintenanceLoop() {
         maintenanceTask?.cancel()
+        let maintenanceLifetime = RuntimeLifecycleDiagnostics.shared.track(.maintenance)
         maintenanceTask = Task { [weak self] in
+            defer { maintenanceLifetime.finish() }
             while !Task.isCancelled {
                 // Wait for 30 minutes
                 do {

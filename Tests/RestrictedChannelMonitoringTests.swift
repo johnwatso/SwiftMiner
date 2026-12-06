@@ -8,6 +8,20 @@ import XCTest
 /// These tests cover the subscription bookkeeping: what is listened to, what is released,
 /// and that the channel being watched is never released by mistake.
 final class RestrictedChannelMonitoringTests: XCTestCase {
+    func testConfiguredServiceIsReleasedWhileClientRemainsAlive() async {
+        let client = PubSubClient(accessToken: "test-token")
+        var service: DropEventsService? = DropEventsService(pubSubClient: client)
+        weak var releasedService = service
+        await service?.configure()
+
+        service = nil
+
+        XCTAssertNil(releasedService, "The client's message callback must not own the service")
+        // A stale callback must also be harmless after its service has gone away.
+        let handler = await client.onMessage
+        await handler?("video-playback-by-id.111", .string("{}"))
+    }
+
     private final class StreamOrderRecorder: @unchecked Sendable {
         private let lock = NSLock()
         private var values: [String] = []

@@ -354,6 +354,133 @@ final class CampaignDetailsPersistenceTests: XCTestCase {
         XCTAssertEqual(second.id, "campaign-1")
         XCTAssertEqual(detailsRequests.value, 1, "the second lookup must be a cache hit")
     }
+
+    func testConcurrentDetailsLookupsForOneAccountShareOneRequest() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer {
+            MockURLProtocol.requestHandler = nil
+            MockURLProtocol.lastRequest = nil
+        }
+
+        let accountId = "193463407"
+        let detailsRequests = LockedCounter()
+        MockURLProtocol.requestHandler = { request in
+            let ok = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            if request.url?.path == "/integrity" {
+                return (ok, Data(#"{"token":"integrity","expiration":4102444800000}"#.utf8))
+            }
+            let body = request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            let variables = body?["variables"] as? [String: Any]
+            detailsRequests.increment()
+            Thread.sleep(forTimeInterval: 0.1)
+            guard variables?["channelLogin"] as? String == accountId else {
+                return (ok, Data(#"{"data":{"user":null}}"#.utf8))
+            }
+            return (ok, Data(#"""
+            {"data":{"user":{"id":"193463407","dropCampaign":{"id":"campaign-1","name":"Season 4 Launch","status":"ACTIVE","timeBasedDrops":[]}}}}
+            """#.utf8))
+        }
+
+        let client = TwitchAPIClient(
+            authService: TwitchAuthService(
+                clientId: TwitchClientIDs.android,
+                tokenStore: InMemoryTokenStore(),
+                urlSession: session
+            ),
+            clientId: TwitchClientIDs.android,
+            session: session,
+            persistsCampaignCaches: false
+        )
+        await client.setAccountId(accountId)
+        await client.setUserLogin(login)
+        await client.updateAccessToken("token")
+
+        let results = try await withThrowingTaskGroup(of: Campaign.self) { group in
+            for _ in 0..<8 {
+                group.addTask { [login] in
+                    try await client.fetchCampaignDetails(campaignId: "campaign-1", userLogin: login)
+                }
+            }
+            var campaigns: [Campaign] = []
+            for try await campaign in group { campaigns.append(campaign) }
+            return campaigns
+        }
+        XCTAssertEqual(results.count, 8)
+        XCTAssertTrue(results.allSatisfy { $0.id == "campaign-1" })
+        let pending = await client.campaignDetailsLookups.count
+        XCTAssertEqual(pending, 0, "Completed lookups must not retain response tasks")
+
+        XCTAssertEqual(detailsRequests.value, 1, "the second lookup must be a cache hit")
+    }
+
+    func testFailedConcurrentLookupsCanBeRetried() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer {
+            MockURLProtocol.requestHandler = nil
+            MockURLProtocol.lastRequest = nil
+        }
+
+        let accountId = "193463407"
+        let detailsRequests = LockedCounter()
+        MockURLProtocol.requestHandler = { request in
+            let ok = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            if request.url?.path == "/integrity" {
+                return (ok, Data(#"{"token":"integrity","expiration":4102444800000}"#.utf8))
+            }
+            let body = request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            let variables = body?["variables"] as? [String: Any]
+            detailsRequests.increment()
+            Thread.sleep(forTimeInterval: 0.1)
+            if detailsRequests.value == 1 {
+                return (ok, Data(#"{"data":{"user":null}}"#.utf8))
+            }
+            guard variables?["channelLogin"] as? String == accountId else {
+                return (ok, Data(#"{"data":{"user":null}}"#.utf8))
+            }
+            return (ok, Data(#"""
+            {"data":{"user":{"id":"193463407","dropCampaign":{"id":"campaign-1","name":"Season 4 Launch","status":"ACTIVE","timeBasedDrops":[]}}}}
+            """#.utf8))
+        }
+
+        let client = TwitchAPIClient(
+            authService: TwitchAuthService(
+                clientId: TwitchClientIDs.android,
+                tokenStore: InMemoryTokenStore(),
+                urlSession: session
+            ),
+            clientId: TwitchClientIDs.android,
+            session: session,
+            persistsCampaignCaches: false
+        )
+        await client.setAccountId(accountId)
+        await client.setUserLogin(login)
+        await client.updateAccessToken("token")
+
+        let failures = await withTaskGroup(of: Bool.self) { group in
+            for _ in 0..<8 {
+                group.addTask { [login] in
+                    do {
+                        _ = try await client.fetchCampaignDetails(campaignId: "campaign-1", userLogin: login)
+                        return false
+                    } catch { return true }
+                }
+            }
+            var results: [Bool] = []
+            for await failure in group { results.append(failure) }
+            return results
+        }
+        XCTAssertEqual(failures.filter { $0 }.count, 8)
+        XCTAssertEqual(detailsRequests.value, 1)
+        let pending = await client.campaignDetailsLookups.count
+        XCTAssertEqual(pending, 0)
+        let retried = try await client.fetchCampaignDetails(campaignId: "campaign-1", userLogin: login)
+        XCTAssertEqual(retried.id, "campaign-1")
+        XCTAssertEqual(detailsRequests.value, 2)
+    }
 }
 
 private final class LockedCounter: @unchecked Sendable {

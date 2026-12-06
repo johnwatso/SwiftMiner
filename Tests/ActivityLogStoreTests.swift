@@ -5,6 +5,18 @@ import SQLite3
 @testable import SwiftMinerCore
 
 final class ActivityLogStoreTests: XCTestCase {
+    func testRoutineRealtimeRetriesStayInformationalEvenWithFailureDetails() {
+        for prefix in ["", "[2026-12-05 11:30:00] "] {
+            for message in [
+                "[Realtime] Retry: drop-event subscription interrupted: Failed to send. Reconnecting PubSub…",
+                "[Realtime] Polling: reconnect unavailable: network failure. Continuing with polling."
+            ] {
+                XCTAssertEqual(NavigationModel.eventLevel(forLogMessage: prefix + message), .info)
+            }
+            XCTAssertEqual(NavigationModel.eventLevel(forLogMessage: prefix + "Warning: Real-time drop events offline for 10m"), .warning)
+        }
+    }
+
 
     func testStreamerNamesDoNotTurnChannelVerificationIntoErrors() {
         let messages = [

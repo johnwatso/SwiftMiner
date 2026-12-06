@@ -158,6 +158,7 @@ public actor PerformanceDiagnostics {
         /// Named event counts, keyed `"<group>.<name>"`. Used where a request count alone
         /// cannot say *why* a request was made — e.g. which cache path served a lookup.
         public let counters: [String: Int]
+        public var lifecycle: [RuntimeLifecycleDiagnostics.Resource: RuntimeLifecycleDiagnostics.Counts] = [:]
     }
 
     private struct RequestAccumulator {
@@ -546,7 +547,8 @@ public actor PerformanceDiagnostics {
             miningCycles: miningCycles,
             transportHosts: transportHosts,
             eventOutbox: outboxSummary,
-            counters: counters
+            counters: counters,
+            lifecycle: RuntimeLifecycleDiagnostics.shared.snapshot()
         )
     }
 
@@ -627,5 +629,87 @@ public actor PerformanceDiagnostics {
         if samples.count > limit {
             samples.removeFirst(samples.count - limit)
         }
+    }
+}
+
+/// Process-lifetime counts, independent of performance resets. Tokens never retain the
+/// resource being measured, and fixed resource kinds keep storage bounded during soak runs.
+public final class RuntimeLifecycleDiagnostics: @unchecked Sendable {
+    public static let shared = RuntimeLifecycleDiagnostics()
+
+    public enum Resource: String, CaseIterable, Sendable {
+        case engine, dropEventsService, pubSubClient, pubSubSocket
+        case miningWorker, eventConsumer, eventTick, maintenance
+        case pubSubReceive, pubSubPing, pubSubPongTimeout, pubSubReconnect
+    }
+
+    public struct Counts: Sendable, Equatable {
+        public var created = 0
+        public var released = 0
+        public var peak = 0
+        public var active: Int { created - released }
+    }
+
+    public struct Usage: Sendable, Equatable {
+        public let engines: Int
+        public let workers: Int
+        public let sockets: Int
+        public let pubSubTasks: Int
+    }
+
+    public final class Token: @unchecked Sendable {
+        private let owner: RuntimeLifecycleDiagnostics
+        private let resource: Resource
+        private let lock = NSLock()
+        private var finished = false
+
+        fileprivate init(owner: RuntimeLifecycleDiagnostics, resource: Resource) {
+            self.owner = owner
+            self.resource = resource
+        }
+
+        public func finish() {
+            lock.withLock {
+                guard !finished else { return }
+                finished = true
+                owner.release(resource)
+            }
+        }
+
+        deinit { finish() }
+    }
+
+    private let lock = NSLock()
+    private var counts: [Resource: Counts] = [:]
+
+    public init() {}
+
+    public func track(_ resource: Resource) -> Token {
+        lock.withLock {
+            var value = counts[resource, default: Counts()]
+            value.created += 1
+            value.peak = max(value.peak, value.active)
+            counts[resource] = value
+        }
+        return Token(owner: self, resource: resource)
+    }
+
+    private func release(_ resource: Resource) {
+        lock.withLock { counts[resource, default: Counts()].released += 1 }
+    }
+
+    public func snapshot() -> [Resource: Counts] {
+        lock.withLock { counts }
+    }
+
+    public func usage() -> Usage {
+        let values = snapshot()
+        return Usage(
+            engines: values[.engine]?.active ?? 0,
+            workers: values[.miningWorker]?.active ?? 0,
+            sockets: values[.pubSubSocket]?.active ?? 0,
+            pubSubTasks: [.pubSubReceive, .pubSubPing, .pubSubPongTimeout, .pubSubReconnect]
+                .reduce(0) { $0 + (values[$1]?.active ?? 0) }
+        )
     }
 }

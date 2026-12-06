@@ -344,6 +344,11 @@ public actor TwitchAPIClient {
         let expiresAt: Date
     }
 
+    struct CampaignDetailsLookup {
+        let id: UUID
+        let task: Task<Campaign, Error>
+    }
+    var campaignDetailsLookups: [String: CampaignDetailsLookup] = [:]
     var campaignDetailsByKey: [String: CampaignDetailsCacheEntry] = [:]
     var campaignLinkStateByKey: [String: CampaignLinkStateEntry] = [:]
     struct DropCampaignRefresh {

@@ -1,6 +1,7 @@
 import AppKit
 import Darwin
 import Foundation
+import SwiftMinerCore
 
 /// Cheap, self-contained sampler for this process's own CPU time and memory
 /// footprint using Mach `task_info`. Each call is a couple of syscalls and
@@ -88,6 +89,7 @@ final class ResourceUsageMonitor {
         /// Whether a user window was on screen. Opening the window loads artwork and builds
         /// the view hierarchy, so footprint changes are only comparable within the same state.
         var windowVisible: Bool? = nil
+        var lifecycleUsage: RuntimeLifecycleDiagnostics.Usage? = nil
     }
 
     nonisolated struct Diagnostics: Sendable, Equatable {
@@ -185,16 +187,20 @@ final class ResourceUsageMonitor {
                             snapshot.averageCPUPercent, snapshot.peakCPUPercent))
         lines.append(String(format: "# memory_mb avg: %.2f, peak: %.2f",
                             mb(snapshot.averageMemoryBytes), mb(snapshot.peakMemoryBytes)))
-        lines.append("timestamp,cpu_percent,memory_mb,heap_mb,window_open")
+        lines.append("timestamp,cpu_percent,memory_mb,heap_mb,window_open,engines,workers,sockets,pubsub_tasks")
         for sample in history {
             let heap = sample.heapBytes.map { String(format: "%.2f", mb($0)) } ?? ""
             let window = sample.windowVisible.map { $0 ? "1" : "0" } ?? ""
-            lines.append(String(format: "%@,%.2f,%.2f,%@,%@",
+            let lifecycle = sample.lifecycleUsage.map {
+                "\($0.engines),\($0.workers),\($0.sockets),\($0.pubSubTasks)"
+            } ?? ",,,"
+            lines.append(String(format: "%@,%.2f,%.2f,%@,%@,%@",
                                 formatter.string(from: sample.timestamp),
                                 sample.cpuPercent,
                                 mb(sample.memoryBytes),
                                 heap,
-                                window))
+                                window,
+                                lifecycle))
         }
         return lines.joined(separator: "\n") + "\n"
     }
@@ -295,7 +301,8 @@ final class ResourceUsageMonitor {
             cpuPercent: cpuPercent,
             memoryBytes: memory,
             heapBytes: ProcessResourceSampler.mallocHeapInUseBytes(),
-            windowVisible: NSApp?.windows.contains { $0.canBecomeMain && $0.isVisible && !$0.isMiniaturized }
+            windowVisible: NSApp?.windows.contains { $0.canBecomeMain && $0.isVisible && !$0.isMiniaturized },
+            lifecycleUsage: RuntimeLifecycleDiagnostics.shared.usage()
         ))
         if history.count > maxHistory {
             history.removeFirst(history.count - maxHistory)

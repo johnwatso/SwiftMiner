@@ -394,6 +394,9 @@ enum LogExporter {
                 if let visible = sample.windowVisible {
                     out += " window=\(visible ? "open" : "closed")"
                 }
+                if let usage = sample.lifecycleUsage {
+                    out += " engines=\(usage.engines) workers=\(usage.workers) sockets=\(usage.sockets) pubSubTasks=\(usage.pubSubTasks)"
+                }
                 out += "\n"
             }
         }
@@ -413,6 +416,11 @@ enum LogExporter {
         var out = "Runtime metrics: collectedSince=\(formatter.string(from: performance.collectionStartedAt))"
         out += " duration=\(formatDuration(collectionDuration))"
         out += " generated=\(formatter.string(from: performance.generatedAt))\n"
+        out += "Lifecycle (since process launch):\n"
+        for resource in RuntimeLifecycleDiagnostics.Resource.allCases {
+            guard let counts = performance.lifecycle[resource] else { continue }
+            out += "  \(resource.rawValue): active=\(counts.active) created=\(counts.created) released=\(counts.released) peak=\(counts.peak)\n"
+        }
         out += "Workload phases:\n"
         out += renderWorkloadPhase(
             "startup (first \(formatDuration(performance.startupWindowSeconds)))",

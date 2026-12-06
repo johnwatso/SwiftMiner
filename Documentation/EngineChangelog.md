@@ -27,6 +27,7 @@ lifecycle API; the watch loop, channel selection, drop progress, claiming,
 campaign warnings, events, callbacks, and UI projections each live in their own
 `MinerEngine+*` file.
 
+- **4.49** · 2026-12-05 · `uncommitted` — Release real-time event sockets and background tasks when a miner stops or pauses for sign-in, and break the event-service retention cycle so replaced miners do not leave transports behind. Add bounded lifecycle counts alongside memory readings, coalesce concurrent account-specific campaign lookups, and report transient real-time retries quietly while surfacing sustained outages and recovery.
 - **4.48** · 2026-11-28 · `1ac7599` — Respect the live community-points auto-claim preference across all miners, avoiding points polling and bonus claims while disabled, including when disabled during an in-flight poll.
 
 - **4.47** · 2026-11-16 · `a2e5fa4` — A campaign that stops being mineable after a claim is now cleared as the current campaign, so the next refresh no longer logs the "left the candidate set" warning a second time. When a stalled one-channel campaign has no alternative stream, channel selection now says it is staying on that stream as a last resort, instead of the log implying a channel switch.

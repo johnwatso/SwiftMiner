@@ -251,6 +251,21 @@ final class ControlledRuntimeSleeper: @unchecked Sendable {
 }
 
 final class PubSubClientTests: XCTestCase {
+    func testSocketLifecycleCountsBalanceAcrossRepeatedRestarts() async throws {
+        let factory = MockSocketFactory()
+        let client = makeClient(factory: factory)
+        addTeardownBlock { await client.disconnect() }
+        let baseline = RuntimeLifecycleDiagnostics.shared.snapshot()[.pubSubSocket]
+        for _ in 0..<6 {
+            try await client.connect()
+            await client.disconnect()
+        }
+        let counts = RuntimeLifecycleDiagnostics.shared.snapshot()[.pubSubSocket]
+        XCTAssertEqual((counts?.created ?? 0) - (baseline?.created ?? 0), 6)
+        XCTAssertEqual((counts?.released ?? 0) - (baseline?.released ?? 0), 6)
+        XCTAssertEqual(counts?.active ?? 0, baseline?.active ?? 0)
+    }
+
 
     func testCancellingSocketKeepsSharedSessionAvailable() async throws {
         let config = URLSessionConfiguration.ephemeral

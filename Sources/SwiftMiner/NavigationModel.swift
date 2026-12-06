@@ -1227,6 +1227,14 @@ public final class NavigationModel {
     }
 
     nonisolated static func eventLevel(forLogMessage message: String) -> EventLevel {
+        let untimestamped = message.replacingOccurrences(
+            of: #"^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\] "#,
+            with: "", options: .regularExpression
+        )
+        if untimestamped.hasPrefix("[Realtime] Retry:") || untimestamped.hasPrefix("[Realtime] Polling:") {
+            return .info
+        }
+
         let lowercased = message.lowercased()
         if lowercased.contains("\u{26A0}\u{FE0F}")
             || lowercased.hasPrefix("warning")

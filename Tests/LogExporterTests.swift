@@ -222,7 +222,11 @@ final class LogExporterTests: XCTestCase {
         )
         await PerformanceDiagnostics.shared.incrementCounter("ExportProbe.cacheHit", by: 3)
         await PerformanceDiagnostics.shared.incrementCounter("ExportProbe.network.noLinkState")
-        let performance = await PerformanceDiagnostics.shared.snapshot()
+        var performance = await PerformanceDiagnostics.shared.snapshot()
+        let lifecycle = RuntimeLifecycleDiagnostics()
+        let socket = lifecycle.track(.pubSubSocket)
+        socket.finish()
+        performance.lifecycle = lifecycle.snapshot()
         let usage = ResourceUsageMonitor.Diagnostics(
             isRunning: true,
             startedAt: now.addingTimeInterval(-3600),
@@ -262,6 +266,8 @@ final class LogExporterTests: XCTestCase {
         XCTAssertTrue(report.contains("=== Performance Diagnostics ==="))
         XCTAssertTrue(report.contains("Resource usage: monitoring=true samples=2"))
         XCTAssertTrue(report.contains("Runtime metrics: collectedSince="))
+        XCTAssertTrue(report.contains("Lifecycle (since process launch):"))
+        XCTAssertTrue(report.contains("pubSubSocket: active=0 created=1 released=1 peak=1"))
         XCTAssertTrue(report.contains("duration=3m0s"))
         XCTAssertTrue(report.contains("startup (first 2m0s): requests=0 failures=0 miningCycles=1 cycleAvg=2.00s cycleMax=2.00s"))
         XCTAssertTrue(report.contains("steady-state: requests=1 failures=0 avg=1.25s max=1.25s miningCycles=0"))
@@ -315,12 +321,14 @@ final class LogExporterTests: XCTestCase {
                 cpuPercent: 10,
                 memoryBytes: 400 * mb,
                 heapBytes: 180 * mb,
-                windowVisible: true
+                windowVisible: true,
+                lifecycleUsage: RuntimeLifecycleDiagnostics.Usage(engines: 6, workers: 6, sockets: 6, pubSubTasks: 12)
             )
         ]
 
         let report = LogExporter.buildReport(snapshot(resourceUsage: usage), now: now)
 
+        XCTAssertTrue(report.contains("engines=6 workers=6 sockets=6 pubSubTasks=12"))
         XCTAssertTrue(report.contains("inMemory activityLogEntries=1234"))
         XCTAssertTrue(report.contains("heap current=180.00 MB delta=+30.00 MB"))
         XCTAssertTrue(report.contains("memoryTimeline (last sample per hour):"))
@@ -594,5 +602,36 @@ final class LogExporterTests: XCTestCase {
             XCTAssertTrue(report.contains("nextCampaignCheckAt="))
             XCTAssertTrue(report.contains("(\(expected))"))
         }
+    }
+}
+
+final class RuntimeLifecycleDiagnosticsTests: XCTestCase {
+    func testCountersBalanceAfterReleaseAndFinishIsIdempotent() {
+        let diagnostics = RuntimeLifecycleDiagnostics()
+        var token: RuntimeLifecycleDiagnostics.Token? = diagnostics.track(.engine)
+        let second = diagnostics.track(.engine)
+        XCTAssertEqual(diagnostics.snapshot()[.engine]?.active, 2)
+        token = nil
+        XCTAssertNil(token)
+        second.finish()
+        second.finish()
+        let counts = diagnostics.snapshot()[.engine]
+        XCTAssertEqual(counts?.created, 2)
+        XCTAssertEqual(counts?.released, 2)
+        XCTAssertEqual(counts?.active, 0)
+        XCTAssertEqual(counts?.peak, 2)
+    }
+
+    func testCancelledTaskStaysCountedUntilItActuallyExits() async {
+        let diagnostics = RuntimeLifecycleDiagnostics()
+        let lifetime = diagnostics.track(.miningWorker)
+        let task = Task {
+            defer { lifetime.finish() }
+            try? await Task.sleep(nanoseconds: 60_000_000_000)
+        }
+        XCTAssertEqual(diagnostics.usage().workers, 1)
+        task.cancel()
+        await task.value
+        XCTAssertEqual(diagnostics.usage().workers, 0)
     }
 }

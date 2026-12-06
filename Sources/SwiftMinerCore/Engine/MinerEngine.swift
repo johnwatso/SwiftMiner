@@ -34,6 +34,7 @@ public struct GameChannelAvailability: Sendable, Equatable {
 
 /// Main actor that orchestrates the Twitch drops mining lifecycle
 public actor MinerEngine {
+    private let lifecycleToken = RuntimeLifecycleDiagnostics.shared.track(.engine)
     public enum IssueCategory: String, Sendable, Equatable {
         case networkError
         case twitchAPIFailure
@@ -664,7 +665,9 @@ public actor MinerEngine {
         let (stream, continuation) = AsyncStream<MiningEvent>.makeStream(bufferingPolicy: .unbounded)
         eventContinuation = continuation
 
+        let eventConsumerLifetime = RuntimeLifecycleDiagnostics.shared.track(.eventConsumer)
         eventConsumerTask = Task { [weak self] in
+            defer { eventConsumerLifetime.finish() }
             for await event in stream {
                 if Task.isCancelled { return }
                 guard let self else { return }
@@ -673,7 +676,9 @@ public actor MinerEngine {
         }
 
         let clock = runtimeClock
+        let eventTickLifetime = RuntimeLifecycleDiagnostics.shared.track(.eventTick)
         eventTickTask = Task { [weak self] in
+            defer { eventTickLifetime.finish() }
             let ticks = AsyncTimerSequence(
                 interval: .seconds(Self.progressReconcileInterval),
                 clock: clock
@@ -836,7 +841,7 @@ public actor MinerEngine {
         let minutes = max(1, Int(Date().timeIntervalSince(since) / 60))
         let summary = detail.map { "Real-time drop events offline for \(minutes)m: \($0)" }
             ?? "Real-time drop events offline for \(minutes)m"
-        log("\(summary). Drop progress is being reconciled from Twitch periodically instead — mining continues, but figures update in batches.")
+        log("Warning: \(summary). Drop progress is being reconciled from Twitch periodically instead — mining continues, but figures update in batches.")
         Logger.engine.error("PubSub unavailable for \(minutes)m for \(self.currentAccount?.username ?? "unknown")")
         onOperationalEvent?(.realtimeEventsOffline(detail: summary))
     }
@@ -952,7 +957,7 @@ public actor MinerEngine {
             try await pubSubClient.connect()
             log("PubSub connected in \(Self.elapsed(since: pubSubStartedAt))")
         } catch {
-            log("PubSub connection failed (will retry during watch loop): \(error.localizedDescription)")
+            log("[Realtime] Retry: initial connection unavailable (will retry during watch loop): \(error.localizedDescription)")
             // A connection that never comes up produces no state *change*, so start the
             // outage clock here as well — otherwise the one failure mode that matters most,
             // real-time events never working at all, is the one nothing reports.
@@ -970,7 +975,9 @@ public actor MinerEngine {
         log("Engine ready in \(Self.elapsed(since: startedAt)); handing over to the mining loop")
 
         // Start main mining loop
+        let miningWorkerLifetime = RuntimeLifecycleDiagnostics.shared.track(.miningWorker)
         mainTask = Task { [weak self] in
+            defer { miningWorkerLifetime.finish() }
             guard let self = self else { return }
             await self.runMiningLoop()
         }
@@ -995,15 +1002,7 @@ public actor MinerEngine {
         maintenanceTask?.cancel()
         maintenanceTask = nil
         
-        // Stop PubSub watching. The outage countdown goes with it: a socket that closes
-        // because the miner stopped is not an outage.
-        realtimeEventsOutageTask?.cancel()
-        realtimeEventsOutageTask = nil
-        realtimeEventsOfflineSince = nil
-        realtimeEventsOutageReported = false
-        try? await dropEventsService.stopWatching()
-        monitoredRestrictedChannelIds.removeAll()
-        recentRestrictedStreamUpUntil.removeAll()
+        await stopRealtimeEvents()
         
         await watchSessionManager.stopWatching()
         endActiveWatchActivity()
@@ -1013,6 +1012,22 @@ public actor MinerEngine {
         
         onStatusChange?(.stopped)
         onOperationalEvent?(.workerStopped)
+    }
+
+    /// Unsubscribing alone leaves the socket's receive, ping, and reconnect tasks alive,
+    /// retaining the transport after its engine is replaced. Close it on every terminal pause.
+    private func stopRealtimeEvents() async {
+        try? await dropEventsService.stopWatching()
+        await pubSubClient.disconnect()
+
+        // Disconnect awaits the state callback, which can start an outage countdown. Clear
+        // it afterwards so an intentional shutdown never reports a real-time outage.
+        realtimeEventsOutageTask?.cancel()
+        realtimeEventsOutageTask = nil
+        realtimeEventsOfflineSince = nil
+        realtimeEventsOutageReported = false
+        monitoredRestrictedChannelIds.removeAll()
+        recentRestrictedStreamUpUntil.removeAll()
     }
     
     /// Initiates device code authentication flow
@@ -1093,8 +1108,8 @@ public actor MinerEngine {
             // would discard that. The watch loop reconnects PubSub on its next cycle. But the
             // miner is on polling-only progress until it does, and that has to be visible.
             pubSubReconnected = false
-            log("PubSub reconnect failed after authentication refresh: \(error.localizedDescription). Real-time drop progress is unavailable until the watch loop reconnects.")
-            Logger.engine.error("PubSub reconnect failed during recovery for \(self.currentAccount?.username ?? "unknown"): \(error.localizedDescription)")
+            log("[Realtime] Polling: reconnect unavailable after authentication refresh: \(error.localizedDescription). Real-time drop progress is unavailable until the watch loop reconnects.")
+            noteRealtimeEvents(connected: false, detail: error.localizedDescription)
         }
 
         onOperationalEvent?(.authRefreshed)
@@ -1201,7 +1216,7 @@ public actor MinerEngine {
         stopEventConsumer()
         maintenanceTask?.cancel()
         maintenanceTask = nil
-        try? await dropEventsService.stopWatching()
+        await stopRealtimeEvents()
         await watchSessionManager.stopWatching()
         endActiveWatchActivity()
         session?.status = .error
