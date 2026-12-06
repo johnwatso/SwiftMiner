@@ -121,7 +121,6 @@ struct GameSearchField: View {
     private var shouldShowNoMatchesState: Bool {
         !normalizedQuery.isEmpty
             && !isSearchingTwitch
-            && !hasVisibleSuggestions
             && filteredGames.isEmpty
             && twitchSearchResults.isEmpty
             && twitchSearchErrorMessage == nil
@@ -131,38 +130,28 @@ struct GameSearchField: View {
     private var shouldShowSearchErrorState: Bool {
         !normalizedQuery.isEmpty
             && !isSearchingTwitch
-            && !hasVisibleSuggestions
             && hasAccounts
             && twitchSearchErrorMessage != nil
     }
 
     /// Twitch returned matches, but they are already present in the user's selected list.
     private var shouldShowAlreadyAddedMatchesState: Bool {
-        !normalizedQuery.isEmpty
+        allSuggestions.isEmpty
+            && !normalizedQuery.isEmpty
             && !isSearchingTwitch
-            && !hasVisibleSuggestions
             && filteredGames.isEmpty
             && !twitchSearchResults.isEmpty
             && hasAccounts
     }
 
-    /// Show a discovery hint when local campaign games don't match, so users understand
-    /// they can still search the full Twitch category catalog.
-    private var shouldShowDiscoveryHint: Bool {
-        !normalizedQuery.isEmpty && filteredGames.isEmpty && hasAccounts
-    }
-
-    /// Show contextual message when Twitch found games but none currently have active drops.
+    /// Only a successful catalog response can say anything about loaded campaigns.
     private var shouldShowNoActiveDropsMessage: Bool {
         !normalizedQuery.isEmpty
-            && filteredGames.isEmpty
+            && !isSearchingTwitch
+            && twitchSearchErrorMessage == nil
             && !twitchSearchResults.isEmpty
+            && twitchSearchResults.allSatisfy { !hasActiveDrops(for: $0) }
             && hasAccounts
-    }
-
-    /// Show a "Search Twitch for X" row when local results exist but Twitch hasn't returned anything yet.
-    private var shouldShowTwitchFallbackRow: Bool {
-        !normalizedQuery.isEmpty && hasAccounts && !isSearchingTwitch && twitchSearchResults.isEmpty
     }
 
     /// Game names that currently have active drop campaigns.
@@ -190,7 +179,7 @@ struct GameSearchField: View {
                 .focused($isSearchFocused)
                 .disabled(!hasAccounts)
                 .onChange(of: searchText) { _, newValue in
-                    let trimmed = newValue.trimmingCharacters(in: .whitespaces)
+                    let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
                     showSuggestions = !trimmed.isEmpty
                     triggerTwitchSearch(query: trimmed)
                 }
@@ -207,6 +196,7 @@ struct GameSearchField: View {
                 }
                 .task {
                     for await query in searchQueries.debounce(for: .milliseconds(500)) {
+                        guard query == searchQuery else { continue }
                         twitchSearchTask?.cancel()
                         twitchSearchTask = Task { await runTwitchSearch(query: query) }
                     }
@@ -218,58 +208,19 @@ struct GameSearchField: View {
                 }
             } else if showSuggestions {
                 if !hasVisibleSuggestions {
-                    if shouldShowLoadingState || isSearchingTwitch {
-                        HStack(spacing: 8) {
-                            ProgressView()
-                                .controlSize(.small)
-                            Text(isSearchingTwitch ? "Searching Twitch…" : "Loading games…")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 6)
-                    } else if shouldShowSearchErrorState, let errorMessage = twitchSearchErrorMessage {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(errorMessage)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            if !twitchSearchRequiresReauth {
-                                Button("Retry search") {
-                                    triggerImmediateTwitchSearch(query: searchQuery)
-                                }
-                                .font(.caption)
-                                .foregroundStyle(Color.accentColor)
-                                .buttonStyle(.plain)
-                            }
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 6)
-                    } else if shouldShowAlreadyAddedMatchesState {
-                        Text("Matching Twitch games are already in your list.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 6)
-                    } else if shouldShowNoMatchesState {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("No games found on Twitch for \"\(searchQuery)\".")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            Button("Search again") {
-                                triggerImmediateTwitchSearch(query: searchQuery)
-                            }
-                            .font(.caption)
-                            .foregroundStyle(Color.accentColor)
-                            .buttonStyle(.plain)
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 6)
-                    }
+                    searchStatus
                 } else {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 0) {
+                            searchStatus
+
                             if !matchingWildcards.isEmpty {
                                 suggestionSectionTitle("Wildcards")
+                                Text("Local title-matching rules. These are not Twitch search results.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal, 8)
+                                    .padding(.bottom, 4)
                                 ForEach(matchingWildcards) { wildcard in
                                     GameFamilySuggestionRow(wildcard: wildcard) {
                                         settings.addWildcard(wildcard)
@@ -286,14 +237,6 @@ struct GameSearchField: View {
 
                             if !allSuggestions.isEmpty {
                                 suggestionSectionTitle("Games")
-                            }
-
-                            if shouldShowDiscoveryHint {
-                                Text("Can't find your game? Search all of Twitch.")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 6)
                             }
 
                             if shouldShowNoActiveDropsMessage {
@@ -317,26 +260,6 @@ struct GameSearchField: View {
                                     twitchSearchResults = []
                                 }
                             }
-
-                            if shouldShowTwitchFallbackRow {
-                                Button {
-                                    triggerImmediateTwitchSearch(query: searchQuery)
-                                } label: {
-                                    HStack(spacing: 6) {
-                                        Image(systemName: "magnifyingglass")
-                                            .font(.caption.weight(.semibold))
-                                            .foregroundStyle(.secondary)
-                                        Text("Search Twitch for \"\(searchQuery)\"")
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                        Spacer()
-                                    }
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 6)
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                            }
                         }
                     }
                     .frame(maxHeight: 240)
@@ -345,6 +268,57 @@ struct GameSearchField: View {
                     .shadow(color: .black.opacity(0.15), radius: 4, y: 2)
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private var searchStatus: some View {
+        if shouldShowLoadingState || isSearchingTwitch {
+            HStack(spacing: 8) {
+                ProgressView()
+                    .controlSize(.small)
+                Text(isSearchingTwitch ? "Searching Twitch…" : "Loading games…")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+        } else if shouldShowSearchErrorState, let errorMessage = twitchSearchErrorMessage {
+            VStack(alignment: .leading, spacing: 4) {
+                Label(errorMessage, systemImage: "exclamationmark.triangle")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if !twitchSearchRequiresReauth {
+                    Button("Retry search") {
+                        triggerImmediateTwitchSearch(query: searchQuery)
+                    }
+                    .font(.caption)
+                    .foregroundStyle(Color.accentColor)
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+        } else if shouldShowAlreadyAddedMatchesState {
+            Text("Matching Twitch games are already in your list.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+        } else if shouldShowNoMatchesState {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("No games found on Twitch for \"\(searchQuery)\".")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Button("Search again") {
+                    triggerImmediateTwitchSearch(query: searchQuery)
+                }
+                .font(.caption)
+                .foregroundStyle(Color.accentColor)
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
         }
     }
 
@@ -357,8 +331,8 @@ struct GameSearchField: View {
             .padding(.bottom, 3)
     }
 
-    /// Every suggestion in this field comes from Twitch — the account's campaign feed for the
-    /// local list, and the category search for everything else. With no account connected the
+    /// Game suggestions come from the campaign feed and Twitch category search;
+    /// wildcard suggestions are local rules. With no account connected the
     /// dropdown could only ever be empty, which reads as "this game doesn't exist" rather than
     /// "SwiftMiner has no connection", so the field is disabled and says why instead.
     private var accountRequiredNotice: some View {
@@ -404,6 +378,8 @@ struct GameSearchField: View {
             isSearchingTwitch = false
             return
         }
+        twitchSearchTask?.cancel()
+        twitchSearchResults = []
         isSearchingTwitch = true
         twitchSearchErrorMessage = nil
         twitchSearchRequiresReauth = false
@@ -423,41 +399,48 @@ struct GameSearchField: View {
         twitchSearchRequiresReauth = false
         do {
             let results = try await minerManager.dataCoordinator.searchCategories(query: query)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, query == searchQuery else { return }
             twitchSearchResults = results
             twitchSearchErrorMessage = nil
             twitchSearchRequiresReauth = false
         } catch {
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, query == searchQuery else { return }
             if isCancellationError(error) { return }
-            let mappedError = mapSearchError(error, query: query)
+            let mappedError = Self.mapSearchError(error)
             twitchSearchResults = []
             twitchSearchErrorMessage = mappedError.message
             twitchSearchRequiresReauth = mappedError.requiresReauth
             Logger.api.error("Twitch category search failed for '\(query)': \(error.localizedDescription)")
         }
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, query == searchQuery else { return }
         isSearchingTwitch = false
     }
 
-    private func mapSearchError(_ error: Error, query: String) -> (message: String, requiresReauth: Bool) {
+    static func mapSearchError(_ error: Error) -> (message: String, requiresReauth: Bool) {
         if let twitchError = error as? TwitchMinerError {
             switch twitchError {
-            case .tokenExpired:
+            case .tokenExpired, .authenticationFailed:
                 return (
-                    noCurrentDropsMessage(for: query),
+                    "Twitch rejected the saved sign-in. Open the affected miner and choose Reconnect Twitch, then try searching again. Wildcard rules can still be added without a Twitch search.",
                     true
                 )
-            case .authenticationFailed:
+            case .apiError(let statusCode, _) where statusCode == 404:
                 return (
-                    noCurrentDropsMessage(for: query),
-                    true
+                    "Twitch’s game search endpoint is unavailable (HTTP 404). This does not mean the game has no Drops. You can still add a wildcard rule while search is unavailable.",
+                    false
                 )
+            case .apiError(let statusCode, _):
+                return (
+                    "Twitch game search failed (HTTP \(statusCode)). Try again later. Wildcard rules can still be added.",
+                    false
+                )
+            case .rateLimited:
+                return ("Twitch is limiting game searches. Wait a moment before trying again. Wildcard rules can still be added.", false)
             default:
                 break
             }
         }
-        return ("Couldn’t search Twitch right now. Please retry.", false)
+        return ("Couldn’t search Twitch right now. Check your connection and retry. Wildcard suggestions are created locally and do not confirm a match on Twitch.", false)
     }
 
     private var noActiveDropsMessage: String {
@@ -466,12 +449,12 @@ struct GameSearchField: View {
 
     private func noCurrentDropsMessage(for query: String) -> String {
         if offersBothStates {
-            return "No drops currently running for \"\(query)\". You can still add a rule for it now."
+            return "No matching Drops campaigns in the loaded data for \"\(query)\". You can still add a rule for it now."
         }
         if selectionState == .excluded {
-            return "No drops currently running for \"\(query)\". You can still exclude it from mining."
+            return "No matching Drops campaigns in the loaded data for \"\(query)\". You can still exclude it from mining."
         }
-        return "No drops currently running for \"\(query)\". Keep it prioritised and SwiftMiner will mine matching drops when they go live."
+        return "No matching Drops campaigns in the loaded data for \"\(query)\". Keep it prioritised and SwiftMiner will mine matching drops when they go live."
     }
 
     private func isCancellationError(_ error: Error) -> Bool {

@@ -102,6 +102,98 @@ final class ServiceTests: XCTestCase {
         }
     }
 
+    // MARK: - Category search recovery
+
+    func testCategorySearchRecoversFromHelix404ForFinalsAndArcRaiders() async throws {
+        let helixRequests = Counter()
+        let directoryRequests = Counter()
+        MockURLProtocol.requestHandler = { request in
+            if request.url?.path == "/helix/search/categories" {
+                _ = helixRequests.next()
+                return (HTTPURLResponse(url: request.url!, statusCode: 404, httpVersion: nil, headerFields: nil)!, Data(#"{"error":"Not Found","status":404,"message":""}"#.utf8))
+            }
+            XCTAssertEqual(request.url?.absoluteString, "https://gql.twitch.tv/gql")
+            XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+            XCTAssertNil(request.value(forHTTPHeaderField: "Client-Integrity"))
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Client-Id"), TwitchClientIDs.web)
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [String: Any])
+            XCTAssertEqual(body["operationName"] as? String, "SwiftMinerCategorySearch")
+            let variables = try XCTUnwrap(body["variables"] as? [String: String])
+            _ = directoryRequests.next()
+            let name = variables["query"] == "The Finals" ? "THE FINALS" : "ARC Raiders"
+            let id = name == "THE FINALS" ? "1910103699" : "464339927"
+            let payload: [String: Any] = ["data": ["searchFor": ["games": ["edges": [
+                ["item": ["id": "other", "name": "Other game"]],
+                ["item": ["id": id, "name": name, "boxArtURL": "https://example.com/game.jpg"]],
+                ["item": ["id": id, "name": name]]
+            ]]]]]
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, try JSONSerialization.data(withJSONObject: payload))
+        }
+
+        let finals = try await apiClient.searchCategories(query: " The Finals ", limit: 1)
+        XCTAssertEqual(finals.map(\.name), ["THE FINALS"])
+        XCTAssertEqual(finals.first?.id, "1910103699")
+        XCTAssertEqual(finals.first?.boxArtURL?.absoluteString, "https://example.com/game.jpg")
+        let arc = try await apiClient.searchCategories(query: "Arc Raiders")
+        XCTAssertEqual(arc.map(\.id), ["464339927", "other"])
+        XCTAssertEqual(helixRequests.value, 1, "Further searches should reuse the working directory route")
+        XCTAssertEqual(directoryRequests.value, 2)
+    }
+
+    func testCategorySearchKeepsSuccessfulHelixResults() async throws {
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/helix/search/categories")
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, Data(#"{"data":[{"id":"1910103699","name":"THE FINALS"}]}"#.utf8))
+        }
+        let games = try await apiClient.searchCategories(query: "The Finals")
+        XCTAssertEqual(games.map(\.name), ["THE FINALS"])
+    }
+
+    func testCategorySearchDoesNotTreatGraphQLErrorsAsNoMatches() async throws {
+        MockURLProtocol.requestHandler = { request in
+            let helix = request.url?.path == "/helix/search/categories"
+            let payload = helix ? #"{"error":"Not Found"}"# : #"{"errors":[{"message":"Unknown field"}],"data":{"searchFor":{"games":{"edges":[]}}}}"#
+            return (HTTPURLResponse(url: request.url!, statusCode: helix ? 404 : 200, httpVersion: nil, headerFields: nil)!, Data(payload.utf8))
+        }
+        do {
+            _ = try await apiClient.searchCategories(query: "The Finals")
+            XCTFail("An unusable directory response must surface as a search error")
+        } catch TwitchMinerError.twitchAPICompatibility(let operation, _) {
+            XCTAssertEqual(operation, "SwiftMinerCategorySearch")
+        }
+    }
+
+    func testCategorySearchAcceptsAnEmptyDirectoryResponse() async throws {
+        MockURLProtocol.requestHandler = { request in
+            let helix = request.url?.path == "/helix/search/categories"
+            let payload = helix ? #"{"error":"Not Found"}"# : #"{"data":{"searchFor":{"games":{"edges":[]}}}}"#
+            return (HTTPURLResponse(url: request.url!, statusCode: helix ? 404 : 200, httpVersion: nil, headerFields: nil)!, Data(payload.utf8))
+        }
+        let games = try await apiClient.searchCategories(query: "qzx")
+        XCTAssertTrue(games.isEmpty)
+    }
+
+    func testCategorySearchDoesNotBypassRateLimits() async throws {
+        let client = TwitchAPIClient(
+            authService: authService,
+            clientId: "test_client",
+            session: mockSession,
+            requestCoordinator: TwitchRequestCoordinator(),
+            persistsCampaignCaches: false
+        )
+        let requests = Counter()
+        MockURLProtocol.requestHandler = { request in
+            _ = requests.next()
+            XCTAssertEqual(request.url?.path, "/helix/search/categories")
+            return (HTTPURLResponse(url: request.url!, statusCode: 429, httpVersion: nil, headerFields: ["Retry-After": "120"])!, Data())
+        }
+        do {
+            _ = try await client.searchCategories(query: "The Finals")
+            XCTFail("Rate limits must surface without trying another route")
+        } catch TwitchMinerError.rateLimited { }
+        XCTAssertEqual(requests.value, 1)
+    }
+
     // MARK: - TwitchAPIClient Tests
 
     func testBrowserAccountUsesItsCapturedFingerprintAndIntegrityToken() async throws {

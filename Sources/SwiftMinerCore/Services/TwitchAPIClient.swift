@@ -172,6 +172,8 @@ public actor TwitchAPIClient {
     /// The client ID used before an account is attached, and for accounts added before the
     /// client registry existed.
     private let defaultClientId: String
+    /// Avoid retrying a missing Helix route for each keystroke. Retry it after five minutes.
+    private var categorySearchHelixUnavailableUntil: Date = .distantPast
 
     /// The client this account's token was issued to. Resolved per request so re-signing an
     /// account in with a different client takes effect without rebuilding its engine.
@@ -1045,7 +1047,7 @@ public actor TwitchAPIClient {
         return followedIds
     }
 
-    /// Search Twitch categories (games) by name using the Helix REST API.
+    /// Search Twitch categories by name, recovering through the public directory if Helix returns 404.
     /// Returns up to `limit` matching games with their Twitch IDs and box-art URLs.
     public func searchCategories(query: String, limit: Int = 10) async throws -> [Game] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1082,12 +1084,24 @@ public actor TwitchAPIClient {
     }
 
     private func fetchCategories(query: String, limit: Int) async throws -> [Game] {
+        if categorySearchHelixUnavailableUntil > Date() {
+            return try await fetchPublicDirectoryCategories(query: query, limit: limit)
+        }
+
         var components = URLComponents(string: "\(helixUrl)/search/categories")!
         components.queryItems = [
             URLQueryItem(name: "query", value: query),
             URLQueryItem(name: "first", value: "\(min(limit, 20))")
         ]
-        let data = try await makeRESTRequest(url: components.string!, method: "GET")
+        let data: Data
+        do {
+            data = try await makeRESTRequest(url: components.string!, method: "GET")
+        } catch TwitchMinerError.apiError(let statusCode, _) where statusCode == 404 {
+            try Task.checkCancellation()
+            categorySearchHelixUnavailableUntil = Date().addingTimeInterval(300)
+            Logger.api.warning("Helix category search returned HTTP 404; using public Twitch directory search for five minutes")
+            return try await fetchPublicDirectoryCategories(query: query, limit: limit)
+        }
 
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let results = json["data"] as? [[String: Any]] else {
@@ -1102,6 +1116,54 @@ public actor TwitchAPIClient {
             }
             return Game(id: id, name: name, boxArtURL: artURL)
         }
+    }
+
+    /// The public catalog needs no account credentials. Keep this request anonymous, using
+    /// the web client, so a working mining session is never refreshed or replaced for search.
+    private func fetchPublicDirectoryCategories(query: String, limit: Int) async throws -> [Game] {
+        try Task.checkCancellation()
+        let operation = "SwiftMinerCategorySearch"
+        var request = URLRequest(url: URL(string: gqlUrl)!)
+        request.httpMethod = "POST"
+        request.setValue(TwitchClientIDs.web, forHTTPHeaderField: "Client-Id")
+        request.setValue(TwitchClientIDs.webOrigin, forHTTPHeaderField: "Origin")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: [
+            "operationName": operation,
+            "variables": ["query": query],
+            "query": """
+            query SwiftMinerCategorySearch($query: String!) {
+              searchFor(userQuery: $query, platform: "web") {
+                games { edges { item { ... on Game { id name boxArtURL(width: 285, height: 380) } } } }
+              }
+            }
+            """
+        ])
+        let data = try await performMeasuredRequest(request, operationName: operation)
+        let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        guard (json?["errors"] as? [Any])?.isEmpty != false,
+              let response = json?["data"] as? [String: Any],
+              let search = response["searchFor"] as? [String: Any],
+              let games = search["games"] as? [String: Any],
+              let edges = games["edges"] as? [[String: Any]] else {
+            throw TwitchMinerError.twitchAPICompatibility(
+                operation: operation,
+                reason: "Twitch returned no usable game search results."
+            )
+        }
+        var seenIDs = Set<String>()
+        let results = edges.compactMap { edge -> Game? in
+            guard let item = edge["item"] as? [String: Any],
+                  let id = item["id"] as? String, !id.isEmpty,
+                  let name = item["name"] as? String, !name.isEmpty,
+                  seenIDs.insert(id).inserted else { return nil }
+            return Game(id: id, name: name, boxArtURL: (item["boxArtURL"] as? String).flatMap(URL.init(string:)))
+        }
+        // Twitch can rank a broad franchise above an exact title. Keep the exact game
+        // available even when callers ask for a single result.
+        let exact = results.filter { $0.name.caseInsensitiveCompare(query) == .orderedSame }
+        let others = results.filter { $0.name.caseInsensitiveCompare(query) != .orderedSame }
+        return Array((exact + others).prefix(limit))
     }
 
     private func categorySearchFallbackQueries(for query: String) -> [String] {

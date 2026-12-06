@@ -106,3 +106,39 @@ final class AccountPriorityGamesTests: XCTestCase {
         XCTAssertNil(settings.failoverStreamer(for: preference))
     }
 }
+
+
+@MainActor
+final class GameSearchErrorPresentationTests: XCTestCase {
+    func testExpiredAndRejectedSignInsExplainReconnectionInsteadOfDropAvailability() {
+        for error in [TwitchMinerError.tokenExpired, .authenticationFailed("Forbidden")] {
+            let presentation = GameSearchField.mapSearchError(error)
+            XCTAssertTrue(presentation.requiresReauth)
+            XCTAssertTrue(presentation.message.contains("Reconnect Twitch"))
+            XCTAssertFalse(presentation.message.contains("No drops"))
+        }
+    }
+
+    func testMissingSearchEndpointDoesNotImplyMissingDropsOrRejectedSignIn() {
+        let presentation = GameSearchField.mapSearchError(TwitchMinerError.apiError(statusCode: 404, message: "Not Found"))
+        XCTAssertFalse(presentation.requiresReauth)
+        XCTAssertTrue(presentation.message.contains("HTTP 404"))
+        XCTAssertTrue(presentation.message.contains("endpoint is unavailable"))
+        XCTAssertTrue(presentation.message.contains("does not mean the game has no Drops"))
+        XCTAssertTrue(presentation.message.contains("wildcard rule"))
+    }
+
+    func testServerFailureReportsStatusWithoutBlamingTheConnection() {
+        let presentation = GameSearchField.mapSearchError(TwitchMinerError.apiError(statusCode: 503, message: "Unavailable"))
+        XCTAssertFalse(presentation.requiresReauth)
+        XCTAssertTrue(presentation.message.contains("HTTP 503"))
+        XCTAssertFalse(presentation.message.contains("Check your connection"))
+    }
+
+    func testNetworkFailureOffersRetryWithoutImplyingWildcardIsATwitchResult() {
+        let presentation = GameSearchField.mapSearchError(URLError(.notConnectedToInternet))
+        XCTAssertFalse(presentation.requiresReauth)
+        XCTAssertTrue(presentation.message.contains("retry"))
+        XCTAssertTrue(presentation.message.contains("created locally"))
+    }
+}
