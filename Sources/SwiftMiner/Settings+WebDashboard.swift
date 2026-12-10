@@ -202,6 +202,9 @@ extension Settings {
         }
         set {
             withMutation(keyPath: \.webDashboardLocalEnabled) {
+                if Self.read("webDashboardLocalEnabled", default: true) != newValue {
+                    Self.write("webDashboardLocalSessionVersion", UUID().uuidString)
+                }
                 Self.write("webDashboardLocalEnabled", newValue)
             }
         }
@@ -215,6 +218,9 @@ extension Settings {
         }
         set {
             withMutation(keyPath: \.webDashboardLocalUsername) {
+                if Self.read("webDashboardLocalUsername", default: "admin") != newValue {
+                    Self.write("webDashboardLocalSessionVersion", UUID().uuidString)
+                }
                 Self.write("webDashboardLocalUsername", newValue)
             }
         }
@@ -230,9 +236,16 @@ extension Settings {
         }
         set {
             withMutation(keyPath: \.webDashboardLocalPasswordHash) {
+                if Self.read("webDashboardLocalPasswordHash", default: "") != newValue {
+                    Self.write("webDashboardLocalSessionVersion", UUID().uuidString)
+                }
                 Self.write("webDashboardLocalPasswordHash", newValue)
             }
         }
+    }
+
+    public var webDashboardLocalSessionVersion: String {
+        Self.read("webDashboardLocalSessionVersion", default: "")
     }
 
     private static let webDashboardLocalPasswordService = "com.swiftminer.app.web-dashboard.local-password"

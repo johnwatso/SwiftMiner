@@ -409,6 +409,14 @@ public actor SQLiteManager {
         if !isMigrationApplied(14) {
             try execute("INSERT OR IGNORE INTO _schema_migrations (version) VALUES (14);")
         }
+        if !columnExists("local_credential_fingerprint", in: "web_sessions") {
+            try execute("ALTER TABLE web_sessions ADD COLUMN local_credential_fingerprint TEXT;")
+        }
+        if !isMigrationApplied(15) {
+            // Sessions minted before credential binding cannot retain operator access.
+            try execute("DELETE FROM web_sessions WHERE principal_type = 'local';")
+            try execute("INSERT OR IGNORE INTO _schema_migrations (version) VALUES (15);")
+        }
     }
 
     /// Ensures audit entries can be identified before Activity Log retention runs.
@@ -501,9 +509,9 @@ public actor SQLiteManager {
     /// Persist a new web session. Caller supplies cryptographically random `id`
     /// and `csrfToken`. `principalType` is "discord" or "twitch"; `principalId`
     /// is the corresponding id. Times are `Date.timeIntervalSince1970`.
-    public func createWebSession(id: String, principalType: String, principalId: String, csrfToken: String, createdAt: Double, expiresAt: Double) throws {
+    public func createWebSession(id: String, principalType: String, principalId: String, csrfToken: String, createdAt: Double, expiresAt: Double, localCredentialFingerprint: String? = nil) throws {
         guard let db else { throw SQLiteWebError.notOpen }
-        let sql = "INSERT INTO web_sessions (id, principal_type, principal_id, csrf_token, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?);"
+        let sql = "INSERT INTO web_sessions (id, principal_type, principal_id, csrf_token, created_at, expires_at, local_credential_fingerprint) VALUES (?, ?, ?, ?, ?, ?, ?);"
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw SQLiteWebError.prepareFailed }
         defer { sqlite3_finalize(stmt) }
@@ -513,13 +521,18 @@ public actor SQLiteManager {
         sqlite3_bind_text(stmt, 4, csrfToken, -1, SQLITE_TRANSIENT)
         sqlite3_bind_double(stmt, 5, createdAt)
         sqlite3_bind_double(stmt, 6, expiresAt)
+        if let localCredentialFingerprint {
+            sqlite3_bind_text(stmt, 7, localCredentialFingerprint, -1, SQLITE_TRANSIENT)
+        } else {
+            sqlite3_bind_null(stmt, 7)
+        }
         guard sqlite3_step(stmt) == SQLITE_DONE else { throw SQLiteWebError.stepFailed }
     }
 
     /// Fetch a non-expired session by id. Returns nil if absent or expired.
     public func fetchWebSession(id: String, now: Double) -> WebSessionRecord? {
         guard let db else { return nil }
-        let sql = "SELECT principal_type, principal_id, csrf_token, expires_at FROM web_sessions WHERE id = ? AND expires_at > ?;"
+        let sql = "SELECT principal_type, principal_id, csrf_token, expires_at, local_credential_fingerprint FROM web_sessions WHERE id = ? AND expires_at > ?;"
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return nil }
         defer { sqlite3_finalize(stmt) }
@@ -530,7 +543,9 @@ public actor SQLiteManager {
         let principalId = String(cString: sqlite3_column_text(stmt, 1))
         let csrf = String(cString: sqlite3_column_text(stmt, 2))
         let expiresAt = sqlite3_column_double(stmt, 3)
-        return WebSessionRecord(id: id, principalType: principalType, principalId: principalId, csrfToken: csrf, expiresAt: expiresAt)
+        let fingerprint = sqlite3_column_text(stmt, 4).map { String(cString: $0) }
+        return WebSessionRecord(id: id, principalType: principalType, principalId: principalId, csrfToken: csrf,
+                                expiresAt: expiresAt, localCredentialFingerprint: fingerprint)
     }
 
     public func deleteWebSession(id: String) {
@@ -817,13 +832,15 @@ public struct WebSessionRecord: Sendable {
     public let principalId: String
     public let csrfToken: String
     public let expiresAt: Double
+    public let localCredentialFingerprint: String?
 
-    public init(id: String, principalType: String, principalId: String, csrfToken: String, expiresAt: Double) {
+    public init(id: String, principalType: String, principalId: String, csrfToken: String, expiresAt: Double, localCredentialFingerprint: String? = nil) {
         self.id = id
         self.principalType = principalType
         self.principalId = principalId
         self.csrfToken = csrfToken
         self.expiresAt = expiresAt
+        self.localCredentialFingerprint = localCredentialFingerprint
     }
 }
 

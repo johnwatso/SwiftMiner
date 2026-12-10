@@ -30,9 +30,19 @@ public struct WebLocalCredentials: Sendable {
     public let username: String
     /// Encoded salted hash, see `WebSecurity.hashLocalPassword`.
     public let passwordHash: String
-    public init(username: String, passwordHash: String) {
+    public let sessionVersion: String
+    /// Changes with credentials or the local-access switch, invalidating old sessions.
+    public var sessionFingerprint: String {
+        var digest = SHA256()
+        for field in [username, passwordHash, sessionVersion] {
+            digest.update(data: Data("\(field.utf8.count):\(field)".utf8))
+        }
+        return digest.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+    public init(username: String, passwordHash: String, sessionVersion: String = "") {
         self.username = username
         self.passwordHash = passwordHash
+        self.sessionVersion = sessionVersion
     }
 }
 
@@ -78,6 +88,8 @@ public struct WebDashboardConfig: Sendable {
     public static let publicExactPaths: Set<String> = [rootPath]
 
     public static let sessionCookieName = "sm_session"
+    public static let loginCookieName = "__Host-sm_login"
+    public var loginCookieName: String { useSecureCookies ? Self.loginCookieName : "sm_login" }
     public static let csrfHeaderName = "x-sm-csrf"
     public static let sessionTTL: TimeInterval = 7 * 24 * 60 * 60
     public static let oauthStateTTL: TimeInterval = 10 * 60
@@ -115,7 +127,7 @@ public struct WebDashboardConfig: Sendable {
         }
 
         // A bare single-label hostname ("swiftminer-mac") can only resolve on the local network.
-        return !host.contains(".")
+        return !host.contains(".") && !host.contains(":")
     }
 
     /// Whether `baseURL` is safe to carry OAuth callbacks and a session cookie.
@@ -253,7 +265,8 @@ public struct WebDashboardConfig: Sendable {
            let passwordHash = value("SWIFTMINER_WEB_LOCAL_PASSWORD_HASH", "webDashboardLocalPasswordHash") {
             let cleanUsername = username.trimmingCharacters(in: .whitespacesAndNewlines)
             if !cleanUsername.isEmpty {
-                local = WebLocalCredentials(username: cleanUsername, passwordHash: passwordHash)
+                local = WebLocalCredentials(username: cleanUsername, passwordHash: passwordHash,
+                                            sessionVersion: defaults.string(forKey: "webDashboardLocalSessionVersion") ?? "")
             }
         }
 
@@ -404,5 +417,25 @@ public enum WebForm {
 
     private static func decode(_ s: String) -> String {
         s.replacingOccurrences(of: "+", with: " ").removingPercentEncoding ?? s
+    }
+}
+
+/// Bounded fixed-window admission control, reserved before password work suspends.
+struct WebLoginRateLimiter {
+    private struct Bucket { var count: Int; let expires: TimeInterval }
+    private var peers: [String: Bucket] = [:]
+    private var global = Bucket(count: 0, expires: 0)
+    static let window: TimeInterval = 300
+
+    mutating func admit(peer: String, now: TimeInterval) -> Bool {
+        peers = peers.filter { $0.value.expires > now }
+        if global.expires <= now { global = Bucket(count: 0, expires: now + Self.window) }
+        guard global.count < 30 else { return false }
+        var bucket = peers[peer] ?? Bucket(count: 0, expires: now + Self.window)
+        guard bucket.count < 5, peers[peer] != nil || peers.count < 1024 else { return false }
+        bucket.count += 1
+        global.count += 1
+        peers[peer] = bucket
+        return true
     }
 }

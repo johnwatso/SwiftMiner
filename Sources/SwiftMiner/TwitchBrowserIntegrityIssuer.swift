@@ -144,8 +144,8 @@ final class TwitchBrowserIntegrityValidator: TwitchBrowserIntegrityValidating {
 /// Issues Twitch browser integrity material in an app-owned WebKit data store.
 ///
 /// WebKit blocks the SDK's cookie when it is a third-party resource on twitch.tv. The helper
-/// view therefore uses k.twitchcdn.net as its top-level origin. It remains invisible and shares
-/// only SwiftMiner's persistent browser store; Safari profiles are never opened or inspected.
+/// view therefore uses k.twitchcdn.net as its top-level origin. It uses an isolated SDK store
+/// for fresh sessions and SwiftMiner's own store for seeded renewals; Safari is never inspected.
 @MainActor
 final class TwitchBrowserIntegrityIssuer: TwitchBrowserIntegrityIssuing {
     static let dataStoreID = UUID(uuidString: "BC84D78C-5850-4C22-A462-0C52AD91F395")!
@@ -202,29 +202,35 @@ final class TwitchBrowserIntegrityIssuer: TwitchBrowserIntegrityIssuing {
         )
     }
 
+    /// No seed means a fresh SDK session, including cookies and local storage. Merely
+    /// omitting setCookie reused the persistent store's stale seed on every retry.
+    func prepareDataStore(previousCookie: TwitchBrowserSDKCookie?) async throws -> WKWebsiteDataStore {
+        guard let previousCookie else { return .nonPersistent() }
+        guard previousCookie.expiresAt > Date(),
+              let cookie = HTTPCookie(properties: [
+                .domain: RemoteBrowserSessionBundle.sdkCookieDomain,
+                .path: "/",
+                .name: RemoteBrowserSessionBundle.sdkCookieName,
+                .value: previousCookie.value,
+                .secure: "TRUE",
+                .expires: previousCookie.expiresAt,
+              ]) else {
+            throw IssuanceError.missingSDKCookie
+        }
+        await dataStore.httpCookieStore.setCookie(cookie)
+        return dataStore
+    }
+
     private func issueInWebView(
         oauthToken: String,
         clientID: String,
         deviceID: String,
         previousCookie: TwitchBrowserSDKCookie?
     ) async throws -> TwitchBrowserIntegrityIssuance {
-        if let previousCookie {
-            guard previousCookie.expiresAt > Date(),
-                  let cookie = HTTPCookie(properties: [
-                    .domain: RemoteBrowserSessionBundle.sdkCookieDomain,
-                    .path: "/",
-                    .name: RemoteBrowserSessionBundle.sdkCookieName,
-                    .value: previousCookie.value,
-                    .secure: "TRUE",
-                    .expires: previousCookie.expiresAt,
-                  ]) else {
-                throw IssuanceError.missingSDKCookie
-            }
-            await dataStore.httpCookieStore.setCookie(cookie)
-        }
+        let issuanceStore = try await prepareDataStore(previousCookie: previousCookie)
 
         let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = dataStore
+        configuration.websiteDataStore = issuanceStore
         configuration.defaultWebpagePreferences.allowsContentJavaScript = true
         let integrityWebView = WKWebView(frame: .zero, configuration: configuration)
         activeWebView = integrityWebView
@@ -340,7 +346,7 @@ final class TwitchBrowserIntegrityIssuer: TwitchBrowserIntegrityIssuing {
 
         // The HTTP-only cookie reaches the native store shortly after fetch completion.
         try? await Task.sleep(for: .milliseconds(500))
-        let cookies = await dataStore.httpCookieStore.allCookies()
+        let cookies = await issuanceStore.httpCookieStore.allCookies()
         guard let sdkCookie = cookies.first(where: {
             $0.name == RemoteBrowserSessionBundle.sdkCookieName
                 && $0.domain.trimmingCharacters(in: CharacterSet(charactersIn: "."))

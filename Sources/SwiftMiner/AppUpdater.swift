@@ -47,6 +47,7 @@ final class AppUpdater: NSObject, ObservableObject {
     /// Held because `SPUUpdater` only weakly relates to its user driver's delegate,
     /// and because this is the object that carries our tidied "up to date" copy.
     private var sparkleUserDriver: SPUStandardUserDriver?
+    private var checkAvailabilityObservation: NSKeyValueObservation?
     private var automaticChecksObservation: NSKeyValueObservation?
     private var automaticDownloadsObservation: NSKeyValueObservation?
 #endif
@@ -112,7 +113,7 @@ final class AppUpdater: NSObject, ObservableObject {
             do {
                 try updater.start()
                 observeAutomaticUpdatePreferences()
-                canCheckForUpdates = true
+                observeCheckAvailability()
             } catch {
                 // `isConfigured` stays true: the feed URL and key *are* set, and
                 // flipping it would show the "set SUFeedURL and SUPublicEDKey"
@@ -138,13 +139,16 @@ final class AppUpdater: NSObject, ObservableObject {
 
     func checkForUpdates() {
 #if canImport(Sparkle)
-        sparkleUpdater?.checkForUpdates()
+        guard let updater = sparkleUpdater, updater.canCheckForUpdates else { return }
+        updater.checkForUpdates()
 #endif
     }
 
     func checkForUpdatesInBackground() {
 #if canImport(Sparkle)
-        sparkleUpdater?.checkForUpdatesInBackground()
+        // Leave active checks, downloads, and visible update prompts alone.
+        guard let updater = sparkleUpdater, !updater.sessionInProgress else { return }
+        updater.checkForUpdatesInBackground()
 #endif
     }
 
@@ -168,6 +172,22 @@ final class AppUpdater: NSObject, ObservableObject {
     }
 
 #if canImport(Sparkle)
+    private func observeCheckAvailability() {
+        guard let updater = sparkleUpdater else { return }
+        canCheckForUpdates = updater.canCheckForUpdates
+        // Sparkle ignores manual checks during a background download. Keep every
+        // update button/menu in sync, including when an existing prompt can be
+        // brought forward (which is allowed even while a session is active).
+        checkAvailabilityObservation = updater.observe(
+            \.canCheckForUpdates,
+            options: [.new]
+        ) { [weak self] updater, _ in
+            Task { @MainActor [weak self] in
+                self?.canCheckForUpdates = updater.canCheckForUpdates
+            }
+        }
+    }
+
     private func observeAutomaticUpdatePreferences() {
         guard let updater = sparkleUpdater else { return }
 

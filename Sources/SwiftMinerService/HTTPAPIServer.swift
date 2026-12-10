@@ -65,7 +65,7 @@ public struct HTTPResponse: Sendable {
     }
 
     public static func redirect(to location: String, setCookie: String? = nil) -> HTTPResponse {
-        var headers = ["Location": location, "Content-Length": "0"]
+        var headers = ["Location": location, "Content-Length": "0", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer"]
         if let setCookie { headers["Set-Cookie"] = setCookie }
         return HTTPResponse(statusCode: 302, headers: headers)
     }
@@ -77,9 +77,10 @@ public struct HTTPResponse: Sendable {
             "Content-Length": "\(data.count)",
             // The dashboard renders only data the session owner already controls;
             // a strict CSP keeps the surface minimal regardless.
-            "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:",
+            "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
             "X-Content-Type-Options": "nosniff",
             "Referrer-Policy": "no-referrer",
+            "X-Frame-Options": "DENY",
             "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"
         ]
         if let setCookie { headers["Set-Cookie"] = setCookie }
@@ -169,6 +170,9 @@ struct HTTPRequestFramer {
                 }
                 if key == "content-length", headers[key] != nil {
                     throw HTTPRequestFramingError.invalidContentLength
+                }
+                if (key == "host" || key == "transfer-encoding"), headers[key] != nil {
+                    throw HTTPRequestFramingError.malformedHeaders
                 }
                 headers[key] = value
             }
@@ -510,31 +514,12 @@ public actor HTTPAPIServer {
             return
         }
 
-        let parts = requestLine.split(separator: " ", omittingEmptySubsequences: true)
-        guard parts.count >= 2 else {
+        guard let request = Self.parseRequest(requestLine: requestLine, headers: headers, body: body,
+                                              remoteAddress: Self.peerAddress(of: connection)) else {
             await sendResponse(connection, .badRequest)
             return
         }
-
-        let method = String(parts[0])
-        let fullPath = String(parts[1])
-
-        // Parse path and query
-        let pathComponents = fullPath.split(separator: "?", maxSplits: 1)
-        let path = String(pathComponents[0])
-        var queryParams: [String: String] = [:]
-        if pathComponents.count > 1 {
-            let query = String(pathComponents[1])
-            for pair in query.split(separator: "&") {
-                let kv = pair.split(separator: "=", maxSplits: 1)
-                let key = String(kv[0]).removingPercentEncoding ?? String(kv[0])
-                let value = kv.count > 1 ? (String(kv[1]).removingPercentEncoding ?? String(kv[1])) : ""
-                queryParams[key] = value
-            }
-        }
-
-        let request = HTTPRequest(method: method, path: path, headers: headers, body: body, queryParams: queryParams,
-                                  remoteAddress: Self.peerAddress(of: connection))
+        let path = request.path
 
         // Auth check for Bot endpoints. `/health` and any explicitly-registered
         // public prefix (web dashboard OAuth + session routes) bypass the shared
@@ -549,6 +534,31 @@ public actor HTTPAPIServer {
 
         let response = await router.handle(request)
         await sendResponse(connection, response)
+    }
+
+    /// Validate origin-form request targets before authentication or routing.
+    static func parseRequest(requestLine: String, headers: [String: String], body: Data,
+                             remoteAddress: String? = nil) -> HTTPRequest? {
+        let parts = requestLine.split(separator: " ", omittingEmptySubsequences: false)
+        guard parts.count == 3, parts[2] == "HTTP/1.1" || parts[2] == "HTTP/1.0",
+              !parts[0].isEmpty else { return nil }
+        let target = parts[1]
+        guard target.hasPrefix("/"), !target.hasPrefix("//"),
+              !target.contains("#"), !target.contains("\\"),
+              !target.unicodeScalars.contains(where: { $0.value <= 32 || $0.value == 127 }) else { return nil }
+        let components = target.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
+        var query: [String: String] = [:]
+        if components.count == 2 {
+            for pair in components[1].split(separator: "&") {
+                let fields = pair.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+                guard let key = fields[0].removingPercentEncoding, !key.isEmpty else { return nil }
+                let rawValue = fields.count == 2 ? String(fields[1]) : ""
+                guard let value = rawValue.removingPercentEncoding else { return nil }
+                query[key] = value
+            }
+        }
+        return HTTPRequest(method: String(parts[0]), path: String(components[0]), headers: headers,
+                           body: body, queryParams: query, remoteAddress: remoteAddress)
     }
 
     private static func peerAddress(of connection: NWConnection) -> String? {

@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Scheme LastUpgradeVersion="2700" version="1.7">
+    <BuildAction parallelizeBuildables="YES" buildImplicitDependencies="YES" runPostActionsOnFailure="NO">
+        <BuildActionEntries>
+            <BuildActionEntry buildForTesting="YES" buildForRunning="YES" buildForProfiling="YES" buildForArchiving="YES" buildForAnalyzing="YES">
+                <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="97C8E54F291D272FD7301055" BuildableName="SwiftMiner.app" BlueprintName="SwiftMiner" ReferencedContainer="container:SwiftMiner.xcodeproj"></BuildableReference>
+            </BuildActionEntry>
+            <BuildActionEntry buildForTesting="YES" buildForRunning="NO" buildForProfiling="NO" buildForArchiving="NO" buildForAnalyzing="NO">
+                <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="7A231EC5D7FDEFC2FD3B169E" BuildableName="SwiftMinerCoreTests.xctest" BlueprintName="SwiftMinerCoreTests" ReferencedContainer="container:SwiftMiner.xcodeproj"></BuildableReference>
+            </BuildActionEntry>
+        </BuildActionEntries>
+    </BuildAction>
+    <TestAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB" shouldUseLaunchSchemeArgsEnv="YES" codeCoverageEnabled="YES" onlyGenerateCoverageForSpecifiedTargets="YES">
+        <MacroExpansion>
+            <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="97C8E54F291D272FD7301055" BuildableName="SwiftMiner.app" BlueprintName="SwiftMiner" ReferencedContainer="container:SwiftMiner.xcodeproj"></BuildableReference>
+        </MacroExpansion>
+        <Testables>
+            <TestableReference skipped="NO" parallelizable="NO">
+                <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="7A231EC5D7FDEFC2FD3B169E" BuildableName="SwiftMinerCoreTests.xctest" BlueprintName="SwiftMinerCoreTests" ReferencedContainer="container:SwiftMiner.xcodeproj"></BuildableReference>
+            </TestableReference>
+        </Testables>
+        <CommandLineArguments></CommandLineArguments>
+        <CodeCoverageTargets>
+            <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="1E655FE537E6ED297C97229E" BuildableName="libSwiftMinerCore.a" BlueprintName="SwiftMinerCore" ReferencedContainer="container:SwiftMiner.xcodeproj"></BuildableReference>
+            <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="7225A34BE67880D906CFD7D9" BuildableName="libSwiftMinerService.a" BlueprintName="SwiftMinerService" ReferencedContainer="container:SwiftMiner.xcodeproj"></BuildableReference>
+            <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="97C8E54F291D272FD7301055" BuildableName="SwiftMiner.app" BlueprintName="SwiftMiner" ReferencedContainer="container:SwiftMiner.xcodeproj"></BuildableReference>
+        </CodeCoverageTargets>
+    </TestAction>
+    <LaunchAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB" launchStyle="0" useCustomWorkingDirectory="NO" ignoresPersistentStateOnLaunch="NO" debugDocumentVersioning="YES" debugServiceExtension="internal" allowLocationSimulation="YES">
+        <BuildableProductRunnable runnableDebuggingMode="0">
+            <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="97C8E54F291D272FD7301055" BuildableName="SwiftMiner.app" BlueprintName="SwiftMiner" ReferencedContainer="container:SwiftMiner.xcodeproj"></BuildableReference>
+        </BuildableProductRunnable>
+        <CommandLineArguments></CommandLineArguments>
+        <EnvironmentVariables>
+            <EnvironmentVariable key="TWITCH_CLIENT_ID" value="" isEnabled="YES"></EnvironmentVariable>
+        </EnvironmentVariables>
+    </LaunchAction>
+    <ProfileAction buildConfiguration="Release" shouldUseLaunchSchemeArgsEnv="YES" savedToolIdentifier="" useCustomWorkingDirectory="NO" debugDocumentVersioning="YES">
+        <BuildableProductRunnable runnableDebuggingMode="0">
+            <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="97C8E54F291D272FD7301055" BuildableName="SwiftMiner.app" BlueprintName="SwiftMiner" ReferencedContainer="container:SwiftMiner.xcodeproj"></BuildableReference>
+        </BuildableProductRunnable>
+    </ProfileAction>
+    <AnalyzeAction buildConfiguration="Debug"></AnalyzeAction>
+    <ArchiveAction buildConfiguration="Release" revealArchiveInOrganizer="YES">
+        <PostActions>
+            <ExecutionAction ActionType="Xcode.IDEStandardExecutionActionsCore.ExecutionActionType.ShellScriptAction">
+                <ActionContent scriptText="#!/bin/bash&#10;set -eu&#10;[[ -n &quot;${SRCROOT:-}&quot; &amp;&amp; -d &quot;${ARCHIVE_PATH:-}&quot; ]] || exit 0&#10;[[ -z &quot;${SHIPHOOK_REPO_ID:-}&quot; ]] || exit 0&#10;checkout=&quot;$(/usr/bin/git -C &quot;$SRCROOT&quot; rev-parse --show-toplevel)&quot;&#10;commit=&quot;$(/usr/bin/git -C &quot;$checkout&quot; rev-parse HEAD)&quot;&#10;temporary=&quot;$(/usr/bin/mktemp -d &quot;${TMPDIR:-/tmp}/shiphook-archive.XXXXXX&quot;)&quot;&#10;handoff=&quot;$temporary/Archive.shiphookarchive&quot;&#10;trap '/bin/rm -f &quot;$handoff&quot;; /bin/rmdir &quot;$temporary&quot;' EXIT&#10;/usr/bin/plutil -create xml1 &quot;$handoff&quot;&#10;/usr/bin/plutil -insert checkout -string &quot;$checkout&quot; &quot;$handoff&quot;&#10;/usr/bin/plutil -insert archive -string &quot;$ARCHIVE_PATH&quot; &quot;$handoff&quot;&#10;/usr/bin/plutil -insert commit -string &quot;$commit&quot; &quot;$handoff&quot;&#10;# Wait for the application to read the handoff before removing it.&#10;if /usr/bin/open -b com.example.ShipHookDeveloper &quot;$handoff&quot;; then&#10;  trap - EXIT&#10;  ( /bin/sleep 30; /bin/rm -f &quot;$handoff&quot;; /bin/rmdir &quot;$temporary&quot; ) &gt;/dev/null 2&gt;&amp;1 &amp;&#10;fi" title="Send Archive to ShipHook Developer">
+                    <EnvironmentBuildable>
+                        <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="97C8E54F291D272FD7301055" BuildableName="SwiftMiner.app" BlueprintName="SwiftMiner" ReferencedContainer="container:SwiftMiner.xcodeproj"></BuildableReference>
+                    </EnvironmentBuildable>
+                </ActionContent>
+            </ExecutionAction>
+        </PostActions>
+    </ArchiveAction>
+</Scheme>

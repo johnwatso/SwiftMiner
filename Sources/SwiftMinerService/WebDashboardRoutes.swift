@@ -17,6 +17,9 @@ private let webLogger = Logger(subsystem: "com.swiftminer", category: "web")
 /// untouched; a Twitch-only user simply gets the dashboard without DMs.
 public actor WebDashboardRoutes {
     private let config: WebDashboardConfig
+    private let localCredentialsProvider: (@Sendable () async -> WebLocalCredentials?)?
+    private var loginLimiter = WebLoginRateLimiter()
+    private var passwordVerifications = 0
     private let manager: SQLiteManager
     private let apiRoutes: DiscordAPIRoutes
     private let urlSession: URLSession
@@ -45,9 +48,11 @@ public actor WebDashboardRoutes {
         twitchCredentialsProvider: (@Sendable () async -> WebProviderCredentials?)? = nil,
         logoDarkPNG: Data? = nil,
         logoLightPNG: Data? = nil,
-        audit: (@Sendable (String) async -> Void)? = nil
+        audit: (@Sendable (String) async -> Void)? = nil,
+        localCredentialsProvider: (@Sendable () async -> WebLocalCredentials?)? = nil
     ) {
         self.config = config
+        self.localCredentialsProvider = localCredentialsProvider
         self.manager = manager
         self.apiRoutes = apiRoutes
         self.swiftBotSSOProvider = swiftBotSSOProvider
@@ -63,7 +68,7 @@ public actor WebDashboardRoutes {
     /// Current SwiftBot SSO config, or nil when unavailable. Requires a public
     /// base URL (the assertion returns to our https callback) and a secret.
     private func currentSwiftBotSSO() async -> WebSwiftBotSSO? {
-        guard config.baseURL != nil else { return nil }
+        guard config.baseURLSupportsSignIn else { return nil }
         // A live provider is authoritative: returning nil means SwiftBot is
         // offline or no longer paired, so don't fall back to stale settings
         // and advertise a Discord sign-in that cannot complete.
@@ -80,7 +85,7 @@ public actor WebDashboardRoutes {
     /// Current Twitch OAuth credentials, or nil when Twitch sign-in is off.
     /// Requires a public base URL (Twitch redirects back to our https callback).
     private func currentTwitchCredentials() async -> WebProviderCredentials? {
-        guard config.baseURL != nil else { return nil }
+        guard config.baseURLSupportsSignIn else { return nil }
         // As with SwiftBot SSO, a live provider is authoritative: nil means the
         // operator switched Twitch sign-in off, so don't fall back to the
         // credentials captured at start-up and keep advertising the button.
@@ -94,6 +99,11 @@ public actor WebDashboardRoutes {
               !creds.clientID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               !creds.clientSecret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         return creds
+    }
+
+    private func currentLocalCredentials() async -> WebLocalCredentials? {
+        if let localCredentialsProvider { return await localCredentialsProvider() }
+        return config.local
     }
 
     /// Credentials for `provider`, resolved live where a provider closure exists.
@@ -114,6 +124,9 @@ public actor WebDashboardRoutes {
         })
         await router.register(HTTPRoute(method: "GET", pattern: WebDashboardConfig.loginPath) { req, _ in
             await me.handleLoginChooser(req)
+        })
+        await router.register(HTTPRoute(method: "GET", pattern: "/login/swiftbot") { req, _ in
+            await me.handleSwiftBotLogin(req)
         })
         await router.register(HTTPRoute(method: "GET", pattern: "/login/:provider") { req, params in
             await me.handleProviderLogin(req, providerRaw: params["provider"])
@@ -444,9 +457,8 @@ public actor WebDashboardRoutes {
         return HTTPResponse.json(response, statusCode: response.ok ? 200 : 409)
     }
 
-    /// Deletes only the Twitch miner represented by the signed-in principal.
-    /// The typed confirmation is validated here as well as in the browser so a
-    /// crafted request cannot bypass the destructive-action safeguard.
+    /// Removes the explicitly selected miner after checking the session's permission.
+    /// Never substitute the signed-in account for the account shown in the confirmation.
     private func removeAccount(for s: WebSessionRecord, body: Data) async -> HTTPResponse {
         struct Confirmation: Decodable {
             let confirmation: String
@@ -459,24 +471,20 @@ public actor WebDashboardRoutes {
         }
         guard let request = try? JSONDecoder().decode(Confirmation.self, from: body),
               request.confirmation == "swiftminer" else {
-            return .error(code: "confirmation_required", message: "Type swiftminer exactly to remove your account.", statusCode: 400)
+            return .error(code: "confirmation_required", message: "Type swiftminer exactly to disconnect the selected Twitch account.", statusCode: 400)
         }
 
-        let accountId: String
+        guard let accountId = request.accountId, !accountId.isEmpty else {
+            return .error(code: "account_required", message: "Choose a Twitch account to disconnect.", statusCode: 400)
+        }
         switch s.principalType {
-        case WebProvider.twitch.rawValue:
-            accountId = s.principalId
-        case WebProvider.discord.rawValue:
-            guard let ownedAccountId = await manager.firstTwitchAccountId(ownerDiscordId: s.principalId) else {
-                return .error(code: "account_not_found", message: "No linked Twitch account was found to remove.", statusCode: 404)
+        case WebProvider.twitch.rawValue, WebProvider.discord.rawValue:
+            guard await canManageMiner(s, accountId: accountId) else {
+                return .error(code: "forbidden", message: "You cannot disconnect this Twitch account.", statusCode: 403)
             }
-            accountId = ownedAccountId
         case Self.localPrincipal:
             #if DEBUG
-            guard let requestedAccountId = request.accountId, !requestedAccountId.isEmpty else {
-                return .error(code: "account_required", message: "Choose an account to remove.", statusCode: 400)
-            }
-            accountId = requestedAccountId
+            break
             #else
             return .error(code: "not_supported", message: "Account removal is not available from the local host dashboard.", statusCode: 409)
             #endif
@@ -487,15 +495,27 @@ public actor WebDashboardRoutes {
         guard let account = await manager.twitchAccount(twitchId: accountId) else {
             return .error(code: "account_not_found", message: "This Twitch account is no longer managed by SwiftMiner.", statusCode: 404)
         }
-        if s.principalType == WebProvider.discord.rawValue, account.ownerDiscordId != s.principalId {
-            return .error(code: "forbidden", message: "You can only remove your own account.", statusCode: 403)
-        }
+        let signedInAccountRemoved = s.principalType == WebProvider.twitch.rawValue
+            ? accountId == s.principalId
+            : s.principalType == WebProvider.discord.rawValue && account.ownerDiscordId == s.principalId
         guard await apiRoutes.removeMinerByAccount(accountId: accountId) else {
             return .error(code: "removal_failed", message: "SwiftMiner could not remove this account. Please try again.", statusCode: 409)
         }
 
-        await audit?("\(account.username) removed their SwiftMiner account and revoked its Twitch authorization")
-        return .json(["ok": true])
+        await audit?("Disconnected \(account.username) from SwiftMiner and requested Twitch authorization revocation")
+        struct RemovalResult: Encodable {
+            let ok = true
+            let accountId: String
+            let username: String
+            let signedInAccountRemoved: Bool
+
+            enum CodingKeys: String, CodingKey {
+                case ok, username
+                case accountId = "account_id"
+                case signedInAccountRemoved = "signed_in_account_removed"
+            }
+        }
+        return .json(RemovalResult(accountId: accountId, username: account.username, signedInAccountRemoved: signedInAccountRemoved))
     }
 
     private func campaignAction(for s: WebSessionRecord, campaignId: String, action: String, body: Data) async -> HTTPResponse {
@@ -545,11 +565,7 @@ public actor WebDashboardRoutes {
             return await body(MarketingDashboardFixture.session())
         }
 #endif
-        let cookies = WebCookie.parse(req.header("cookie"))
-        guard let sid = cookies[WebDashboardConfig.sessionCookieName],
-              let session = await manager.fetchWebSession(id: sid, now: Date().timeIntervalSince1970) else {
-            return .unauthorized
-        }
+        guard let session = await currentSession(req) else { return .unauthorized }
         if requireCSRF {
             guard let presented = req.header(WebDashboardConfig.csrfHeaderName),
                   WebSecurity.constantTimeEquals(presented, session.csrfToken) else {
@@ -567,7 +583,16 @@ public actor WebDashboardRoutes {
 #endif
         let cookies = WebCookie.parse(req.header("cookie"))
         guard let sid = cookies[WebDashboardConfig.sessionCookieName] else { return nil }
-        return await manager.fetchWebSession(id: sid, now: Date().timeIntervalSince1970)
+        guard let session = await manager.fetchWebSession(id: sid, now: Date().timeIntervalSince1970) else { return nil }
+        if session.principalType == Self.localPrincipal {
+            guard isLocalRequest(req), let creds = await currentLocalCredentials(),
+                  let fingerprint = session.localCredentialFingerprint,
+                  WebSecurity.constantTimeEquals(fingerprint, creds.sessionFingerprint) else {
+                await manager.deleteWebSession(id: sid)
+                return nil
+            }
+        }
+        return session
     }
 
     // MARK: - Page handlers
@@ -582,7 +607,7 @@ public actor WebDashboardRoutes {
         let accountWasRemoved = req.queryParams["account_removed"] == "1"
         // Only offer the local form when this request is local (not the public
         // domain), so the password box never appears over the tunnel.
-        let localAvailable = config.localEnabled && isLocalRequest(req)
+        let localAvailable = await currentLocalCredentials() != nil && isLocalRequest(req)
         if localAvailable {
             return .html(WebDashboardAssets.loginPage(
                 discordSSOURL: nil,
@@ -593,7 +618,7 @@ public actor WebDashboardRoutes {
             ))
         }
         return .html(WebDashboardAssets.loginPage(
-            discordSSOURL: await swiftBotSSOStartURL(),
+            discordSSOURL: await currentSwiftBotSSO() != nil ? "/login/swiftbot" : nil,
             twitch: await currentTwitchCredentials() != nil,
             local: false,
             appIcon: logoDarkPNG != nil && logoLightPNG != nil,
@@ -601,30 +626,64 @@ public actor WebDashboardRoutes {
         ))
     }
 
-    /// URL of SwiftBot's companion-SSO entry point, with our callback as the
-    /// return target. Nil when SSO isn't available.
-    private func swiftBotSSOStartURL() async -> String? {
-        guard let sso = await currentSwiftBotSSO(), let base = config.normalisedBase else { return nil }
-        let returnTo = base + "/oauth/swiftbot/callback"
-        var comps = URLComponents(string: sso.origin + "/auth/companion/discord")
-        comps?.queryItems = [URLQueryItem(name: "return_to", value: returnTo)]
-        return comps?.url?.absoluteString
+    private func handleSwiftBotLogin(_ req: HTTPRequest) async -> HTTPResponse {
+        guard !isLocalRequest(req), let sso = await currentSwiftBotSSO(),
+              let base = config.normalisedBase else { return .notFound }
+        guard let transaction = await startLoginTransaction(provider: "swiftbot-sso") else { return .badRequest }
+        var callback = URLComponents(string: base + "/oauth/swiftbot/callback")
+        callback?.queryItems = [URLQueryItem(name: "state", value: transaction.state)]
+        var destination = URLComponents(string: sso.origin + "/auth/companion/discord")
+        destination?.queryItems = [URLQueryItem(name: "return_to", value: callback?.url?.absoluteString)]
+        guard let url = destination?.url else { return .badRequest }
+        return .redirect(to: url.absoluteString, setCookie: transaction.cookie)
     }
 
-    /// True when the request is NOT addressed to the configured public domain —
-    /// i.e. it arrived directly on localhost/LAN rather than through the tunnel.
-    /// Tunnels (Cloudflare/Tailscale) always set `Host` to the public domain, so
-    /// this keeps local sign-in off the public internet without trusting IPs.
+    private func startLoginTransaction(provider: String) async -> (state: String, cookie: String)? {
+        let now = Date().timeIntervalSince1970
+        await manager.purgeExpiredOAuthStates(now: now)
+        let state = WebSecurity.randomToken()
+        do {
+            try await manager.createOAuthState(state, provider: provider, createdAt: now,
+                                               expiresAt: now + WebDashboardConfig.oauthStateTTL)
+        } catch { return nil }
+        return (state, WebCookie.sessionCookie(name: config.loginCookieName, value: state,
+                                               maxAge: WebDashboardConfig.oauthStateTTL, secure: config.useSecureCookies))
+    }
+
+    private func hasBrowserBinding(_ req: HTTPRequest) -> Bool {
+        guard let state = req.queryParams["state"], state.count == 64,
+              let cookie = WebCookie.parse(req.header("cookie"))[config.loginCookieName] else { return false }
+        return WebSecurity.constantTimeEquals(state, cookie)
+    }
+
+    /// Both the socket peer and request authority must be local. Proxy metadata
+    /// never grants local access: a loopback tunnel is still a public request.
     private func isLocalRequest(_ req: HTTPRequest) -> Bool {
-        guard let publicHost = config.publicHost else { return true } // no public domain at all
-        let host = (req.header("host") ?? "").lowercased()
-        // Strip any port for comparison.
-        let hostName = host.split(separator: ":").first.map(String.init) ?? host
-        return hostName != publicHost
+        let proxyHeaders = ["forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto",
+                            "x-real-ip", "cf-connecting-ip", "cf-ray", "true-client-ip"]
+        guard !proxyHeaders.contains(where: { req.header($0) != nil }),
+              let peer = req.remoteAddress,
+              Self.isLocalPeer(peer),
+              let rawHost = req.header("host"), !rawHost.isEmpty,
+              let authority = URLComponents(string: "http://" + rawHost),
+              authority.user == nil, authority.password == nil,
+              authority.path.isEmpty, authority.query == nil, authority.fragment == nil,
+              let host = authority.host?.lowercased(),
+              (host != config.publicHost || WebDashboardConfig.isLocalHostname(config.publicHost)),
+              WebDashboardConfig.isLocalHostname(host) else { return false }
+        return true
+    }
+
+    private static func isLocalPeer(_ raw: String) -> Bool {
+        var address = raw.lowercased()
+        if address.hasPrefix("::ffff:") { address = String(address.dropFirst(7)) }
+        // Peer addresses come from NWConnection, never DNS names or forwarding headers.
+        guard address.contains(":") || address.split(separator: ".").count == 4 else { return false }
+        return WebDashboardConfig.isLocalHostname(address)
     }
 
     private func handleLocalLogin(_ req: HTTPRequest) async -> HTTPResponse {
-        guard config.localEnabled, let creds = config.local else {
+        guard let creds = await currentLocalCredentials() else {
             return .error(code: "not_available", message: "Local sign-in is disabled.", statusCode: 404)
         }
         guard isLocalRequest(req) else {
@@ -632,18 +691,32 @@ public actor WebDashboardRoutes {
             await audit?("Blocked a local sign-in attempt over the public domain")
             return .error(code: "forbidden", message: "Local sign-in is only available on the local network.", statusCode: 403)
         }
+        guard passwordVerifications < 2,
+              loginLimiter.admit(peer: req.remoteAddress ?? "unknown", now: Date().timeIntervalSince1970) else {
+            return HTTPResponse(statusCode: 429, headers: ["Retry-After": "300", "Cache-Control": "no-store"])
+        }
         let form = WebForm.parse(req.body)
         let username = form["username"] ?? ""
         let password = form["password"] ?? ""
-        // Constant-time username check + hashed password verify.
-        guard WebSecurity.constantTimeEquals(username, creds.username),
-              WebSecurity.verifyLocalPassword(password, encoded: creds.passwordHash) else {
+        guard username.utf8.count <= 256, password.utf8.count <= 4096 else { return .badRequest }
+        passwordVerifications += 1
+        defer { passwordVerifications -= 1 }
+        let valid = await Task.detached(priority: .utility) {
+            // Always perform password work, including for an unknown username.
+            let passwordOK = WebSecurity.verifyLocalPassword(password, encoded: creds.passwordHash)
+            let usernameOK = WebSecurity.constantTimeEquals(username, creds.username)
+            return passwordOK && usernameOK
+        }.value
+        guard valid else {
             let attempted = String(username.prefix(32))
             await audit?("Failed local sign-in attempt\(attempted.isEmpty ? "" : " (username “\(attempted)”)")")
             return .html(WebDashboardAssets.message("Incorrect username or password.", linkToLogin: true), statusCode: 401)
         }
+        // Settings may have changed while the password worker was running.
+        guard let current = await currentLocalCredentials(),
+              current.sessionFingerprint == creds.sessionFingerprint else { return .unauthorized }
         await audit?("\(creds.username) signed in to the web dashboard (local)")
-        return await issueSession(principalType: Self.localPrincipal, principalId: creds.username, secureCookie: false)
+        return await issueSession(principalType: Self.localPrincipal, principalId: creds.username, secureCookie: false, localCredentialFingerprint: creds.sessionFingerprint)
     }
 
     private func handleProviderLogin(_ req: HTTPRequest, providerRaw: String?) async -> HTTPResponse {
@@ -657,15 +730,10 @@ public actor WebDashboardRoutes {
         guard provider != .discord else {
             return .html(WebDashboardAssets.message("Discord sign-in is handled through SwiftBot so server membership can be verified.", linkToLogin: true), statusCode: 403)
         }
-        let now = Date().timeIntervalSince1970
-        await manager.purgeExpiredOAuthStates(now: now)
-        let state = WebSecurity.randomToken()
-        do {
-            try await manager.createOAuthState(state, provider: provider.rawValue, createdAt: now, expiresAt: now + WebDashboardConfig.oauthStateTTL)
-        } catch {
+        guard let transaction = await startLoginTransaction(provider: provider.rawValue) else {
             return .error(code: "internal_error", message: "Could not start login.", statusCode: 500)
         }
-        return .redirect(to: authorizeURL(provider: provider, creds: creds, state: state))
+        return .redirect(to: authorizeURL(provider: provider, creds: creds, state: transaction.state), setCookie: transaction.cookie)
     }
 
     private func handleCallback(_ req: HTTPRequest) async -> HTTPResponse {
@@ -673,7 +741,8 @@ public actor WebDashboardRoutes {
             webLogger.notice("OAuth callback error: \(err, privacy: .public)")
             return .html(WebDashboardAssets.message("Login was cancelled.", linkToLogin: true))
         }
-        guard let code = req.queryParams["code"], let state = req.queryParams["state"] else {
+        guard hasBrowserBinding(req),
+              let code = req.queryParams["code"], let state = req.queryParams["state"] else {
             return .html(WebDashboardAssets.message("Invalid login response.", linkToLogin: true), statusCode: 400)
         }
         // One-time state consumption returns the provider it was minted for.
@@ -758,6 +827,11 @@ public actor WebDashboardRoutes {
             ), statusCode: 403)
         }
 
+        guard hasBrowserBinding(req), let state = req.queryParams["state"],
+              await manager.consumeOAuthState(state, now: now) == "swiftbot-sso" else {
+            return .html(WebDashboardAssets.message("Login session expired. Please sign in again in this browser.", linkToLogin: true), statusCode: 400)
+        }
+
         // Single-use: recording the nonce fails on replay (primary-key insert).
         do {
             try await manager.createOAuthState("sso-nonce:\(nonce)", provider: "swiftbot-sso", createdAt: now, expiresAt: Double(exp))
@@ -803,7 +877,7 @@ public actor WebDashboardRoutes {
         return Data(base64Encoded: s)
     }
 
-    private func issueSession(principalType: String, principalId: String, secureCookie: Bool? = nil) async -> HTTPResponse {
+    private func issueSession(principalType: String, principalId: String, secureCookie: Bool? = nil, localCredentialFingerprint: String? = nil) async -> HTTPResponse {
         let now = Date().timeIntervalSince1970
         await manager.purgeExpiredWebSessions(now: now)
         let sessionId = WebSecurity.randomToken()
@@ -815,7 +889,8 @@ public actor WebDashboardRoutes {
                 principalId: principalId,
                 csrfToken: csrf,
                 createdAt: now,
-                expiresAt: now + WebDashboardConfig.sessionTTL
+                expiresAt: now + WebDashboardConfig.sessionTTL,
+                localCredentialFingerprint: localCredentialFingerprint
             )
         } catch {
             return .html(WebDashboardAssets.message("Could not create your session.", linkToLogin: true), statusCode: 500)

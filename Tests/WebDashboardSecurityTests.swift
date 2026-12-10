@@ -8,6 +8,157 @@ import SwiftMinerCore
 
 final class WebDashboardSecurityTests: XCTestCase {
 
+    func testCredentialBindingMigrationRevokesLegacyLocalSessionsOnly() async throws {
+        let mgr = try await openTempManager()
+        try await mgr.execute("""
+        DELETE FROM _schema_migrations WHERE version = 15;
+        ALTER TABLE web_sessions DROP COLUMN local_credential_fingerprint;
+        INSERT INTO web_sessions (id, principal_type, principal_id, csrf_token, created_at, expires_at)
+        VALUES ('old-local', 'local', 'admin', 'csrf', 0, 9999999999),
+               ('old-twitch', 'twitch', 'member', 'csrf', 0, 9999999999);
+        """)
+        await mgr.close()
+        try await mgr.open()
+        let local = await mgr.fetchWebSession(id: "old-local", now: 1)
+        let twitch = await mgr.fetchWebSession(id: "old-twitch", now: 1)
+        XCTAssertNil(local)
+        XCTAssertNotNil(twitch)
+        XCTAssertNil(twitch?.localCredentialFingerprint)
+        // Reopening the upgraded schema must retain newly bound local sessions.
+        try await mgr.createWebSession(id: "new-local", principalType: "local", principalId: "admin", csrfToken: "csrf",
+                                       createdAt: 0, expiresAt: 9999999999, localCredentialFingerprint: "fingerprint")
+        await mgr.close()
+        try await mgr.open()
+        let bound = await mgr.fetchWebSession(id: "new-local", now: 1)
+        XCTAssertEqual(bound?.localCredentialFingerprint, "fingerprint")
+    }
+
+    func testRequestTargetParsingRejectsCrashInputsBeforeRouting() throws {
+        for target in ["?", "/login?=", "/login?=&x=1", "//evil.example/path", "https://evil.example/", "/#fragment", "/?x=%ZZ"] {
+            XCTAssertNil(HTTPAPIServer.parseRequest(requestLine: "GET \(target) HTTP/1.1", headers: [:], body: Data()), target)
+        }
+        let valid = try XCTUnwrap(HTTPAPIServer.parseRequest(
+            requestLine: "GET /login?empty=&bare&value=a%3Db HTTP/1.1", headers: [:], body: Data()))
+        XCTAssertEqual(valid.path, "/login")
+        XCTAssertEqual(valid.queryParams, ["empty": "", "bare": "", "value": "a=b"])
+        XCTAssertNotNil(HTTPAPIServer.parseRequest(requestLine: "GET / HTTP/1.1", headers: [:], body: Data()))
+    }
+
+    func testSpoofedHostsAndForwardedRequestsCannotUseLocalLogin() async throws {
+        let mgr = try await openTempManager()
+        let router = try await configuredWebRouter(manager: mgr)
+        let cases: [([String: String], String?)] = [
+            (["host": "localhost"], "203.0.113.1"),
+            (["host": "localhost"], nil),
+            ([:], "127.0.0.1"),
+            (["host": "attacker.example"], "127.0.0.1"),
+            (["host": "swiftminer.example.com"], "127.0.0.1"),
+            (["host": "localhost", "x-forwarded-for": "127.0.0.1"], "127.0.0.1"),
+            (["host": "localhost", "forwarded": "for=203.0.113.1"], "127.0.0.1"),
+            (["host": "localhost", "cf-connecting-ip": "203.0.113.1"], "127.0.0.1"),
+            (["host": "localhost"], "2001:db8::1"),
+        ]
+        for (headers, peer) in cases {
+            let response = await router.handle(HTTPRequest(method: "POST", path: "/login/local", headers: headers,
+                                                          body: Data("username=admin&password=password".utf8), remoteAddress: peer))
+            XCTAssertEqual(response.statusCode, 403, "\(headers), peer=\(peer ?? "nil")")
+            XCTAssertNil(response.headers["Set-Cookie"])
+        }
+        for (host, peer) in [("192.168.1.50:8080", "192.168.1.20"), ("[::1]:8080", "::1")] {
+            let response = await router.handle(HTTPRequest(method: "POST", path: "/login/local", headers: ["host": host],
+                                                          body: Data("username=admin&password=password".utf8), remoteAddress: peer))
+            XCTAssertEqual(response.statusCode, 302)
+        }
+    }
+
+    func testLocalBaseURLStillAllowsDirectLocalSignIn() async throws {
+        let mgr = try await openTempManager()
+        let routes = WebDashboardRoutes(config: WebDashboardConfig(baseURL: URL(string: "http://127.0.0.1:8080"),
+            discord: nil, twitch: nil,
+            local: WebLocalCredentials(username: "admin", passwordHash: WebSecurity.hashLocalPassword("password", iterations: 1_000))),
+            manager: mgr, apiRoutes: DiscordAPIRoutes(manager: mgr, projectionBuilder: DiscordProjectionBuilder(manager: mgr), apiKey: "key"))
+        let router = HTTPRouter()
+        await routes.configure(router)
+        let response = await router.handle(HTTPRequest(method: "POST", path: "/login/local", headers: ["host": "127.0.0.1:8080"],
+                                                      body: Data("username=admin&password=password".utf8), remoteAddress: "127.0.0.1"))
+        XCTAssertEqual(response.statusCode, 302)
+    }
+
+    func testTwitchCallbackRequiresMatchingBrowserWithoutConsumingState() async throws {
+        let mgr = try await openTempManager()
+        let router = try await configuredWebRouter(manager: mgr)
+        let start = await router.handle(HTTPRequest(method: "GET", path: "/login/twitch",
+                                                   headers: ["host": "swiftminer.example.com"], body: Data()))
+        XCTAssertEqual(start.statusCode, 302)
+        let cookie = try XCTUnwrap(start.headers["Set-Cookie"])
+        XCTAssertTrue(cookie.contains("HttpOnly"))
+        XCTAssertTrue(cookie.contains("Secure"))
+        let state = try XCTUnwrap(WebCookie.parse(cookie)[WebDashboardConfig.loginCookieName])
+        for headers in [[:], ["cookie": "\(WebDashboardConfig.loginCookieName)=wrong-browser"]] {
+            let callback = await router.handle(HTTPRequest(method: "GET", path: "/oauth/callback", headers: headers,
+                                                           body: Data(), queryParams: ["code": "unused-code", "state": state]))
+            XCTAssertEqual(callback.statusCode, 400)
+            XCTAssertNil(callback.headers["Set-Cookie"])
+        }
+        let provider = await mgr.consumeOAuthState(state, now: Date().timeIntervalSince1970)
+        XCTAssertEqual(provider, "twitch")
+    }
+
+    func testLocalLoginLimitsAttemptsAndRecoversAfterWindow() async throws {
+        var limiter = WebLoginRateLimiter()
+        for _ in 0..<5 { XCTAssertTrue(limiter.admit(peer: "peer", now: 100)) }
+        XCTAssertFalse(limiter.admit(peer: "peer", now: 101))
+        XCTAssertTrue(limiter.admit(peer: "peer", now: 400))
+        for i in 0..<29 { XCTAssertTrue(limiter.admit(peer: "peer-\(i)", now: 400)) }
+        XCTAssertFalse(limiter.admit(peer: "new-peer", now: 400))
+        XCTAssertTrue(limiter.admit(peer: "new-peer", now: 700))
+
+        let mgr = try await openTempManager()
+        let router = try await configuredWebRouter(manager: mgr)
+        for i in 0..<6 {
+            let response = await router.handle(HTTPRequest(method: "POST", path: "/login/local", headers: ["host": "localhost"],
+                                                          body: Data("username=unknown&password=wrong".utf8), remoteAddress: "127.0.0.1"))
+            XCTAssertEqual(response.statusCode, i < 5 ? 401 : 429)
+            if i == 5 { XCTAssertNotNil(response.headers["Retry-After"]) }
+        }
+    }
+
+    func testLocalSessionsRejectCredentialChangesDisableAndPublicReplay() async throws {
+        let mgr = try await openTempManager()
+        let hash = WebSecurity.hashLocalPassword("password", iterations: 1_000)
+        let original = WebLocalCredentials(username: "admin", passwordHash: hash, sessionVersion: "original")
+        let provider = LocalCredentialFixture(original)
+        let router = try await configuredWebRouter(manager: mgr, localCredentialsProvider: { await provider.current() })
+        func login() async throws -> String {
+            let response = await router.handle(HTTPRequest(method: "POST", path: "/login/local", headers: ["host": "localhost"],
+                                                          body: Data("username=admin&password=password".utf8), remoteAddress: "127.0.0.1"))
+            XCTAssertEqual(response.statusCode, 302)
+            return try XCTUnwrap(response.headers["Set-Cookie"])
+        }
+        func check(_ cookie: String, host: String = "localhost") async -> Int {
+            await router.handle(HTTPRequest(method: "GET", path: "/me/session", headers: ["host": host, "cookie": cookie],
+                                            body: Data(), remoteAddress: "127.0.0.1")).statusCode
+        }
+        let cookie = try await login()
+        let initially = await check(cookie)
+        XCTAssertEqual(initially, 200)
+        await provider.set(WebLocalCredentials(username: "admin", passwordHash: hash, sessionVersion: "after-disable"))
+        let rotated = await check(cookie)
+        XCTAssertEqual(rotated, 401, "Disable and re-enable invalidates even sessions unused while disabled")
+        let next = try await login()
+        await provider.set(nil)
+        let disabled = await check(next)
+        XCTAssertEqual(disabled, 401)
+        await provider.set(original)
+        let publicCookie = try await login()
+        let publicReplay = await check(publicCookie, host: "swiftminer.example.com")
+        XCTAssertEqual(publicReplay, 401)
+        let changed = try await login()
+        await provider.set(WebLocalCredentials(username: "admin", passwordHash: "new-password-hash"))
+        let invalidated = await check(changed)
+        XCTAssertEqual(invalidated, 401)
+    }
+
     // MARK: - HTTP request framing
 
     func testHTTPRequestFramerBuildsARequestAcrossChunks() throws {
@@ -36,6 +187,13 @@ final class WebDashboardSecurityTests: XCTestCase {
             try framer.append(Data("POST / HTTP/1.1\r\nContent-Length: nope\r\n\r\n".utf8))
         ) { error in
             XCTAssertEqual(error as? HTTPRequestFramingError, .invalidContentLength)
+        }
+    }
+
+    func testHTTPRequestFramerRejectsAmbiguousAuthorityAndTransferEncoding() {
+        for fields in ["Host: public.example\r\nHost: localhost", "Transfer-Encoding: chunked\r\nTransfer-Encoding: identity"] {
+            var framer = HTTPRequestFramer()
+            XCTAssertThrowsError(try framer.append(Data("GET /login HTTP/1.1\r\n\(fields)\r\n\r\n".utf8)))
         }
     }
 
@@ -322,7 +480,8 @@ final class WebDashboardSecurityTests: XCTestCase {
             method: "GET",
             path: WebDashboardConfig.loginPath,
             headers: ["host": "swiftminer.example.com"],
-            body: Data()
+            body: Data(),
+            remoteAddress: "127.0.0.1"
         ))
         let html = String(decoding: response.body, as: UTF8.self)
 
@@ -357,7 +516,8 @@ final class WebDashboardSecurityTests: XCTestCase {
             method: "GET",
             path: WebDashboardConfig.loginPath,
             headers: publicHeaders,
-            body: Data()
+            body: Data(),
+            remoteAddress: "127.0.0.1"
         ))
         let html = String(decoding: login.body, as: UTF8.self)
         XCTAssertEqual(login.statusCode, 200)
@@ -368,7 +528,8 @@ final class WebDashboardSecurityTests: XCTestCase {
             method: "GET",
             path: "/login/twitch",
             headers: publicHeaders,
-            body: Data()
+            body: Data(),
+            remoteAddress: "127.0.0.1"
         ))
         XCTAssertEqual(start.statusCode, 404)
     }
@@ -396,7 +557,8 @@ final class WebDashboardSecurityTests: XCTestCase {
             method: "GET",
             path: WebDashboardConfig.loginPath,
             headers: ["host": "swiftminer.example.com"],
-            body: Data()
+            body: Data(),
+            remoteAddress: "127.0.0.1"
         ))
         let html = String(decoding: login.body, as: UTF8.self)
         XCTAssertEqual(login.statusCode, 200)
@@ -430,6 +592,9 @@ final class WebDashboardSecurityTests: XCTestCase {
         let response = HTTPResponse.html(WebDashboardAssets.appHTML)
         let csp = response.headers["Content-Security-Policy"] ?? ""
         XCTAssertTrue(csp.contains("script-src 'self'"))
+        XCTAssertTrue(csp.contains("frame-ancestors 'none'"))
+        XCTAssertTrue(csp.contains("base-uri 'none'"))
+        XCTAssertEqual(response.headers["X-Frame-Options"], "DENY")
     }
 
     func testDashboardHasAnimatedLoadingState() {
@@ -818,7 +983,8 @@ final class WebDashboardSecurityTests: XCTestCase {
             method: "GET",
             path: "/login",
             headers: ["host": "localhost:8080"],
-            body: Data()
+            body: Data(),
+            remoteAddress: "127.0.0.1"
         ))
 
         XCTAssertEqual(response.statusCode, 200)
@@ -838,7 +1004,8 @@ final class WebDashboardSecurityTests: XCTestCase {
             method: "GET",
             path: "/login",
             headers: ["host": "192.168.1.50:8080"],
-            body: Data()
+            body: Data(),
+            remoteAddress: "127.0.0.1"
         ))
 
         XCTAssertEqual(response.statusCode, 200)
@@ -859,7 +1026,8 @@ final class WebDashboardSecurityTests: XCTestCase {
             method: "GET",
             path: "/login/twitch",
             headers: ["host": "192.168.1.50:8080"],
-            body: Data()
+            body: Data(),
+            remoteAddress: "127.0.0.1"
         ))
 
         XCTAssertEqual(response.statusCode, 403)
@@ -874,7 +1042,8 @@ final class WebDashboardSecurityTests: XCTestCase {
             method: "GET",
             path: "/login",
             headers: ["host": "swiftminer.example.com"],
-            body: Data()
+            body: Data(),
+            remoteAddress: "127.0.0.1"
         ))
 
         XCTAssertEqual(response.statusCode, 200)
@@ -901,7 +1070,8 @@ final class WebDashboardSecurityTests: XCTestCase {
             method: "GET",
             path: "/login/twitch",
             headers: ["host": "localhost:8080"],
-            body: Data()
+            body: Data(),
+            remoteAddress: "127.0.0.1"
         ))
 
         XCTAssertEqual(response.statusCode, 403)
@@ -919,7 +1089,8 @@ final class WebDashboardSecurityTests: XCTestCase {
             method: "POST",
             path: "/login/local",
             headers: ["host": "localhost:8080"],
-            body: body
+            body: body,
+            remoteAddress: "127.0.0.1"
         ))
 
         XCTAssertEqual(login.statusCode, 302)
@@ -931,7 +1102,8 @@ final class WebDashboardSecurityTests: XCTestCase {
             method: "GET",
             path: WebDashboardConfig.appPath,
             headers: ["host": "localhost:8080", "cookie": setCookie],
-            body: Data()
+            body: Data(),
+            remoteAddress: "127.0.0.1"
         ))
 
         XCTAssertEqual(app.statusCode, 200)
@@ -945,7 +1117,8 @@ final class WebDashboardSecurityTests: XCTestCase {
             method: "POST",
             path: "/login/local",
             headers: ["host": "localhost:8080"],
-            body: Data("username=admin&password=password".utf8)
+            body: Data("username=admin&password=password".utf8),
+            remoteAddress: "127.0.0.1"
         ))
         let loginCookie = try XCTUnwrap(login.headers["Set-Cookie"])
         let sessionId = try XCTUnwrap(WebCookie.parse(loginCookie)[WebDashboardConfig.sessionCookieName])
@@ -954,7 +1127,8 @@ final class WebDashboardSecurityTests: XCTestCase {
             method: "POST",
             path: WebDashboardConfig.logoutPath,
             headers: ["host": "localhost:8080", "cookie": loginCookie],
-            body: Data()
+            body: Data(),
+            remoteAddress: "127.0.0.1"
         ))
 
         XCTAssertEqual(logout.statusCode, 302)
@@ -996,7 +1170,8 @@ final class WebDashboardSecurityTests: XCTestCase {
             method: "POST",
             path: WebDashboardConfig.logoutPath,
             headers: ["host": "localhost:8080", "cookie": "\(WebDashboardConfig.sessionCookieName)=discord-session"],
-            body: Data()
+            body: Data(),
+            remoteAddress: "127.0.0.1"
         ))
 
         XCTAssertEqual(response.statusCode, 302)
@@ -1044,13 +1219,13 @@ final class WebDashboardSecurityTests: XCTestCase {
 
         let noCSRF = await router.handle(HTTPRequest(
             method: "POST", path: "/me/account/remove", headers: ["cookie": cookie],
-            body: Data("{\"confirmation\":\"swiftminer\"}".utf8)
+            body: Data("{\"confirmation\":\"swiftminer\",\"account_id\":\"twitch-1\"}".utf8)
         ))
         XCTAssertEqual(noCSRF.statusCode, 403)
 
         let wrongConfirmation = await router.handle(HTTPRequest(
             method: "POST", path: "/me/account/remove", headers: ["cookie": cookie, "x-sm-csrf": "csrf"],
-            body: Data("{\"confirmation\":\"SwiftMiner\"}".utf8)
+            body: Data("{\"confirmation\":\"SwiftMiner\",\"account_id\":\"twitch-1\"}".utf8)
         ))
         XCTAssertEqual(wrongConfirmation.statusCode, 400)
         let accountIdsAfterWrongConfirmation = await removed.accountIds
@@ -1058,11 +1233,120 @@ final class WebDashboardSecurityTests: XCTestCase {
 
         let confirmed = await router.handle(HTTPRequest(
             method: "POST", path: "/me/account/remove", headers: ["cookie": cookie, "x-sm-csrf": "csrf"],
-            body: Data("{\"confirmation\":\"swiftminer\"}".utf8)
+            body: Data("{\"confirmation\":\"swiftminer\",\"account_id\":\"twitch-1\"}".utf8)
         ))
         XCTAssertEqual(confirmed.statusCode, 200)
         let removedAccountIds = await removed.accountIds
         XCTAssertEqual(removedAccountIds, ["twitch-1"])
+    }
+
+    func testAccountRemovalUsesSelectedMinerWithoutFallingBackToSignedInAccount() async throws {
+        for provider in ["twitch", "discord"] {
+            for isOperator in [false, true] {
+                let mgr = try await openTempManager()
+                try await mgr.execute("""
+                INSERT INTO miner_users (discord_id, status) VALUES ('discord-jon', 'registered'), ('discord-lance', 'registered');
+                INSERT INTO twitch_accounts (twitch_id, owner_discord_id, username, access_token, refresh_token, token_expiry, scopes, link_state, is_operator)
+                VALUES ('jon', 'discord-jon', 'Jonwatso', 'access', '', '2099-01-01T00:00:00Z', '', 'linked', \(isOperator ? 1 : 0)),
+                       ('lance', 'discord-lance', 'Lancesroom', 'access', '', '2099-01-01T00:00:00Z', '', 'linked', 0);
+                """)
+                try await mgr.createWebSession(
+                    id: "session", principalType: provider, principalId: provider == "twitch" ? "jon" : "discord-jon",
+                    csrfToken: "csrf", createdAt: Date().timeIntervalSince1970, expiresAt: Date().addingTimeInterval(60).timeIntervalSince1970
+                )
+                let removed = AccountRemovalRecorder()
+                let api = DiscordAPIRoutes(manager: mgr, projectionBuilder: DiscordProjectionBuilder(manager: mgr), apiKey: "test")
+                await api.setOnRemoveMinerByAccount { id in await removed.record(id); return true }
+                let routes = WebDashboardRoutes(
+                    config: WebDashboardConfig(baseURL: URL(string: "https://swiftminer.example.com")!, discord: nil, twitch: WebProviderCredentials(clientID: "id", clientSecret: "secret")),
+                    manager: mgr, apiRoutes: api
+                )
+                let router = HTTPRouter()
+                await routes.configure(router)
+                let headers = ["cookie": "\(WebDashboardConfig.sessionCookieName)=session", "x-sm-csrf": "csrf"]
+                let missing = await router.handle(HTTPRequest(method: "POST", path: "/me/account/remove", headers: headers, body: Data("{\"confirmation\":\"swiftminer\"}".utf8)))
+                XCTAssertEqual(missing.statusCode, 400)
+
+                let selected = await router.handle(HTTPRequest(method: "POST", path: "/me/account/remove", headers: headers, body: Data("{\"confirmation\":\"swiftminer\",\"account_id\":\"lance\"}".utf8)))
+                XCTAssertEqual(selected.statusCode, isOperator ? 200 : 403, "\(provider), operator=\(isOperator)")
+                let ids = await removed.accountIds
+                XCTAssertEqual(ids, isOperator ? ["lance"] : [])
+                if isOperator {
+                    let result = try decodeJSON(selected.body)
+                    XCTAssertEqual(result["account_id"] as? String, "lance")
+                    XCTAssertEqual(result["signed_in_account_removed"] as? Bool, false)
+                }
+
+                let own = await router.handle(HTTPRequest(method: "POST", path: "/me/account/remove", headers: headers, body: Data("{\"confirmation\":\"swiftminer\",\"account_id\":\"jon\"}".utf8)))
+                XCTAssertEqual(own.statusCode, 200)
+                let ownResult = try decodeJSON(own.body)
+                XCTAssertEqual(ownResult["signed_in_account_removed"] as? Bool, true)
+            }
+        }
+    }
+
+    func testDisconnectConfirmationNamesTheSelectedTwitchAccount() throws {
+        let context = try XCTUnwrap(JSContext())
+        let script = WebDashboardAssets.appJS
+        let start = try XCTUnwrap(script.range(of: "function accountRemovalUsesLegacyAndroidSignIn()"))
+        let end = try XCTUnwrap(script.range(of: "function closeAccountRemovalModal()"))
+        context.evaluateScript("""
+        var accountRemovalAccountId = 'lance';
+        var PROJ = {account:{twitchAccountId:'jon',username:'Jonwatso',usesLegacyAndroidSignIn:true}};
+        var OPERATOR_MINERS = [PROJ,{account:{twitchAccountId:'lance',username:'Lancesroom'}}];
+        function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+        """)
+        context.evaluateScript(String(script[start.lowerBound..<end.lowerBound]))
+        let modal = context.evaluateScript("accountRemovalModal()")?.toString() ?? ""
+        XCTAssertTrue(modal.contains("Disconnect Lancesroom from SwiftMiner?"))
+        XCTAssertFalse(modal.contains("Jonwatso"))
+        XCTAssertFalse(modal.contains("legacy Android"))
+        context.evaluateScript("accountRemovalAccountId = 'jon'")
+        let ownModal = context.evaluateScript("accountRemovalModal()")?.toString() ?? ""
+        XCTAssertTrue(ownModal.contains("Disconnect Jonwatso from SwiftMiner?"))
+        XCTAssertTrue(ownModal.contains("legacy Android"))
+        context.evaluateScript("accountRemovalAccountId = 'missing'")
+        XCTAssertTrue(context.evaluateScript("accountRemovalModal()")?.toString().contains("no longer available") == true)
+        XCTAssertNil(context.exception)
+    }
+
+    func testDisconnectOnlyLogsOutWhenTheServerRemovedTheSignedInAccount() async throws {
+        for removingSelf in [false, true] {
+            let context = try XCTUnwrap(JSContext())
+            let script = WebDashboardAssets.appJS
+            let start = try XCTUnwrap(script.range(of: "function wireAccountRemoval()"))
+            let end = try XCTUnwrap(script.range(of: "function setNotificationsButton(visible)"))
+            context.evaluateScript("""
+            var accountRemovalAccountId = 'lance', accountRemovalModalOpen = true, accountRemovalNotice = '';
+            var OPERATOR_STATE = {selectedMinerId:'lance'}, logoutCount = 0, loadCount = 0, submittedId = null;
+            var handlers = {};
+            var modal = {querySelector:() => null, addEventListener:() => {}};
+            var input = {value:'swiftminer', focus:() => {}, addEventListener:() => {}};
+            var confirm = {addEventListener:(event, callback) => {handlers[event] = callback;}};
+            var cancel = {addEventListener:() => {}};
+            function $(id) { return {accountremovalmodal:modal,removalconfirmation:input,confirmaccountremoval:confirm,cancelaccountremoval:cancel,removalerror:{}}[id] || null; }
+            var document = {querySelectorAll:() => []};
+            function accountRemovalTarget() {return {username:'Lancesroom'};}
+            function closeAccountRemovalModal() {}
+            function setRoute(route) {}
+            async function doLogout() {logoutCount++;}
+            async function load() {loadCount++;}
+            async function api(path, options) {
+              submittedId = JSON.parse(options.body).account_id;
+              return {ok:true,json:async () => ({username:'Lancesroom',signed_in_account_removed:\(removingSelf ? "true" : "false")})};
+            }
+            """)
+            context.evaluateScript(String(script[start.lowerBound..<end.lowerBound]))
+            let completed = expectation(description: "Disconnect completes")
+            let done: @convention(block) () -> Void = { completed.fulfill() }
+            context.setObject(done, forKeyedSubscript: "testDone" as NSString)
+            context.evaluateScript("wireAccountRemoval(); handlers.click().then(testDone);")
+            await fulfillment(of: [completed], timeout: 2)
+            XCTAssertEqual(context.evaluateScript("submittedId")?.toString(), "lance")
+            XCTAssertEqual(context.evaluateScript("logoutCount")?.toInt32(), removingSelf ? 1 : 0)
+            XCTAssertEqual(context.evaluateScript("loadCount")?.toInt32(), removingSelf ? 0 : 1)
+            XCTAssertNil(context.exception)
+        }
     }
 
     func testMinerExclusionsRequireCSRFAndAreScopedToTheSignedInMiner() async throws {
@@ -1097,17 +1381,20 @@ final class WebDashboardSecurityTests: XCTestCase {
         let body = Data("{\"games\":[\"Game One\"]}".utf8)
 
         let noCSRF = await router.handle(HTTPRequest(
-            method: "PUT", path: "/me/miners/twitch-1/exclusions", headers: ["cookie": cookie], body: body
+            method: "PUT", path: "/me/miners/twitch-1/exclusions", headers: ["cookie": cookie], body: body,
+            remoteAddress: "127.0.0.1"
         ))
         XCTAssertEqual(noCSRF.statusCode, 403)
 
         let otherAccount = await router.handle(HTTPRequest(
-            method: "PUT", path: "/me/miners/twitch-2/exclusions", headers: ["cookie": cookie, "x-sm-csrf": "csrf"], body: body
+            method: "PUT", path: "/me/miners/twitch-2/exclusions", headers: ["cookie": cookie, "x-sm-csrf": "csrf"], body: body,
+            remoteAddress: "127.0.0.1"
         ))
         XCTAssertEqual(otherAccount.statusCode, 403)
 
         let confirmed = await router.handle(HTTPRequest(
-            method: "PUT", path: "/me/miners/twitch-1/exclusions", headers: ["cookie": cookie, "x-sm-csrf": "csrf"], body: body
+            method: "PUT", path: "/me/miners/twitch-1/exclusions", headers: ["cookie": cookie, "x-sm-csrf": "csrf"], body: body,
+            remoteAddress: "127.0.0.1"
         ))
         XCTAssertEqual(confirmed.statusCode, 200)
         let updates = await updated.updates
@@ -1200,6 +1487,14 @@ final class WebDashboardSecurityTests: XCTestCase {
         let router = HTTPRouter()
         await webRoutes.configure(router)
 
+        let start = await router.handle(HTTPRequest(method: "GET", path: "/login/swiftbot",
+                                                      headers: ["host": "swiftminer.example.com"], body: Data()))
+        let bindingCookie = try XCTUnwrap(start.headers["Set-Cookie"])
+        let state = try XCTUnwrap(WebCookie.parse(bindingCookie)[WebDashboardConfig.loginCookieName])
+        let destination = try XCTUnwrap(URLComponents(string: try XCTUnwrap(start.headers["Location"])))
+        let returnTo = try XCTUnwrap(destination.queryItems?.first(where: { $0.name == "return_to" })?.value)
+        XCTAssertTrue(returnTo.contains("state=" + state))
+
         let discordId = "123456789012345678"
         let payload = try swiftBotPayload(
             discordId: discordId,
@@ -1210,12 +1505,18 @@ final class WebDashboardSecurityTests: XCTestCase {
         )
         let signature = swiftBotSignature(payload: payload, secret: secret)
 
+        let wrongBrowser = await router.handle(HTTPRequest(method: "GET", path: "/oauth/swiftbot/callback",
+                                                            headers: [:], body: Data(),
+                                                            queryParams: ["sso": payload, "sig": signature, "state": state]))
+        XCTAssertEqual(wrongBrowser.statusCode, 400)
+        XCTAssertNil(wrongBrowser.headers["Set-Cookie"])
+
         let response = await router.handle(HTTPRequest(
             method: "GET",
             path: "/oauth/swiftbot/callback",
-            headers: [:],
+            headers: ["cookie": bindingCookie],
             body: Data(),
-            queryParams: ["sso": payload, "sig": signature]
+            queryParams: ["sso": payload, "sig": signature, "state": state]
         ))
 
         XCTAssertEqual(response.statusCode, 302)
@@ -1228,6 +1529,12 @@ final class WebDashboardSecurityTests: XCTestCase {
         let session = await mgr.fetchWebSession(id: sessionId, now: Date().timeIntervalSince1970)
         XCTAssertEqual(session?.principalType, WebProvider.discord.rawValue)
         XCTAssertEqual(session?.principalId, discordId)
+
+        let replay = await router.handle(HTTPRequest(method: "GET", path: "/oauth/swiftbot/callback",
+                                                     headers: ["cookie": bindingCookie], body: Data(),
+                                                     queryParams: ["sso": payload, "sig": signature, "state": state]))
+        XCTAssertEqual(replay.statusCode, 400)
+        XCTAssertNil(replay.headers["Set-Cookie"])
 
         let projection = await apiRoutes.webProjection(discordId: discordId)
         XCTAssertEqual(projection.statusCode, 200)
@@ -1324,7 +1631,8 @@ final class WebDashboardSecurityTests: XCTestCase {
             method: "GET",
             path: "/me/projection",
             headers: ["host": "swiftminer.example.com", "cookie": "\(WebDashboardConfig.sessionCookieName)=discord-operator-session"],
-            body: Data()
+            body: Data(),
+            remoteAddress: "127.0.0.1"
         ))
 
         XCTAssertEqual(response.statusCode, 200)
@@ -1356,7 +1664,8 @@ final class WebDashboardSecurityTests: XCTestCase {
             method: "GET",
             path: "/login/discord",
             headers: [:],
-            body: Data()
+            body: Data(),
+            remoteAddress: "127.0.0.1"
         ))
 
         XCTAssertEqual(response.statusCode, 403)
@@ -1712,7 +2021,8 @@ final class WebDashboardSecurityTests: XCTestCase {
 
     private func configuredWebRouter(
         manager: SQLiteManager,
-        audit: (@Sendable (String) async -> Void)? = nil
+        audit: (@Sendable (String) async -> Void)? = nil,
+        localCredentialsProvider: (@Sendable () async -> WebLocalCredentials?)? = nil
     ) async throws -> HTTPRouter {
         let apiRoutes = DiscordAPIRoutes(
             manager: manager,
@@ -1732,7 +2042,8 @@ final class WebDashboardSecurityTests: XCTestCase {
             ),
             manager: manager,
             apiRoutes: apiRoutes,
-            audit: audit
+            audit: audit,
+            localCredentialsProvider: localCredentialsProvider
         )
         let router = HTTPRouter()
         await webRoutes.configure(router)
@@ -1871,4 +2182,11 @@ final class RuruMonitoringStatusTests: XCTestCase {
             XCTAssertFalse(RuruMonitoringStatus.Exposure.isLocalAddress(address), address)
         }
     }
+}
+
+private actor LocalCredentialFixture {
+    private var credentials: WebLocalCredentials?
+    init(_ credentials: WebLocalCredentials?) { self.credentials = credentials }
+    func current() -> WebLocalCredentials? { credentials }
+    func set(_ credentials: WebLocalCredentials?) { self.credentials = credentials }
 }

@@ -260,6 +260,37 @@ final class OperatorSessionRenewalCoordinatorTests: XCTestCase {
         XCTAssertEqual(browser.cookieExpiresAt, originalBrowser.cookieExpiresAt)
     }
 
+    func testRenewalRetriesWithFreshSDKSessionWhenSeedProducesExpiredCookie() async throws {
+        let now = Date()
+        let account = makeAccount(browser: makeBrowser(
+            now: now,
+            integrityExpiry: now.addingTimeInterval(600),
+            cookieExpiry: now.addingTimeInterval(7_200)
+        ))
+        let stale = TwitchBrowserIntegrityIssuance(
+            token: "stale-seed-integrity", expiresAt: now.addingTimeInterval(3_600),
+            sdkCookieValue: "stale-cookie", cookieExpiresAt: now.addingTimeInterval(30)
+        )
+        let fresh = makeIssuance(now: now)
+        let store = InMemoryTokenStore(accounts: [account])
+        let manager = MinerManager(clientId: "test", tokenStore: store)
+        let issuer = StubBrowserIntegrityIssuer(issuance: stale, nextIssuance: fresh)
+        let validator = StubBrowserIntegrityValidator()
+        let coordinator = OperatorSessionRenewalCoordinator(minerManager: manager, issuer: issuer, validator: validator)
+
+        let outcome = try await coordinator.renewNowIfNeeded(now: now, force: true)
+
+        XCTAssertEqual(outcome, .renewed(generation: 2))
+        XCTAssertEqual(issuer.callCount, 2)
+        XCTAssertNil(issuer.lastPreviousCookie)
+        XCTAssertEqual(validator.callCount, 1)
+        let stored = await store.loadAccount(twitchUserId: account.id)
+        guard case .browser(let browser) = stored?.authenticationContext else { return XCTFail("Missing browser context") }
+        XCTAssertEqual(browser.integrityToken, fresh.token)
+        XCTAssertEqual(browser.sdkCookieValue, fresh.sdkCookieValue)
+        XCTAssertEqual(stored?.accessToken, account.accessToken)
+    }
+
     func testRenewalRefusesACookieThatHasExpired() async throws {
         let now = Date()
         let originalBrowser = makeBrowser(
@@ -520,15 +551,18 @@ final class OperatorSessionRenewalCoordinatorTests: XCTestCase {
 @MainActor
 private final class StubBrowserIntegrityIssuer: TwitchBrowserIntegrityIssuing {
     private let issuance: TwitchBrowserIntegrityIssuance
+    private let nextIssuance: TwitchBrowserIntegrityIssuance?
     private let beforeReturning: (() async throws -> Void)?
     private(set) var callCount = 0
     private(set) var lastPreviousCookie: TwitchBrowserSDKCookie?
 
     init(
         issuance: TwitchBrowserIntegrityIssuance,
+        nextIssuance: TwitchBrowserIntegrityIssuance? = nil,
         beforeReturning: (() async throws -> Void)? = nil
     ) {
         self.issuance = issuance
+        self.nextIssuance = nextIssuance
         self.beforeReturning = beforeReturning
     }
 
@@ -541,7 +575,7 @@ private final class StubBrowserIntegrityIssuer: TwitchBrowserIntegrityIssuing {
         callCount += 1
         lastPreviousCookie = previousCookie
         try await beforeReturning?()
-        return issuance
+        return callCount > 1 ? nextIssuance ?? issuance : issuance
     }
 }
 

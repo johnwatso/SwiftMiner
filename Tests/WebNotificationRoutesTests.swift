@@ -12,7 +12,7 @@ final class WebNotificationRoutesTests: XCTestCase {
         let router = try await router(manager: mgr, provider: provider)
         let headers = ["cookie": cookie("member"), "x-sm-csrf": "csrf"]
 
-        let own = await router.handle(HTTPRequest(method: "GET", path: "/me/miners/acct-own/notifications", headers: headers, body: Data()))
+        let own = await router.handle(localRequest(method: "GET", path: "/me/miners/acct-own/notifications", headers: headers, body: Data()))
         XCTAssertEqual(own.statusCode, 200)
         let events = try XCTUnwrap(try json(own)["events"] as? [String: Bool])
         XCTAssertEqual(events["signInRequired"], true)
@@ -24,7 +24,7 @@ final class WebNotificationRoutesTests: XCTestCase {
             ("POST", "/me/miners/acct-other/link-warnings/suppress"),
             ("POST", "/me/miners/acct-other/link-warnings/restore"),
         ] {
-            let response = await router.handle(HTTPRequest(method: method, path: path, headers: headers, body: Data("{}".utf8)))
+            let response = await router.handle(localRequest(method: method, path: path, headers: headers, body: Data("{}".utf8)))
             XCTAssertEqual(response.statusCode, 403, "\(method) \(path)")
         }
         let touched = await provider.accountsTouched
@@ -40,24 +40,24 @@ final class WebNotificationRoutesTests: XCTestCase {
         let headers = ["cookie": cookie("member"), "x-sm-csrf": "csrf"]
         let body = Data(#"{"events":{"campaignDetected":false}}"#.utf8)
 
-        let noCSRF = await router.handle(HTTPRequest(method: "PUT", path: "/me/miners/acct-own/notifications", headers: cookieOnly, body: body))
+        let noCSRF = await router.handle(localRequest(method: "PUT", path: "/me/miners/acct-own/notifications", headers: cookieOnly, body: body))
         XCTAssertEqual(noCSRF.statusCode, 403)
 
-        let malformed = await router.handle(HTTPRequest(method: "PUT", path: "/me/miners/acct-own/notifications", headers: headers, body: Data("not json".utf8)))
+        let malformed = await router.handle(localRequest(method: "PUT", path: "/me/miners/acct-own/notifications", headers: headers, body: Data("not json".utf8)))
         XCTAssertEqual(malformed.statusCode, 400)
 
-        let saved = await router.handle(HTTPRequest(method: "PUT", path: "/me/miners/acct-own/notifications", headers: headers, body: body))
+        let saved = await router.handle(localRequest(method: "PUT", path: "/me/miners/acct-own/notifications", headers: headers, body: body))
         XCTAssertEqual(saved.statusCode, 200)
         let updates = await provider.updates
         XCTAssertEqual(updates.first?.events?.campaignDetected, false)
 
         await provider.setError(.minerNotFound)
-        let gone = await router.handle(HTTPRequest(method: "GET", path: "/me/miners/acct-own/notifications", headers: headers, body: Data()))
+        let gone = await router.handle(localRequest(method: "GET", path: "/me/miners/acct-own/notifications", headers: headers, body: Data()))
         XCTAssertEqual(gone.statusCode, 404)
         XCTAssertEqual(try json(gone)["error"] as? String, "miner_not_found")
 
         // The parked ntfy test endpoint is gone.
-        let test = await router.handle(HTTPRequest(method: "POST", path: "/me/miners/acct-own/notifications/test", headers: headers, body: Data()))
+        let test = await router.handle(localRequest(method: "POST", path: "/me/miners/acct-own/notifications/test", headers: headers, body: Data()))
         XCTAssertEqual(test.statusCode, 404)
     }
 
@@ -72,18 +72,18 @@ final class WebNotificationRoutesTests: XCTestCase {
         let restore = "/me/miners/acct-own/link-warnings/restore"
         let body = Data(#"{"gameKey":"g1","kind":"campaign"}"#.utf8)
 
-        let noCSRF = await router.handle(HTTPRequest(method: "POST", path: suppress, headers: cookieOnly, body: body))
+        let noCSRF = await router.handle(localRequest(method: "POST", path: suppress, headers: cookieOnly, body: body))
         XCTAssertEqual(noCSRF.statusCode, 403)
-        let badKind = await router.handle(HTTPRequest(method: "POST", path: suppress, headers: headers, body: Data(#"{"gameKey":"g1","kind":"forever"}"#.utf8)))
+        let badKind = await router.handle(localRequest(method: "POST", path: suppress, headers: headers, body: Data(#"{"gameKey":"g1","kind":"forever"}"#.utf8)))
         XCTAssertEqual(badKind.statusCode, 400)
 
-        let ok = await router.handle(HTTPRequest(method: "POST", path: suppress, headers: headers, body: body))
+        let ok = await router.handle(localRequest(method: "POST", path: suppress, headers: headers, body: body))
         XCTAssertEqual(ok.statusCode, 200)
-        let get = await router.handle(HTTPRequest(method: "GET", path: "/me/miners/acct-own/link-warnings", headers: cookieOnly, body: Data()))
+        let get = await router.handle(localRequest(method: "GET", path: "/me/miners/acct-own/link-warnings", headers: cookieOnly, body: Data()))
         XCTAssertEqual(get.statusCode, 200)
         XCTAssertNotNil(try json(get)["suppressed"] as? [Any])
 
-        let restoreAll = await router.handle(HTTPRequest(method: "POST", path: restore, headers: headers, body: Data()))
+        let restoreAll = await router.handle(localRequest(method: "POST", path: restore, headers: headers, body: Data()))
         XCTAssertEqual(restoreAll.statusCode, 200)
         let calls = await provider.linkCalls
         XCTAssertEqual(calls, ["suppress:g1:campaign", "get", "restore:all"])
@@ -93,7 +93,7 @@ final class WebNotificationRoutesTests: XCTestCase {
         let mgr = try await openTempManager()
         try await createSession(mgr, id: "operator", principalType: "local", principalId: "admin")
         let router = try await router(manager: mgr, provider: StubNotificationProvider())
-        let response = await router.handle(HTTPRequest(
+        let response = await router.handle(localRequest(
             method: "GET", path: "/me/miners/acct-any/notifications", headers: ["cookie": cookie("operator")], body: Data()
         ))
         XCTAssertEqual(response.statusCode, 200)
@@ -103,13 +103,13 @@ final class WebNotificationRoutesTests: XCTestCase {
         let mgr = try await openTempManager()
         try await createSession(mgr, id: "member", principalType: "twitch", principalId: "acct-own")
         let router = try await router(manager: mgr, provider: nil)
-        let response = await router.handle(HTTPRequest(
+        let response = await router.handle(localRequest(
             method: "GET", path: "/me/miners/acct-own/notifications", headers: ["cookie": cookie("member")], body: Data()
         ))
         XCTAssertEqual(response.statusCode, 503)
         XCTAssertEqual(try json(response)["error"] as? String, "notifications_unavailable")
 
-        let anonymous = await router.handle(HTTPRequest(method: "GET", path: "/me/miners/acct-own/notifications", headers: [:], body: Data()))
+        let anonymous = await router.handle(localRequest(method: "GET", path: "/me/miners/acct-own/notifications", headers: [:], body: Data()))
         XCTAssertEqual(anonymous.statusCode, 401)
     }
 
@@ -134,7 +134,8 @@ final class WebNotificationRoutesTests: XCTestCase {
             principalId: principalId,
             csrfToken: "csrf",
             createdAt: Date().timeIntervalSince1970,
-            expiresAt: Date().addingTimeInterval(60).timeIntervalSince1970
+            expiresAt: Date().addingTimeInterval(60).timeIntervalSince1970,
+            localCredentialFingerprint: principalType == "local" ? WebLocalCredentials(username: "admin", passwordHash: "test-hash").sessionFingerprint : nil
         )
     }
 
@@ -153,7 +154,8 @@ final class WebNotificationRoutesTests: XCTestCase {
             config: WebDashboardConfig(
                 baseURL: URL(string: "https://swiftminer.example.com")!,
                 discord: nil,
-                twitch: WebProviderCredentials(clientID: "id", clientSecret: "secret")
+                twitch: WebProviderCredentials(clientID: "id", clientSecret: "secret"),
+                local: WebLocalCredentials(username: "admin", passwordHash: "test-hash")
             ),
             manager: manager,
             apiRoutes: apiRoutes
@@ -161,6 +163,12 @@ final class WebNotificationRoutesTests: XCTestCase {
         let router = HTTPRouter()
         await webRoutes.configure(router)
         return router
+    }
+
+    private func localRequest(method: String, path: String, headers: [String: String], body: Data) -> HTTPRequest {
+        var headers = headers
+        headers["host"] = "localhost:8080"
+        return HTTPRequest(method: method, path: path, headers: headers, body: body, remoteAddress: "127.0.0.1")
     }
 
     private func json(_ response: HTTPResponse) throws -> [String: Any] {

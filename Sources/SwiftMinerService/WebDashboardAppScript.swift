@@ -1779,30 +1779,37 @@ extension WebDashboardAssets {
     }
 
     function accountRemovalUsesLegacyAndroidSignIn() {
+      const target = accountRemovalTarget();
+      return !!(target && target.usesLegacyAndroidSignIn);
+    }
+
+    function accountRemovalTarget() {
       const id = String(accountRemovalAccountId || '');
       const candidates = [PROJ, ...OPERATOR_MINERS];
       const match = candidates.find(p => p && p.account && String(p.account.twitchAccountId) === id);
-      return !!(match && match.account.usesLegacyAndroidSignIn);
+      return match ? match.account : null;
     }
 
     function accountRemovalModal() {
+      const target = accountRemovalTarget();
+      const username = target && target.username ? target.username : 'the selected account';
       // Twitch no longer accepts the Android app for new sign-ins, so this session cannot be
       // recreated; say what re-adding the account would actually give.
       const legacyWarning = accountRemovalUsesLegacyAndroidSignIn()
-        ? `<div class="savemsg err" role="note" style="margin:0 0 14px"><strong>This cannot be undone.</strong> This account uses Twitch's Android app sign-in, which Twitch has shut down for new sign-ins. Once removed, it cannot be added back this way. Signing in again gives a TV app sign-in, which cannot read the Drops dashboard and only finds campaigns that are live when it looks.</div>`
+        ? `<div class="savemsg err" role="note" style="margin:0 0 14px"><strong>This cannot be undone.</strong> ${esc(username)} uses Twitch's legacy Android app sign-in, which cannot be recreated. Disconnecting revokes that token. Signing in again uses a different Twitch session.</div>`
         : '';
       return `<div class="modal-backdrop" id="accountremovalmodal">
         <section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="accountremovaltitle" tabindex="-1">
           <div class="modal-header">
             <div class="copy">
-              <div class="modal-title" id="accountremovaltitle">Disconnect Twitch from SwiftMiner?</div>
-              <div class="modal-subtitle">This stops mining, removes this account from SwiftMiner, and revokes its Twitch authorization. It does not delete your Twitch account.</div>
+              <div class="modal-title" id="accountremovaltitle">Disconnect ${esc(username)} from SwiftMiner?</div>
+              <div class="modal-subtitle">This stops mining for <strong>${esc(username)}</strong>, removes that account from SwiftMiner, and requests revocation of its Twitch authorization. It does not delete the Twitch account.</div>
             </div>
           </div>
           ${legacyWarning}
           <label class="muted" for="removalconfirmation" style="display:block;font-size:13px;margin:0 0 8px">Type <strong style="color:var(--text)">swiftminer</strong> to confirm.</label>
           <input id="removalconfirmation" autocomplete="off" autocapitalize="none" spellcheck="false" style="width:100%;font:15px inherit;font-family:inherit;color:var(--text);padding:11px 13px;border-radius:12px;background:var(--field);border:1px solid var(--field-stroke);outline:none" aria-describedby="removalerror">
-          <div class="savemsg err" id="removalerror" role="alert"></div>
+          <div class="savemsg err" id="removalerror" role="alert">${target ? '' : 'The selected account is no longer available. Close this dialog and refresh.'}</div>
           <div class="modal-actions">
             <button class="btn-secondary" id="cancelaccountremoval" type="button">Cancel</button>
             <button class="btn-primary btn-danger" id="confirmaccountremoval" type="button" disabled>Disconnect Twitch</button>
@@ -1846,7 +1853,7 @@ extension WebDashboardAssets {
       if (dialog) dialog.focus();
       if (input) {
         input.focus();
-        input.addEventListener('input', () => { confirm.disabled = input.value !== 'swiftminer'; });
+        input.addEventListener('input', () => { confirm.disabled = !accountRemovalTarget() || input.value !== 'swiftminer'; });
       }
       $('cancelaccountremoval').addEventListener('click', closeAccountRemovalModal);
       modal.addEventListener('click', (event) => { if (event.target === modal) closeAccountRemovalModal(); });
@@ -1859,27 +1866,29 @@ extension WebDashboardAssets {
         else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
       });
       confirm.addEventListener('click', async () => {
+        if (!accountRemovalTarget() || input.value !== 'swiftminer') return;
         confirm.disabled = true;
         const r = await api('/me/account/remove', {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirmation: input.value, account_id: accountRemovalAccountId })
         });
         if (r && r.ok) {
-          if (SESSION && SESSION.provider === 'local') {
-            const removed = OPERATOR_MINERS.find(m => minerId(m) === String(accountRemovalAccountId));
-            const name = removed ? accountDisplayName(removed.account || {}) : 'Account';
-            accountRemovalNotice = `${name} was removed from SwiftMiner. A Twitch authorization revocation was requested.`;
+          const result = await r.json();
+          if (result.signed_in_account_removed === true) {
+            await doLogout(true);
+          } else {
+            accountRemovalNotice = `${result.username} was removed from SwiftMiner. A Twitch authorization revocation was requested.`;
             accountRemovalModalOpen = false;
             accountRemovalAccountId = null;
+            OPERATOR_STATE.selectedMinerId = null;
+            setRoute({ name: 'home' });
             await load(false);
-          } else {
-            await doLogout(true);
           }
           return;
         }
-        let detail = 'Could not remove your account.';
+        let detail = 'Could not disconnect the selected Twitch account.';
         try { detail = (await r.json()).message || detail; } catch {}
         error.textContent = detail;
-        confirm.disabled = input.value !== 'swiftminer';
+        confirm.disabled = !accountRemovalTarget() || input.value !== 'swiftminer';
       });
     }
 

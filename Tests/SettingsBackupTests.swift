@@ -18,6 +18,22 @@ final class SettingsBackupTests: XCTestCase {
         try await super.tearDown()
     }
 
+    func testLocalCredentialChangesRotateTheSessionVersion() {
+        var version = settings.webDashboardLocalSessionVersion
+        settings.webDashboardLocalUsername = "new-operator"
+        XCTAssertNotEqual(settings.webDashboardLocalSessionVersion, version)
+        version = settings.webDashboardLocalSessionVersion
+        settings.webDashboardLocalPasswordHash = "new-hash"
+        XCTAssertNotEqual(settings.webDashboardLocalSessionVersion, version)
+        version = settings.webDashboardLocalSessionVersion
+        settings.webDashboardLocalEnabled = false
+        settings.webDashboardLocalEnabled = true
+        XCTAssertNotEqual(settings.webDashboardLocalSessionVersion, version)
+        version = settings.webDashboardLocalSessionVersion
+        settings.webDashboardLocalEnabled = true
+        XCTAssertEqual(settings.webDashboardLocalSessionVersion, version, "Writing the same setting preserves sessions")
+    }
+
     func testMissingPairingSecretsAreGenerated() {
         settings.ensureSwiftBotSecrets()
 

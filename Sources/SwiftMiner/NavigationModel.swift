@@ -398,6 +398,15 @@ public final class NavigationModel {
                 logoLightPNG: Self.webLogoPNGData(named: "web-logo-light"),
                 audit: { [weak self] message in
                     await MainActor.run { self?.logWebAudit(message) }
+                },
+                localCredentialsProvider: {
+                    await MainActor.run {
+                        let s = Settings.shared
+                        guard s.webDashboardLocalConfigured else { return nil }
+                        return WebLocalCredentials(username: s.webDashboardLocalUsername.trimmingCharacters(in: .whitespacesAndNewlines),
+                                                   passwordHash: s.webDashboardLocalPasswordHash,
+                                                   sessionVersion: s.webDashboardLocalSessionVersion)
+                    }
                 }
             )
             await webRoutes.configure(router)
@@ -678,7 +687,8 @@ public final class NavigationModel {
         var local: WebLocalCredentials?
         if s.webDashboardLocalConfigured {
             local = WebLocalCredentials(username: clean(s.webDashboardLocalUsername),
-                                        passwordHash: s.webDashboardLocalPasswordHash)
+                                        passwordHash: s.webDashboardLocalPasswordHash,
+                                        sessionVersion: s.webDashboardLocalSessionVersion)
         }
 
         // Discord sign-in brokered via the paired SwiftBot — needs SwiftBot's

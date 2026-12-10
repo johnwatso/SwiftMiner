@@ -34,6 +34,24 @@ final class OperatorBrowserLoginTests: XCTestCase {
         }
     }
 
+    func testUnseededIssuanceUsesAnEmptyStoreWithoutClearingTheBrowserLogin() async throws {
+        let signedInStore = WKWebsiteDataStore.nonPersistent()
+        await signedInStore.httpCookieStore.setCookie(cookie())
+        let issuer = TwitchBrowserIntegrityIssuer(dataStore: signedInStore)
+        let seed = TwitchBrowserSDKCookie(value: "previous-sdk-cookie", expiresAt: Date().addingTimeInterval(3_600))
+        let seededStore = try await issuer.prepareDataStore(previousCookie: seed)
+        XCTAssertTrue(seededStore === signedInStore)
+
+        let freshStore = try await issuer.prepareDataStore(previousCookie: nil)
+        XCTAssertFalse(freshStore === signedInStore)
+        XCTAssertFalse(freshStore.isPersistent)
+        let freshCookies = await freshStore.httpCookieStore.allCookies()
+        XCTAssertTrue(freshCookies.isEmpty)
+        let savedCookies = await signedInStore.httpCookieStore.allCookies()
+        XCTAssertNotNil(OperatorBrowserLoginService.authenticationCookie(in: savedCookies))
+        XCTAssertTrue(savedCookies.contains { $0.value == seed.value })
+    }
+
     func testLoginCookieAutomaticallyVerifiesOnce() async throws {
         let store = WKWebsiteDataStore.nonPersistent()
         let navigation = BlockNavigation()

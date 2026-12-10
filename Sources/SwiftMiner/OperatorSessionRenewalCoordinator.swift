@@ -50,7 +50,7 @@ final class OperatorSessionRenewalCoordinator {
             case .replayedIntegrity:
                 return "Twitch returned an existing or non-advancing integrity token"
             case .expiredSDKCookie:
-                return "The Host's Twitch browser session has expired. Choose Reconnect Twitch on the Host and sign in again"
+                return "Twitch did not provide a reusable browser security cookie. SwiftMiner will retry automatically"
             case .invalidGeneration:
                 return "The browser session generation can no longer be incremented"
             }
@@ -154,21 +154,29 @@ final class OperatorSessionRenewalCoordinator {
         isRenewing = true
         defer { isRenewing = false }
 
-        let issuance = try await issuer.issue(
+        let previousCookie = browser.cookieExpiresAt > now.addingTimeInterval(60)
+            ? TwitchBrowserSDKCookie(value: browser.sdkCookieValue, expiresAt: browser.cookieExpiresAt)
+            : nil
+        var issuance = try await issuer.issue(
             oauthToken: account.accessToken,
             clientID: browser.clientID,
             deviceID: browser.xDeviceID ?? browser.deviceID ?? "",
-            // Twitch can leave the cookie's expiry fixed, so it may lapse while the integrity
-            // token is still good. A lapsed cookie cannot seed the store, and insisting on it
-            // failed every retry until a manual reconnect. Issue without it, as sign-in does.
-            previousCookie: browser.cookieExpiresAt > now
-                ? TwitchBrowserSDKCookie(
-                    value: browser.sdkCookieValue,
-                    expiresAt: browser.cookieExpiresAt
-                )
-                : nil
+            previousCookie: previousCookie
         )
         try Task.checkCancellation()
+
+        // An SDK can issue proof while leaving its old cookie near expiry. Retrying that
+        // seed forever never repairs it. Try once in an isolated, unseeded SDK store before
+        // treating this as a failed renewal; the OAuth sign-in itself is still retained.
+        if issuance.cookieExpiresAt <= now.addingTimeInterval(60), previousCookie != nil {
+            issuance = try await issuer.issue(
+                oauthToken: account.accessToken,
+                clientID: browser.clientID,
+                deviceID: browser.xDeviceID ?? browser.deviceID ?? "",
+                previousCookie: nil
+            )
+            try Task.checkCancellation()
+        }
 
         guard issuance.token != browser.integrityToken,
               issuance.expiresAt > max(now.addingTimeInterval(30), browser.expiresAt) else {

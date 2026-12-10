@@ -12,16 +12,16 @@ final class WebInvitationRoutesTests: XCTestCase {
         let router = try await router(manager: mgr, provider: provider)
         let cookie = cookie("member")
 
-        let session = await router.handle(HTTPRequest(method: "GET", path: "/me/session", headers: ["cookie": cookie], body: Data()))
+        let session = await router.handle(localRequest(method: "GET", path: "/me/session", headers: ["cookie": cookie], body: Data()))
         let invitations = try XCTUnwrap(try json(session)["invitations"] as? [String: Any])
         XCTAssertEqual(invitations["available"] as? Bool, false)
         XCTAssertEqual(invitations["discordDelivery"] as? Bool, false)
 
-        let create = await router.handle(HTTPRequest(
+        let create = await router.handle(localRequest(
             method: "POST", path: "/me/invitations", headers: ["cookie": cookie, "x-sm-csrf": "csrf"], body: Data("{}".utf8)
         ))
         XCTAssertEqual(create.statusCode, 403)
-        let members = await router.handle(HTTPRequest(method: "GET", path: "/me/invitations/members", headers: ["cookie": cookie], body: Data()))
+        let members = await router.handle(localRequest(method: "GET", path: "/me/invitations/members", headers: ["cookie": cookie], body: Data()))
         XCTAssertEqual(members.statusCode, 403)
         let created = await provider.createCount
         XCTAssertEqual(created, 0)
@@ -34,15 +34,15 @@ final class WebInvitationRoutesTests: XCTestCase {
         let router = try await router(manager: mgr, provider: provider)
         let cookie = cookie("operator")
 
-        let session = await router.handle(HTTPRequest(method: "GET", path: "/me/session", headers: ["cookie": cookie], body: Data()))
+        let session = await router.handle(localRequest(method: "GET", path: "/me/session", headers: ["cookie": cookie], body: Data()))
         let availability = try XCTUnwrap(try json(session)["invitations"] as? [String: Any])
         XCTAssertEqual(availability["available"] as? Bool, true)
         XCTAssertEqual(availability["discordDelivery"] as? Bool, true)
 
-        let noCSRF = await router.handle(HTTPRequest(method: "POST", path: "/me/invitations", headers: ["cookie": cookie], body: Data("{}".utf8)))
+        let noCSRF = await router.handle(localRequest(method: "POST", path: "/me/invitations", headers: ["cookie": cookie], body: Data("{}".utf8)))
         XCTAssertEqual(noCSRF.statusCode, 403)
 
-        let create = await router.handle(HTTPRequest(
+        let create = await router.handle(localRequest(
             method: "POST", path: "/me/invitations", headers: ["cookie": cookie, "x-sm-csrf": "csrf"], body: Data("{}".utf8)
         ))
         XCTAssertEqual(create.statusCode, 201)
@@ -60,7 +60,7 @@ final class WebInvitationRoutesTests: XCTestCase {
         try await createSession(mgr, id: "operator", principalType: "local", principalId: "admin")
         let router = try await router(manager: mgr, provider: StubInvitationProvider())
 
-        let response = await router.handle(HTTPRequest(
+        let response = await router.handle(localRequest(
             method: "GET", path: "/me/invitations/members", headers: ["cookie": cookie("operator")], body: Data()
         ))
         XCTAssertEqual(response.statusCode, 200)
@@ -77,27 +77,27 @@ final class WebInvitationRoutesTests: XCTestCase {
         let headers = ["cookie": cookie("operator"), "x-sm-csrf": "csrf"]
         let send = Data(#"{"discordId":"123456789012345678"}"#.utf8)
 
-        let noCSRF = await router.handle(HTTPRequest(
+        let noCSRF = await router.handle(localRequest(
             method: "POST", path: "/me/invitations/inv-1/send", headers: ["cookie": cookie("operator")], body: send
         ))
         XCTAssertEqual(noCSRF.statusCode, 403)
 
-        let malformed = await router.handle(HTTPRequest(method: "POST", path: "/me/invitations/inv-1/send", headers: headers, body: Data("{}".utf8)))
+        let malformed = await router.handle(localRequest(method: "POST", path: "/me/invitations/inv-1/send", headers: headers, body: Data("{}".utf8)))
         XCTAssertEqual(malformed.statusCode, 400)
 
-        let sent = await router.handle(HTTPRequest(method: "POST", path: "/me/invitations/inv-1/send", headers: headers, body: send))
+        let sent = await router.handle(localRequest(method: "POST", path: "/me/invitations/inv-1/send", headers: headers, body: send))
         XCTAssertEqual(sent.statusCode, 200)
         XCTAssertEqual(try json(sent)["delivery"] as? String, "discord")
 
         await provider.setSendError(.alreadySent)
-        let again = await router.handle(HTTPRequest(method: "POST", path: "/me/invitations/inv-1/send", headers: headers, body: send))
+        let again = await router.handle(localRequest(method: "POST", path: "/me/invitations/inv-1/send", headers: headers, body: send))
         XCTAssertEqual(again.statusCode, 409)
         XCTAssertEqual(try json(again)["error"] as? String, "already_sent")
 
-        let unknown = await router.handle(HTTPRequest(method: "GET", path: "/me/invitations/nope", headers: headers, body: Data()))
+        let unknown = await router.handle(localRequest(method: "GET", path: "/me/invitations/nope", headers: headers, body: Data()))
         XCTAssertEqual(unknown.statusCode, 404)
 
-        let cancel = await router.handle(HTTPRequest(method: "DELETE", path: "/me/invitations/inv-1", headers: headers, body: Data()))
+        let cancel = await router.handle(localRequest(method: "DELETE", path: "/me/invitations/inv-1", headers: headers, body: Data()))
         XCTAssertEqual(cancel.statusCode, 200)
         let cancelled = await provider.cancelledIds
         XCTAssertEqual(cancelled, ["inv-1"])
@@ -109,11 +109,11 @@ final class WebInvitationRoutesTests: XCTestCase {
         let router = try await router(manager: mgr, provider: nil)
         let cookie = cookie("operator")
 
-        let session = await router.handle(HTTPRequest(method: "GET", path: "/me/session", headers: ["cookie": cookie], body: Data()))
+        let session = await router.handle(localRequest(method: "GET", path: "/me/session", headers: ["cookie": cookie], body: Data()))
         let availability = try XCTUnwrap(try json(session)["invitations"] as? [String: Any])
         XCTAssertEqual(availability["available"] as? Bool, false)
 
-        let create = await router.handle(HTTPRequest(
+        let create = await router.handle(localRequest(
             method: "POST", path: "/me/invitations", headers: ["cookie": cookie, "x-sm-csrf": "csrf"], body: Data("{}".utf8)
         ))
         XCTAssertEqual(create.statusCode, 503)
@@ -140,7 +140,8 @@ final class WebInvitationRoutesTests: XCTestCase {
             principalId: principalId,
             csrfToken: "csrf",
             createdAt: Date().timeIntervalSince1970,
-            expiresAt: Date().addingTimeInterval(60).timeIntervalSince1970
+            expiresAt: Date().addingTimeInterval(60).timeIntervalSince1970,
+            localCredentialFingerprint: principalType == "local" ? WebLocalCredentials(username: "admin", passwordHash: "test-hash").sessionFingerprint : nil
         )
     }
 
@@ -159,7 +160,8 @@ final class WebInvitationRoutesTests: XCTestCase {
             config: WebDashboardConfig(
                 baseURL: URL(string: "https://swiftminer.example.com")!,
                 discord: nil,
-                twitch: WebProviderCredentials(clientID: "id", clientSecret: "secret")
+                twitch: WebProviderCredentials(clientID: "id", clientSecret: "secret"),
+                local: WebLocalCredentials(username: "admin", passwordHash: "test-hash")
             ),
             manager: manager,
             apiRoutes: apiRoutes
@@ -167,6 +169,12 @@ final class WebInvitationRoutesTests: XCTestCase {
         let router = HTTPRouter()
         await webRoutes.configure(router)
         return router
+    }
+
+    private func localRequest(method: String, path: String, headers: [String: String], body: Data) -> HTTPRequest {
+        var headers = headers
+        headers["host"] = "localhost:8080"
+        return HTTPRequest(method: method, path: path, headers: headers, body: body, remoteAddress: "127.0.0.1")
     }
 
     private func json(_ response: HTTPResponse) throws -> [String: Any] {
