@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SwiftMiner 1.46.5 - Release Notes</title>
-  <meta name="description" content="Release notes for SwiftMiner 1.46.5: stronger web dashboard security, safer account management, and more reliable browser-session renewal.">
+  <meta name="description" content="Release notes for SwiftMiner 1.46.5: safer account disconnection, fewer Twitch reconnect prompts, update-check fixes, and stronger web dashboard security.">
   <link rel="canonical" href="https://swiftminer.app/release-notes/1.46.5.html">
   <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
@@ -27,31 +27,25 @@
   <main>
     <h1>SwiftMiner 1.46.5</h1>
     <p class="meta">Version 1.46.5 &middot; Build 2026121110 &middot; Updated 11 December 2026</p>
-    <p class="intro">SwiftMiner 1.46.5 strengthens web dashboard security, makes account disconnection safer, and improves Twitch browser-session renewal and update controls.</p>
+    <p class="intro">SwiftMiner 1.46.5 fixes disconnecting accounts from the web dashboard, reduces unnecessary Twitch reconnect prompts, keeps update controls in sync, and strengthens web dashboard security.</p>
 
     <section>
-      <h2>Safer web dashboard</h2>
+      <h2>🐝 Bug fixes</h2>
       <ul>
-        <li>Malformed requests are rejected safely, and slow or stalled clients have connection limits and deadlines to protect the dashboard&rsquo;s availability.</li>
-        <li>Twitch and Discord sign-in are tied to the browser that started the login. Public session cookies are protected against replacement by sibling subdomains, and dashboard pages prevent embedding in other sites.</li>
-        <li>Local host sign-in checks the connecting device and rejects forwarded requests. Password attempts are limited, and changing credentials or disabling local access invalidates existing host sessions.</li>
-        <li>Disconnecting a Twitch account revokes its dashboard sessions, including when that account is later added again. Existing public-dashboard sessions will need to sign in again after this update.</li>
+        <li>Disconnecting Twitch from the web dashboard now removes the account you selected. The confirmation names that account, checks you have permission, and keeps the host signed in when removing someone else.</li>
+        <li>When a saved Twitch browser session can no longer renew, SwiftMiner now retries with a fresh security session before asking you to reconnect.</li>
+        <li>Check for Updates is now temporarily disabled while the updater is busy, instead of accepting clicks that do nothing. Background checks also leave active update sessions alone.</li>
       </ul>
     </section>
 
     <section>
-      <h2>Account management and sign-in</h2>
+      <h2>🔒 Web Dashboard Security</h2>
       <ul>
-        <li>Disconnecting Twitch removes the selected miner after checking permission, names that account in the confirmation, and keeps the host signed in when removing someone else.</li>
-        <li>Browser-session renewal retries with a fresh security session when a saved cookie can no longer renew, reducing unnecessary requests to reconnect Twitch.</li>
-      </ul>
-    </section>
-
-    <section>
-      <h2>More reliable update controls</h2>
-      <ul>
-        <li>Check for Updates now follows the updater&rsquo;s availability, so controls are temporarily disabled during background downloads instead of accepting clicks that do nothing.</li>
-        <li>Background update checks leave active update sessions alone.</li>
+        <li>Twitch and Discord sign-in now finish in the browser that started them. Public sign-in cookies have stronger protection, and other websites cannot embed the dashboard.</li>
+        <li>Local host sign-in now checks the connecting device and rejects requests forwarded through a proxy or tunnel. Password attempts are limited, and changing credentials or turning off local access signs out existing host sessions.</li>
+        <li>Disconnecting a Twitch account now signs out all of its dashboard sessions. Those sessions stay signed out if the account is added again later.</li>
+        <li>Malformed requests are rejected safely, and slow or stalled connections are limited so they cannot hold dashboard resources indefinitely.</li>
+        <li>Existing public-dashboard users will need to sign in again after this update.</li>
       </ul>
     </section>
 
