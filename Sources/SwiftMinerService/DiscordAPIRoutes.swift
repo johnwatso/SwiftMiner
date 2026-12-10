@@ -1036,7 +1036,13 @@ public actor DiscordAPIRoutes {
 
     public func removeMinerByAccount(accountId: String) async -> Bool {
         guard let onRemoveMinerByAccount else { return false }
-        return await onRemoveMinerByAccount(accountId)
+        guard await onRemoveMinerByAccount(accountId) else { return false }
+        do {
+            try await manager.revokeWebSessions(principalType: "twitch", principalId: accountId)
+            return true
+        } catch {
+            return false
+        }
     }
 
     // MARK: - Web Dashboard Delegation (Twitch principal)

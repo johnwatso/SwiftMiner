@@ -345,7 +345,11 @@ public actor HTTPRouter {
 // MARK: - Server
 
 public actor HTTPAPIServer {
-    private static let requestReadTimeout: TimeInterval = 15
+    private let requestReadTimeout: TimeInterval
+    private let maximumConnections: Int
+    private var connections: [UUID: NWConnection] = [:]
+    var listeningPort: UInt16? { listener?.port?.rawValue }
+    var activeConnectionCount: Int { connections.count }
     private let port: UInt16
     private let router: HTTPRouter
     private var listener: NWListener?
@@ -370,9 +374,13 @@ public actor HTTPAPIServer {
         apiKey: String,
         router: HTTPRouter,
         publicPathPrefixes: [String] = [],
-        publicExactPaths: Set<String> = []
+        publicExactPaths: Set<String> = [],
+        maximumConnections: Int = 128,
+        requestReadTimeout: TimeInterval = 15
     ) {
         self.port = port
+        self.maximumConnections = max(1, maximumConnections)
+        self.requestReadTimeout = max(0.1, requestReadTimeout)
         self.apiKey = apiKey
         self.router = router
         self.publicPathPrefixes = publicPathPrefixes.filter { $0 != "/" }
@@ -381,7 +389,7 @@ public actor HTTPAPIServer {
 
     public func start() async throws {
         guard !isRunning else { return }
-        guard let nwPort = NWEndpoint.Port(rawValue: port) else {
+        guard let nwPort = port == 0 ? NWEndpoint.Port.any : NWEndpoint.Port(rawValue: port) else {
             throw NSError(domain: "HTTPAPIServer", code: 1, userInfo: [NSLocalizedDescriptionKey: "Invalid port"])
         }
         // Plain TCP on the configured port. Leaving the local endpoint unset lets
@@ -399,10 +407,7 @@ public actor HTTPAPIServer {
                 connection.cancel()
                 return
             }
-            connection.start(queue: .global())
-            Task {
-                await self.handleConnection(connection)
-            }
+            Task { await self.acceptConnection(connection) }
         }
 
         // Wait for the listener to actually bind (or fail) before returning so callers
@@ -443,51 +448,50 @@ public actor HTTPAPIServer {
         listener?.cancel()
         listener = nil
         isRunning = false
+        for connection in connections.values { connection.cancel() }
+        connections.removeAll()
+    }
+
+    private func acceptConnection(_ connection: NWConnection) async {
+        guard isRunning, connections.count < maximumConnections else {
+            connection.cancel()
+            return
+        }
+        let id = UUID()
+        connections[id] = connection
+        defer { connections.removeValue(forKey: id); connection.cancel() }
+        connection.start(queue: .global())
+        await handleConnection(connection)
+    }
+
+    /// One deadline covers the complete request; receiving another byte cannot
+    /// restart it. This prevents slow clients holding every connection slot.
+    private nonisolated static func readRequest(_ connection: NWConnection) async throws -> HTTPRequestFrame? {
+        var framer = HTTPRequestFramer()
+        while true {
+            try Task.checkCancellation()
+            let data = try await receiveChunk(from: connection)
+            if data.isEmpty { return nil }
+            if let frame = try framer.append(data) { return frame }
+        }
     }
 
     private func handleConnection(_ connection: NWConnection) async {
-        var framer = HTTPRequestFramer()
-
-        while true {
-            do {
-                let data = try await withRuntimeTimeout(
-                    operationName: "HTTP request read",
-                    seconds: Self.requestReadTimeout
-                ) {
-                    try await Self.receiveChunk(from: connection)
-                }
-                if let frame = try framer.append(data) {
-                    await processRequest(
-                        connection: connection,
-                        requestLine: frame.requestLine,
-                        headers: frame.headers,
-                        body: frame.body
-                    )
-                    return
-                }
-
-                if data.isEmpty {
-                    break
-                }
-            } catch HTTPRequestFramingError.headersTooLarge {
-                await sendResponse(connection, .requestHeaderFieldsTooLarge)
-                connection.cancel()
-                return
-            } catch HTTPRequestFramingError.bodyTooLarge {
-                await sendResponse(connection, .payloadTooLarge)
-                connection.cancel()
-                return
-            } catch HTTPRequestFramingError.invalidContentLength,
-                    HTTPRequestFramingError.malformedHeaders {
-                await sendResponse(connection, .badRequest)
-                connection.cancel()
-                return
-            } catch {
-                break
+        do {
+            if let frame = try await withRuntimeTimeout(operationName: "HTTP request read", seconds: requestReadTimeout, operation: {
+                try await Self.readRequest(connection)
+            }) {
+                await processRequest(connection: connection, requestLine: frame.requestLine, headers: frame.headers, body: frame.body)
             }
+        } catch HTTPRequestFramingError.headersTooLarge {
+            await sendResponse(connection, .requestHeaderFieldsTooLarge)
+        } catch HTTPRequestFramingError.bodyTooLarge {
+            await sendResponse(connection, .payloadTooLarge)
+        } catch HTTPRequestFramingError.invalidContentLength, HTTPRequestFramingError.malformedHeaders {
+            await sendResponse(connection, .badRequest)
+        } catch {
+            connection.cancel()
         }
-
-        connection.cancel()
     }
 
     private nonisolated static func receiveChunk(from connection: NWConnection) async throws -> Data {
@@ -598,10 +602,15 @@ public actor HTTPAPIServer {
         var data = Data(httpString.utf8)
         data.append(response.body)
 
-        return await withCheckedContinuation { continuation in
-            connection.send(content: data, completion: .contentProcessed { _ in
-                continuation.resume()
-            })
+        let responseData = data
+        try? await withRuntimeTimeout(operationName: "HTTP response write", seconds: 15) {
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                    connection.send(content: responseData, completion: .contentProcessed { _ in continuation.resume() })
+                }
+            } onCancel: {
+                connection.cancel()
+            }
         }
     }
 }

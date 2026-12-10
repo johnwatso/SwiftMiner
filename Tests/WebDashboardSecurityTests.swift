@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 import CryptoKit
 import JavaScriptCore
 import XCTest
@@ -7,6 +8,144 @@ import XCTest
 import SwiftMinerCore
 
 final class WebDashboardSecurityTests: XCTestCase {
+
+    func testPublicSessionsIgnoreCookiesPlantedUnderTheLegacyName() async throws {
+        let mgr = try await openTempManager()
+        let router = try await configuredWebRouter(manager: mgr)
+        for id in ["attacker", "victim"] {
+            try await mgr.createWebSession(id: id, principalType: "twitch", principalId: id, csrfToken: "csrf-" + id,
+                                           createdAt: 0, expiresAt: Date().addingTimeInterval(60).timeIntervalSince1970)
+        }
+        let planted = await router.handle(HTTPRequest(method: "GET", path: "/me/session",
+            headers: ["host": "swiftminer.example.com", "cookie": "sm_session=attacker"], body: Data()))
+        XCTAssertEqual(planted.statusCode, 401)
+        let protected = await router.handle(HTTPRequest(method: "GET", path: "/me/session",
+            headers: ["host": "swiftminer.example.com", "cookie": "__Host-sm_session=victim; sm_session=attacker"], body: Data()))
+        XCTAssertEqual(protected.statusCode, 200)
+        XCTAssertEqual(try decodeJSON(protected.body)["csrfToken"] as? String, "csrf-victim")
+    }
+
+    func testDisconnectRevokesEveryTwitchSessionButPreservesOtherAccounts() async throws {
+        let mgr = try await openTempManager()
+        for id in ["first", "second", "unrelated"] {
+            try await mgr.createWebSession(id: id, principalType: "twitch", principalId: id == "unrelated" ? "other" : "removed",
+                                           csrfToken: "csrf", createdAt: 0, expiresAt: 9999999999)
+        }
+        let api = DiscordAPIRoutes(manager: mgr, projectionBuilder: DiscordProjectionBuilder(manager: mgr), apiKey: "key")
+        await api.setOnRemoveMinerByAccount { _ in false }
+        let failed = await api.removeMinerByAccount(accountId: "removed")
+        XCTAssertFalse(failed)
+        let retained = await mgr.fetchWebSession(id: "first", now: 1)
+        XCTAssertNotNil(retained)
+        await api.setOnRemoveMinerByAccount { _ in true }
+        let removed = await api.removeMinerByAccount(accountId: "removed")
+        XCTAssertTrue(removed)
+        let first = await mgr.fetchWebSession(id: "first", now: 1)
+        let second = await mgr.fetchWebSession(id: "second", now: 1)
+        let unrelated = await mgr.fetchWebSession(id: "unrelated", now: 1)
+        XCTAssertNil(first)
+        XCTAssertNil(second)
+        XCTAssertNotNil(unrelated)
+    }
+
+    func testDeletingAccountRowRevokesSessionsBeforeItCanBeReadded() async throws {
+        let mgr = try await openTempManager()
+        let insert = """
+        INSERT INTO twitch_accounts (twitch_id, username, access_token, token_expiry, link_state)
+        VALUES ('removed', 'Removed', 'token', '2099-01-01', 'unowned');
+        """
+        try await mgr.execute(insert)
+        try await mgr.createWebSession(id: "old-session", principalType: "twitch", principalId: "removed", csrfToken: "csrf",
+                                       createdAt: 0, expiresAt: 9999999999)
+        try await mgr.execute("DELETE FROM twitch_accounts WHERE twitch_id = 'removed';")
+        try await mgr.execute(insert)
+        let session = await mgr.fetchWebSession(id: "old-session", now: 1)
+        XCTAssertNil(session)
+    }
+
+    func testSlowRequestCannotExtendItsTotalReadDeadline() async throws {
+        let router = HTTPRouter()
+        let server = HTTPAPIServer(port: 0, apiKey: "key", router: router, requestReadTimeout: 0.4)
+        try await server.start()
+        addTeardownBlock { await server.stop() }
+        let listeningPort = await server.listeningPort
+        let port = try XCTUnwrap(listeningPort)
+        let socket = try connectTestSocket(port: port)
+        defer { Darwin.close(socket) }
+        writeTestSocket(socket, "GET /health HTTP/1.1\r\nHost: localhost\r\nX-Slow: ")
+        // Bytes continue arriving within the old per-read deadline. The whole
+        // request must still expire instead of renewing its lifetime each time.
+        for _ in 0..<4 {
+            try await Task.sleep(for: .milliseconds(150))
+            writeTestSocket(socket, "a")
+        }
+        var byte: UInt8 = 0
+        let received = Darwin.recv(socket, &byte, 1, 0)
+        let receiveError = errno
+        XCTAssertTrue(received == 0 || (received == -1 && receiveError == ECONNRESET),
+                      "The server must close a request that trickles forever (received=\(received), errno=\(receiveError))")
+        await server.stop()
+    }
+
+    func testHTTPConnectionLimitReleasesSlotsAfterDisconnect() async throws {
+        let router = HTTPRouter()
+        await router.register(HTTPRoute(method: "GET", pattern: "/health") { _, _ in .json(["ok": true]) })
+        let server = HTTPAPIServer(port: 0, apiKey: "key", router: router, maximumConnections: 2)
+        try await server.start()
+        addTeardownBlock { await server.stop() }
+        let listeningPort = await server.listeningPort
+        let port = try XCTUnwrap(listeningPort)
+        let first = try connectTestSocket(port: port)
+        let second = try connectTestSocket(port: port)
+        defer { Darwin.close(second) }
+        for _ in 0..<100 {
+            if await server.activeConnectionCount == 2 { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let count = await server.activeConnectionCount
+        XCTAssertEqual(count, 2)
+        let excess = try connectTestSocket(port: port)
+        defer { Darwin.close(excess) }
+        var byte: UInt8 = 0
+        XCTAssertEqual(Darwin.recv(excess, &byte, 1, 0), 0)
+        Darwin.close(first)
+        for _ in 0..<100 {
+            if await server.activeConnectionCount < 2 { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let replacement = try connectTestSocket(port: port)
+        defer { Darwin.close(replacement) }
+        writeTestSocket(replacement, "GET /health HTTP/1.1\r\nHost: localhost\r\n\r\n")
+        var buffer = [UInt8](repeating: 0, count: 1024)
+        let received = Darwin.recv(replacement, &buffer, buffer.count, 0)
+        XCTAssertGreaterThan(received, 0)
+        if received > 0 { XCTAssertTrue(String(decoding: buffer.prefix(received), as: UTF8.self).hasPrefix("HTTP/1.1 200")) }
+        await server.stop()
+    }
+
+    private func connectTestSocket(port: UInt16) throws -> Int32 {
+        let socket = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+        guard socket >= 0 else { throw POSIXError(.EIO) }
+        var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = port.bigEndian
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        let result = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.connect(socket, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
+        }
+        guard result == 0 else { Darwin.close(socket); throw POSIXError(.ECONNREFUSED) }
+        var noSignal: Int32 = 1
+        setsockopt(socket, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, socklen_t(MemoryLayout<Int32>.size))
+        var timeout = timeval(tv_sec: 1, tv_usec: 0)
+        setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+        return socket
+    }
+
+    private func writeTestSocket(_ socket: Int32, _ string: String) {
+        let bytes = Array(string.utf8)
+        _ = bytes.withUnsafeBytes { Darwin.send(socket, $0.baseAddress, $0.count, 0) }
+    }
 
     func testCredentialBindingMigrationRevokesLegacyLocalSessionsOnly() async throws {
         let mgr = try await openTempManager()
@@ -1121,7 +1260,7 @@ final class WebDashboardSecurityTests: XCTestCase {
             remoteAddress: "127.0.0.1"
         ))
         let loginCookie = try XCTUnwrap(login.headers["Set-Cookie"])
-        let sessionId = try XCTUnwrap(WebCookie.parse(loginCookie)[WebDashboardConfig.sessionCookieName])
+        let sessionId = try XCTUnwrap(WebCookie.parse(loginCookie)[WebDashboardConfig.localSessionCookieName])
 
         let logout = await router.handle(HTTPRequest(
             method: "POST",
@@ -1525,6 +1664,9 @@ final class WebDashboardSecurityTests: XCTestCase {
         XCTAssertTrue(userExists)
 
         let setCookie = try XCTUnwrap(response.headers["Set-Cookie"])
+        XCTAssertTrue(setCookie.hasPrefix("__Host-sm_session="))
+        XCTAssertTrue(setCookie.contains("Secure"))
+        XCTAssertFalse(setCookie.contains("Domain="))
         let sessionId = try XCTUnwrap(WebCookie.parse(setCookie)[WebDashboardConfig.sessionCookieName])
         let session = await mgr.fetchWebSession(id: sessionId, now: Date().timeIntervalSince1970)
         XCTAssertEqual(session?.principalType, WebProvider.discord.rawValue)

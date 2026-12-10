@@ -582,7 +582,9 @@ public actor WebDashboardRoutes {
         if MarketingDashboardFixture.isEnabled { return MarketingDashboardFixture.session() }
 #endif
         let cookies = WebCookie.parse(req.header("cookie"))
-        guard let sid = cookies[WebDashboardConfig.sessionCookieName] else { return nil }
+        let sid = cookies[config.sessionCookieName]
+            ?? (isLocalRequest(req) ? cookies[WebDashboardConfig.localSessionCookieName] : nil)
+        guard let sid else { return nil }
         guard let session = await manager.fetchWebSession(id: sid, now: Date().timeIntervalSince1970) else { return nil }
         if session.principalType == Self.localPrincipal {
             guard isLocalRequest(req), let creds = await currentLocalCredentials(),
@@ -896,7 +898,7 @@ public actor WebDashboardRoutes {
             return .html(WebDashboardAssets.message("Could not create your session.", linkToLogin: true), statusCode: 500)
         }
         let cookie = WebCookie.sessionCookie(
-            name: WebDashboardConfig.sessionCookieName,
+            name: (secureCookie ?? config.useSecureCookies) ? WebDashboardConfig.sessionCookieName : WebDashboardConfig.localSessionCookieName,
             value: sessionId,
             maxAge: WebDashboardConfig.sessionTTL,
             secure: secureCookie ?? config.useSecureCookies
@@ -1057,10 +1059,10 @@ public actor WebDashboardRoutes {
             let actor = await actorName(s)
             await audit?("\(actor) signed out of the web dashboard")
         }
-        let cleared = WebCookie.expiredCookie(
-            name: WebDashboardConfig.sessionCookieName,
-            secure: config.useSecureCookies && !isLocalRequest(req)
-        )
+        let localCookie = isLocalRequest(req)
+            && WebCookie.parse(req.header("cookie"))[WebDashboardConfig.localSessionCookieName] != nil
+        let cookieName = localCookie ? WebDashboardConfig.localSessionCookieName : config.sessionCookieName
+        let cleared = WebCookie.expiredCookie(name: cookieName, secure: cookieName.hasPrefix("__Host-"))
         return .redirect(to: WebDashboardConfig.loginPath, setCookie: cleared)
     }
 

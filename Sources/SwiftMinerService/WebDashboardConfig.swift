@@ -87,7 +87,9 @@ public struct WebDashboardConfig: Sendable {
     public static let publicPrefixes = ["/oauth", "/me", loginPath, logoutPath, appPath]
     public static let publicExactPaths: Set<String> = [rootPath]
 
-    public static let sessionCookieName = "sm_session"
+    public static let sessionCookieName = "__Host-sm_session"
+    public static let localSessionCookieName = "sm_session"
+    public var sessionCookieName: String { useSecureCookies ? Self.sessionCookieName : Self.localSessionCookieName }
     public static let loginCookieName = "__Host-sm_login"
     public var loginCookieName: String { useSecureCookies ? Self.loginCookieName : "sm_login" }
     public static let csrfHeaderName = "x-sm-csrf"
