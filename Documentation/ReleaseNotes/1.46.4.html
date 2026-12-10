@@ -26,26 +26,12 @@
 <body>
   <main>
     <h1>SwiftMiner 1.46.4</h1>
-    <p class="meta">Version 1.46.4 &middot; Build 2026121109 &middot; Updated 11 December 2026</p>
+    <p class="meta">Version 1.46.4 &middot; Build 2026120712 &middot; Updated 7 December 2026</p>
     <p class="intro">SwiftMiner 1.46.4 restores game searches when Twitch&rsquo;s search endpoint fails, makes it clearer what is happening while you add game rules, and improves reliability and diagnostics for long-running miners.</p>
-
-    <section>
-      <h2>Web dashboard security</h2>
-      <ul>
-        <li>Malformed web requests are rejected safely instead of being able to interrupt SwiftMiner.</li>
-        <li>Local host access now checks the connecting device and rejects forwarded requests. Password attempts are limited, and changing credentials or disabling local access invalidates existing host sessions.</li>
-        <li>Twitch and Discord web sign-in are tied to the browser that started them. Dashboard pages also prevent embedding in other sites.</li>
-        <li>Public sign-in cookies are protected against replacement by other subdomains. Disconnecting a Twitch account revokes its dashboard sessions, including when that account is later added again.</li>
-        <li>Slow or stalled clients now have a total request deadline and connection limits, preventing them from holding web server resources indefinitely.</li>
-      </ul>
-    </section>
 
     <section>
       <h2>🐝 Bug fixes</h2>
       <ul>
-        <li>Disconnecting Twitch in the web dashboard now removes the selected miner after checking permission, names that Twitch account in the confirmation, and keeps the host signed in when removing someone else.</li>
-        <li>Browser sign-in renewal now retries with a fresh security session when a saved cookie can no longer renew, reducing unnecessary requests to reconnect Twitch.</li>
-        <li>Check for Updates now follows the updater&rsquo;s availability, so it is temporarily disabled during background downloads instead of accepting clicks that do nothing. Background checks also leave active update sessions alone.</li>
         <li>Game search now automatically uses Twitch&rsquo;s public directory when the usual search endpoint returns HTTP 404. Games such as THE FINALS and ARC Raiders can be found and prioritised without reconnecting a working Twitch account.</li>
         <li>Search progress, empty results, and errors stay visible alongside wildcard suggestions. Wildcards are clearly labelled as local title-matching rules, and sign-in failures explain how to reconnect instead of incorrectly saying that no Drops are running.</li>
         <li>Older search responses no longer replace results for newer text. Exact title matches are prioritised in fallback results, and duplicate results are removed.</li>
