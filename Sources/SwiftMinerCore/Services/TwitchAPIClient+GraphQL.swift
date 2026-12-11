@@ -54,6 +54,7 @@ extension TwitchAPIClient {
 
         guard let responseData = json?["data"] as? [String: Any] else {
             await traceGQLDebug { "[TwitchAPIClient] fetchDropCampaigns: missing data object" }
+            if let failure = reportedServerFailure(.viewerDropsDashboard, in: data) { throw failure }
             throw TwitchMinerError.twitchAPICompatibility(
                 operation: "ViewerDropsDashboard",
                 reason: "Twitch returned no data object."
@@ -67,6 +68,10 @@ extension TwitchAPIClient {
         guard let drops = drops else {
             let hasCurrentUser = currentUser != nil
             await traceGQLDebug { "[TwitchAPIClient] fetchDropCampaigns: unexpected shape — currentUser=\(hasCurrentUser), drops=nil" }
+            // Twitch drops the campaign list, with an `errors` entry saying why, when its
+            // backend is failing for this account. That is an outage to wait out, not a
+            // stale hash: reporting it as one stopped the worker and told users to update.
+            if let failure = reportedServerFailure(.viewerDropsDashboard, in: data) { throw failure }
             throw TwitchMinerError.twitchAPICompatibility(
                 operation: "ViewerDropsDashboard",
                 reason: "The response no longer contains drop campaigns."
@@ -519,8 +524,8 @@ extension TwitchAPIClient {
     }
 
     /// The value sent as `DropCampaignDetails`'s `channelLogin`. Despite its name, the persisted
-    /// document resolves it as the numeric user ID — TwitchDropsMiner, the authoritative source
-    /// for this hash, sends the ID. Twitch used to fall back to a login there; since 2026-10 it
+    /// document resolves it as the numeric user ID, and SwiftMiner's own document passes it
+    /// to `user(id:)`. Twitch used to fall back to a login there; since 2026-10 it
     /// answers a login with `user: null` and no error, which took every account's campaign
     /// details offline and turned each refresh into a full uncached re-fetch (~545k requests
     /// in 21h on John's five accounts). The login is only a fallback for a client with no ID.
@@ -858,6 +863,7 @@ extension TwitchAPIClient {
         let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
 
         guard let responseData = json?["data"] as? [String: Any] else {
+            if let failure = reportedServerFailure(.inventory, in: data) { throw failure }
             throw TwitchMinerError.twitchAPICompatibility(
                 operation: "Inventory",
                 reason: "Twitch returned no data object."
@@ -867,6 +873,7 @@ extension TwitchAPIClient {
         guard let currentUser = responseData["currentUser"] as? [String: Any],
               let inventory = currentUser["inventory"] as? [String: Any] else {
             await traceGQLDebug { "[TwitchAPIClient] fetchInventory: missing currentUser/inventory" }
+            if let failure = reportedServerFailure(.inventory, in: data) { throw failure }
             throw TwitchMinerError.twitchAPICompatibility(
                 operation: "Inventory",
                 reason: "The response no longer contains the account inventory."

@@ -505,6 +505,57 @@ final class OperatorSessionRenewalCoordinatorTests: XCTestCase {
         XCTAssertEqual(browser.integrityToken, originalBrowser.integrityToken)
     }
 
+    /// The miner card reads this to wait for a renewal instead of offering Reconnect.
+    func testRenewalReportsItsProgressAndOutcome() async throws {
+        let now = Date()
+        let browser = makeBrowser(
+            now: now,
+            integrityExpiry: now.addingTimeInterval(600),
+            cookieExpiry: now.addingTimeInterval(7_200)
+        )
+        let store = InMemoryTokenStore(accounts: [makeAccount(browser: browser)])
+        let manager = MinerManager(clientId: "test", tokenStore: store)
+        let status = HostSessionRenewalStatus()
+        var observedWhileIssuing: HostSessionRenewalStatus.State?
+        let coordinator = OperatorSessionRenewalCoordinator(
+            minerManager: manager,
+            issuer: StubBrowserIntegrityIssuer(issuance: makeIssuance(now: now)) {
+                observedWhileIssuing = await MainActor.run { status.state }
+            },
+            validator: StubBrowserIntegrityValidator(),
+            renewalStatus: status
+        )
+
+        _ = try await coordinator.renewNowIfNeeded(now: now, force: true)
+
+        XCTAssertEqual(observedWhileIssuing, .renewing(since: now))
+        XCTAssertEqual(status.state, .idle)
+    }
+
+    func testFailedRenewalIsReportedSoReconnectCanBeOffered() async throws {
+        let now = Date()
+        let browser = makeBrowser(
+            now: now,
+            integrityExpiry: now.addingTimeInterval(600),
+            cookieExpiry: now.addingTimeInterval(7_200)
+        )
+        let store = InMemoryTokenStore(accounts: [makeAccount(browser: browser)])
+        let manager = MinerManager(clientId: "test", tokenStore: store)
+        let status = HostSessionRenewalStatus()
+        let coordinator = OperatorSessionRenewalCoordinator(
+            minerManager: manager,
+            issuer: StubBrowserIntegrityIssuer(issuance: makeIssuance(now: now)),
+            validator: StubBrowserIntegrityValidator(error: TestValidationError.rejected),
+            renewalStatus: status
+        )
+
+        _ = try? await coordinator.renewNowIfNeeded(now: now, force: true)
+
+        guard case .failed = status.state else {
+            return XCTFail("Expected a failed renewal to be reported, got \(status.state)")
+        }
+    }
+
     private func makeAccount(browser: TwitchAuthenticationContext.Browser) -> Account {
         Account(
             id: "operator-id",

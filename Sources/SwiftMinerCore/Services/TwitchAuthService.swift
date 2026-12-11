@@ -586,14 +586,15 @@ public actor TwitchAuthService {
     /// account if the device is offline or Twitch is temporarily unavailable.
     public func revokeAccess(for accountId: String) async throws {
         guard let account = try await tokenStore.loadAccount(twitchUserId: accountId) else { return }
-        var components = URLComponents(url: revokeURL, resolvingAgainstBaseURL: false)!
-        components.queryItems = [
+        var form = URLComponents()
+        form.queryItems = [
             URLQueryItem(name: "client_id", value: issuingClientId(for: account)),
             URLQueryItem(name: "token", value: account.accessToken)
         ]
-        guard let url = components.url else { return }
-        var request = URLRequest(url: url)
+        var request = URLRequest(url: revokeURL)
         request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        request.httpBody = form.percentEncodedQuery?.data(using: .utf8)
         let (_, response) = try await urlSession.data(for: request)
         guard let httpResponse = response as? HTTPURLResponse,
               (200...299).contains(httpResponse.statusCode) else {

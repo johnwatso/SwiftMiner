@@ -20,14 +20,13 @@ public enum GQLQuery: String, CaseIterable, Codable, Identifiable, Sendable {
 
     public var id: String { rawValue }
 
-    /// Persisted queries that Twitch has repeatedly rotated in TwitchDropsMiner's
-    /// public history, ordered by observed churn through September 2026.
+    /// Persisted queries that Twitch has rotated most often, ordered by observed churn
+    /// through September 2026: nine `DirectoryPage_Game` changes, five each for
+    /// `ViewerDropsDashboard`, `Inventory` and `AvailableDrops`, and four for
+    /// `DropCampaignDetails`. Every other operation changed at most twice.
     ///
-    /// The Safari recovery scan deliberately concentrates on this set instead of
-    /// opening pages for every operation SwiftMiner knows. TDM has recorded nine
-    /// `DirectoryPage_Game` changes, five each for `ViewerDropsDashboard`, `Inventory`
-    /// and `AvailableDrops`, and four for `DropCampaignDetails`. Every other shared
-    /// operation changed at most twice over the same period.
+    /// The Safari update concentrates on the ones of these twitch.tv issues itself
+    /// instead of opening pages for every operation SwiftMiner knows.
     public static let frequentlyRotated: [GQLQuery] = [
         .directoryPageGame,
         .viewerDropsDashboard,
@@ -54,19 +53,28 @@ public enum GQLQuery: String, CaseIterable, Codable, Identifiable, Sendable {
         }
     }
 
-    /// The query text to send when the persisted hash for this operation is gone.
+    /// SwiftMiner's own query text for this operation, sent when its persisted hash is gone.
     ///
     /// A persisted hash is a *reference* to a document Twitch has stored. When Twitch
     /// retires one there is nothing to look up, and every miner built on that hash stops
-    /// until someone ships a replacement — the days-long outage this whole feature exists
-    /// to shorten. But the hash was only ever an optimisation: `SendSpadeEvents` has always
-    /// posted its document inline, with no hash at all, and Twitch answers it. So an
-    /// operation whose document SwiftMiner can state itself never has to wait for anyone.
+    /// until someone ships a replacement. But the hash was only ever an optimisation:
+    /// Twitch answers a query sent as text, and `SendSpadeEvents` and category search have
+    /// always worked that way. So SwiftMiner states every read it depends on itself, and a
+    /// rotation costs one extra request instead of an outage. No outside project's hash
+    /// list is consulted for any of this.
     ///
-    /// Written out only where the document is known exactly. A document that is merely
-    /// close would parse into the wrong shape, which is worse than not trying — the
-    /// response contract above is the backstop where one exists, and the operation's own
-    /// parser is the backstop where it does not.
+    /// Each document asks for exactly the fields the operation's parser reads, under the
+    /// names it reads them, so the reply cannot come back in some other shape. They were
+    /// checked field by field against Twitch's schema on 2026-12-11, and the response
+    /// contract below still judges every reply.
+    ///
+    /// Channel points are left out on purpose: their parser reads
+    /// `channel.communityPoints`, which Twitch's schema has never had, so there is no
+    /// document that answers in the shape it expects.
+    ///
+    /// Variables are declared only where the document uses them. The request's other
+    /// variables (sort hints, image widths) are dropped by `fallbackVariables(from:)`,
+    /// because GraphQL rejects a variable a document declares and never uses.
     public var documentFallback: String? {
         switch self {
         case .dropsPageClaimDropRewards:
@@ -78,9 +86,183 @@ public enum GQLQuery: String, CaseIterable, Codable, Identifiable, Sendable {
               }
             }
             """
-        default:
+        case .viewerDropsDashboard:
+            return """
+            query ViewerDropsDashboard {
+              currentUser {
+                id
+                dropCampaigns {
+                  id
+                  name
+                  status
+                  startAt
+                  endAt
+                  game { id displayName name slug boxArtURL }
+                  self { isAccountConnected }
+                }
+              }
+            }
+            """
+        case .inventory:
+            return """
+            query Inventory {
+              currentUser {
+                id
+                inventory {
+                  dropCampaignsInProgress {
+                    \(Self.campaignFields)
+                    self { isAccountConnected }
+                    allow { isEnabled channels { id name displayName } }
+                    timeBasedDrops {
+                      \(Self.dropFields)
+                      self { currentMinutesWatched isClaimed dropInstanceID }
+                    }
+                  }
+                  gameEventDrops { id name lastAwardedAt }
+                }
+              }
+            }
+            """
+        case .dropCampaignDetails:
+            // `channelLogin` carries the account's numeric user ID; see
+            // `TwitchAPIClient.dropCampaignDetailsUserVariable`.
+            return """
+            query DropCampaignDetails($dropID: ID!, $channelLogin: ID!) {
+              user(id: $channelLogin) {
+                id
+                dropCampaign(id: $dropID) {
+                  \(Self.campaignFields)
+                  self { isAccountConnected }
+                  allow { isEnabled channels { id name displayName } }
+                  timeBasedDrops {
+                    \(Self.dropFields)
+                    self { currentMinutesWatched isClaimed dropInstanceID }
+                  }
+                }
+              }
+            }
+            """
+        case .dropsHighlightServiceAvailableDrops:
+            return """
+            query DropsHighlightService_AvailableDrops($channelID: ID!) {
+              channel(id: $channelID) {
+                id
+                viewerDropCampaigns {
+                  \(Self.campaignFields)
+                  allow { isEnabled channels { id name displayName } }
+                  timeBasedDrops { \(Self.dropFields) }
+                }
+              }
+            }
+            """
+        case .directoryPageGame:
+            return """
+            query DirectoryPage_Game($slug: String!, $limit: Int, $options: GameStreamOptions) {
+              game(slug: $slug) {
+                id
+                displayName
+                name
+                streams(first: $limit, options: $options) {
+                  edges {
+                    node {
+                      id
+                      viewersCount
+                      broadcaster { id login displayName }
+                      game { id displayName name }
+                    }
+                  }
+                }
+              }
+            }
+            """
+        case .browsePagePopular:
+            return """
+            query BrowsePage_Popular($limit: Int, $cursor: Cursor, $options: StreamOptions) {
+              streams(first: $limit, after: $cursor, options: $options) {
+                edges {
+                  cursor
+                  node { id broadcaster { id login } game { id displayName name } }
+                }
+                pageInfo { hasNextPage }
+              }
+            }
+            """
+        case .directoryGameRedirect:
+            return """
+            query DirectoryGameRedirect($name: String!) {
+              game(name: $name) { id slug name displayName }
+            }
+            """
+        case .videoPlayerStreamInfoOverlayChannel:
+            return """
+            query VideoPlayerStreamInfoOverlayChannel($channel: String!) {
+              user(login: $channel) { id stream { id } }
+            }
+            """
+        case .dropCurrentSessionContext:
+            return """
+            query DropCurrentSessionContext($channelID: ID!) {
+              currentUser {
+                id
+                dropCurrentSession(channelID: $channelID) { dropID currentMinutesWatched }
+              }
+            }
+            """
+        case .playbackAccessToken:
+            return """
+            query PlaybackAccessToken($login: String!, $platform: String!, $playerType: String!) {
+              streamPlaybackAccessToken(
+                channelName: $login,
+                params: { platform: $platform, playerBackend: "mediaplayer", playerType: $playerType }
+              ) { value signature }
+            }
+            """
+        case .channelPointsContext, .claimCommunityPoints:
             return nil
         }
+    }
+
+    /// The campaign fields every campaign parser reads.
+    private static let campaignFields = """
+    id
+    name
+    status
+    startAt
+    endAt
+    game { id displayName name slug boxArtURL }
+    """
+
+    /// The timed-drop fields `parseDrop` reads, other than the per-account `self`.
+    private static let dropFields = """
+    id
+    name
+    requiredMinutesWatched
+    requiredSubs
+    startAt
+    endAt
+    preconditionDrops { id }
+    benefitEdges { benefit { id name imageAssetURL distributionType } }
+    """
+
+    /// The variables `documentFallback` declares, in the order it declares them.
+    public var fallbackVariableNames: [String] {
+        guard let document = documentFallback,
+              let header = document.split(separator: "{", maxSplits: 1).first else {
+            return []
+        }
+        let pattern = #"\$([A-Za-z_][A-Za-z0-9_]*)\s*:"#
+        guard let expression = try? NSRegularExpression(pattern: pattern) else { return [] }
+        let text = String(header)
+        let range = NSRange(text.startIndex..<text.endIndex, in: text)
+        return expression.matches(in: text, range: range).compactMap { match in
+            Range(match.range(at: 1), in: text).map { String(text[$0]) }
+        }
+    }
+
+    /// The request's variables, cut down to the ones `documentFallback` declares.
+    public func fallbackVariables(from variables: [String: Any]) -> [String: Any] {
+        let declared = Set(fallbackVariableNames)
+        return variables.filter { declared.contains($0.key) }
     }
 
     /// Response shapes that prove the document behind a hash is the one SwiftMiner reads.
@@ -147,6 +329,41 @@ public enum GQLQuery: String, CaseIterable, Codable, Identifiable, Sendable {
         }
     }
 
+    /// The GraphQL error messages a reply carries, other than a persisted-query miss.
+    ///
+    /// When Twitch's backend is failing (`"service error"`, seen by the thousand during
+    /// The Game Awards on 2026-12-11) a reply comes back as HTTP 200 with an `errors`
+    /// array and a missing or partial `data` object. That is a server failure, not
+    /// evidence that a hash has gone stale: a stale hash answers with
+    /// `PersistedQueryNotFound`, and a sibling document answers cleanly with the
+    /// wrong shape. So a body that fails its contract *and* names an error here is
+    /// a reason to retry later, never to retire a hash or ask for a compatibility update.
+    public static func serverFailureMessages(in body: Data) -> [String] {
+        guard let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+              let errors = json["errors"] as? [[String: Any]], !errors.isEmpty else {
+            return []
+        }
+        return errors
+            .map { ($0["message"] as? String) ?? "" }
+            .filter { !$0.contains("PersistedQueryNotFound") }
+            // An error with no message is still Twitch saying the reply is incomplete.
+            .map { $0.isEmpty ? "unnamed GraphQL error" : $0 }
+    }
+
+    /// The error to raise when a reply is missing what this operation is parsed for and
+    /// Twitch said why. `nil` when the reply carried no such error, in which case the
+    /// shape itself is the problem and the caller's compatibility error stands.
+    public func serverFailure(in body: Data) -> TwitchMinerError? {
+        let messages = Self.serverFailureMessages(in: body)
+        guard !messages.isEmpty else { return nil }
+        var seen = Set<String>()
+        let summary = messages.filter { seen.insert($0).inserted }
+            .prefix(3)
+            .joined(separator: "; ")
+        let count = messages.count == 1 ? "" : " (\(messages.count) errors)"
+        return .networkError("Twitch returned a server error for \(rawValue): \(summary)\(count)")
+    }
+
     public var bundledHash: String {
         switch self {
         case .directoryGameRedirect: return GQLHashes.directoryGameRedirect
@@ -164,81 +381,6 @@ public enum GQLQuery: String, CaseIterable, Codable, Identifiable, Sendable {
         case .browsePagePopular: return GQLHashes.browsePagePopular
         }
     }
-}
-
-/// Current hashes published by TwitchDropsMiner (TDM), whose public history also defines
-/// the small set of operations SwiftMiner actively watches for rotations.
-///
-/// Twitch's website does not always issue the same persisted document that mining clients
-/// use. In particular, its `Inventory` request currently shares the operation name but not
-/// the document. The recovery session therefore carries TDM's exact operation/hash pair as
-/// a fallback. It is still only a candidate: SwiftMiner's normal Twitch request and response
-/// contract must accept it before it can become an override.
-public enum TwitchDropsMinerQueryCatalog {
-    public static let sourceURL = URL(
-        string: "https://raw.githubusercontent.com/DevilXD/TwitchDropsMiner/master/constants.py"
-    )!
-
-    public enum FetchError: Error {
-        case invalidResponse
-        case responseTooLarge
-        case invalidText
-    }
-
-    /// Downloads the current public TDM catalog. Failure is intentionally recoverable: the
-    /// Safari session can still collect whatever Twitch's own pages genuinely issue.
-    public static func fetch(
-        for queries: Set<GQLQuery>,
-        using session: URLSession = .shared
-    ) async throws -> [GQLQuery: String] {
-        var request = URLRequest(
-            url: sourceURL,
-            cachePolicy: .reloadIgnoringLocalCacheData,
-            timeoutInterval: 10
-        )
-        request.setValue("text/plain", forHTTPHeaderField: "Accept")
-        let (data, response) = try await session.data(for: request)
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
-            throw FetchError.invalidResponse
-        }
-        guard data.count <= 1_000_000 else { throw FetchError.responseTooLarge }
-        guard let source = String(data: data, encoding: .utf8) else {
-            throw FetchError.invalidText
-        }
-        return hashes(in: source, for: queries)
-    }
-
-    /// Parses only an exact TDM dictionary key + Twitch operation + 64-hex hash tuple.
-    /// Python variables, comments, and every other value in the file are ignored.
-    public static func hashes(
-        in source: String,
-        for queries: Set<GQLQuery>
-    ) -> [GQLQuery: String] {
-        var result: [GQLQuery: String] = [:]
-        let fullRange = NSRange(source.startIndex..<source.endIndex, in: source)
-
-        for query in queries {
-            guard let key = tdmKey[query] else { continue }
-            let escapedKey = NSRegularExpression.escapedPattern(for: key)
-            let escapedOperation = NSRegularExpression.escapedPattern(for: query.rawValue)
-            let pattern = #""\#(escapedKey)"\s*:\s*GQLPersistedQuery\(\s*"\#(escapedOperation)"\s*,\s*"([0-9a-f]{64})""#
-            guard let expression = try? NSRegularExpression(pattern: pattern),
-                  let match = expression.firstMatch(in: source, range: fullRange),
-                  let hashRange = Range(match.range(at: 1), in: source) else {
-                continue
-            }
-            result[query] = String(source[hashRange])
-        }
-        return result
-    }
-
-    private static let tdmKey: [GQLQuery: String] = [
-        .directoryPageGame: "GameDirectory",
-        .viewerDropsDashboard: "Campaigns",
-        .inventory: "Inventory",
-        .dropsHighlightServiceAvailableDrops: "AvailableDrops",
-        .dropCampaignDetails: "CampaignDetails",
-    ]
 }
 
 /// Immutable fallbacks compiled into SwiftMiner.

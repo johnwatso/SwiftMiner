@@ -455,6 +455,11 @@ struct MinerApp: App {
                         kind: .twitchQueriesNeedUpdate
                     )
                 } else {
+                    navigation.alertOperator(
+                        key: "compatibility:" + alerting.map(\.rawValue).sorted().joined(separator: ","),
+                        reason: TwitchQueryUpdateController.incidentSummary(for: alerting)
+                            + ". " + TwitchQueryUpdateController.incidentAction + "."
+                    )
                     await unattendedHealth.recordSystemIncident(
                         id: TwitchQueryUpdateController.incidentID,
                         displayName: "SwiftMiner",

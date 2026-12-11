@@ -1056,7 +1056,20 @@ struct IntegrationsSettingsView: View {
         if !opened {
             let pasteboard = NSPasteboard.general
             pasteboard.clearContents()
-            pasteboard.setString(url.absoluteString, forType: .string)
+            let item = NSPasteboardItem()
+            item.setString(url.absoluteString, forType: .string)
+            item.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
+            item.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.TransientType"))
+            pasteboard.writeObjects([item])
+            let copiedString = url.absoluteString
+            Task {
+                try? await Task.sleep(for: .seconds(60))
+                await MainActor.run {
+                    if NSPasteboard.general.string(forType: .string) == copiedString {
+                        NSPasteboard.general.clearContents()
+                    }
+                }
+            }
         }
         pairingActionStatus = opened ? .opened : .copied
         Task {

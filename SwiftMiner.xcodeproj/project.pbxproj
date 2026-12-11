@@ -263,6 +263,7 @@
 		C9DA012CD40DBFE33EE05C0A /* AppMetrics.swift in Sources */ = {isa = PBXBuildFile; fileRef = D63DD2453DBBB48ACAC9F2A8 /* AppMetrics.swift */; };
 		CA081633E2FF5E22091FEA70 /* EventOutboxService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E26B1BFE29C45B4FDBD798AA /* EventOutboxService.swift */; };
 		CB26E2BB28D0828F63E17A6E /* UnattendedHealth.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED592B61497F6348B65A5FED /* UnattendedHealth.swift */; };
+		CBC1328C7CA90A0E722F7C37 /* SecurityAuditRegressionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53222B61345D073F5792BBEC /* SecurityAuditRegressionTests.swift */; };
 		CBC9F8014E1429045119461B /* MinerReorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C796B8DD6BDA6292F1247D8 /* MinerReorder.swift */; };
 		CC3FA6E8F8EE0FB229FEEDA0 /* WebDashboardLoginAssets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08DF07315C0614311FA1061E /* WebDashboardLoginAssets.swift */; };
 		CC6B1CA4C0F96092535B12FC /* InvitationShareButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0463948EF2CBD3D64E8BBFC8 /* InvitationShareButton.swift */; };
@@ -507,6 +508,7 @@
 		519C362797DC8D27C926E82A /* RemoteBrowserLoginCoordinatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteBrowserLoginCoordinatorTests.swift; sourceTree = "<group>"; };
 		52639E61381DE80400CDF37B /* ErrorBodyCondensingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ErrorBodyCondensingTests.swift; sourceTree = "<group>"; };
 		52BB3B5489AED17CA1BCF0EF /* ActivityLogStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityLogStoreTests.swift; sourceTree = "<group>"; };
+		53222B61345D073F5792BBEC /* SecurityAuditRegressionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecurityAuditRegressionTests.swift; sourceTree = "<group>"; };
 		5334DA8A9CA3CCF39BBF155F /* TwitchAuthService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TwitchAuthService.swift; sourceTree = "<group>"; };
 		536BFD79D0811ECC8F4D2E74 /* OnboardingPresentationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingPresentationTests.swift; sourceTree = "<group>"; };
 		54B8F3CCB93D2D63137E196A /* SafariServices.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SafariServices.framework; path = System/Library/Frameworks/SafariServices.framework; sourceTree = SDKROOT; };
@@ -1181,6 +1183,7 @@
 				8BA4F5ECCEEA111F5A1C8045 /* RestrictedChannelMonitoringTests.swift */,
 				3E3EB7894BF26F7BB1CA18BB /* RewardLedgerTests.swift */,
 				54DD0C280A3E4F876D84D3C5 /* SecretStoreTests.swift */,
+				53222B61345D073F5792BBEC /* SecurityAuditRegressionTests.swift */,
 				550FD9B06CAA7B5FEE2FA010 /* ServiceTests.swift */,
 				F2FAAA719F7BE0489949753A /* SettingsBackupTests.swift */,
 				0CADF2275D2FBA60D333419B /* SpadeBeaconServiceTests.swift */,
@@ -1812,6 +1815,7 @@
 				245392822F0E53198CD945B0 /* RestrictedChannelMonitoringTests.swift in Sources */,
 				2596DE6E1BD362F4BBD86442 /* RewardLedgerTests.swift in Sources */,
 				731AA0E20ADE68E5DE6672E3 /* SecretStoreTests.swift in Sources */,
+				CBC1328C7CA90A0E722F7C37 /* SecurityAuditRegressionTests.swift in Sources */,
 				9C2BE5015F633DB93BE09E6F /* ServiceTests.swift in Sources */,
 				DAC7FA7B5C4D11DC4DC7327B /* SettingsBackupTests.swift in Sources */,
 				BEC429844CA9C889A06D7E60 /* SpadeBeaconServiceTests.swift in Sources */,
@@ -1930,7 +1934,7 @@
 				CODE_SIGN_ENTITLEMENTS = Sources/SwiftMinerSafariExtension/SwiftMinerSafariExtension.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 2026121110;
+				CURRENT_PROJECT_VERSION = 2026121119;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				INFOPLIST_FILE = Sources/SwiftMinerSafariExtension/Info.plist;
@@ -1962,7 +1966,7 @@
 				CODE_SIGN_ENTITLEMENTS = Sources/SwiftMiner/SwiftMinerRelease.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 2026121110;
+				CURRENT_PROJECT_VERSION = 2026121119;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				EXCLUDED_SOURCE_FILE_NAMES = (
@@ -2092,7 +2096,7 @@
 				CODE_SIGN_ENTITLEMENTS = Sources/SwiftMinerSafariExtension/SwiftMinerSafariExtensionDebug.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 2026121110;
+				CURRENT_PROJECT_VERSION = 2026121119;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				INFOPLIST_FILE = Sources/SwiftMinerSafariExtension/Info.plist;
@@ -2163,7 +2167,7 @@
 				CODE_SIGN_ENTITLEMENTS = Sources/SwiftMiner/SwiftMiner.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 2026121110;
+				CURRENT_PROJECT_VERSION = 2026121119;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				INFOPLIST_FILE = Sources/SwiftMiner/Info.plist;

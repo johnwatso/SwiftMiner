@@ -12,12 +12,26 @@ public actor SQLiteManager {
     }
 
     public func open() throws {
+        let dirURL = dbPath.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(at: dirURL, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dirURL.path)
         if sqlite3_open(dbPath.path, &db) != SQLITE_OK {
             let error = String(cString: sqlite3_errmsg(db))
             throw NSError(domain: "SQLiteManager", code: 1, userInfo: [NSLocalizedDescriptionKey: "Failed to open DB: \(error)"])
         }
+        restrictDatabaseFilePermissions()
         try createSchema()
         try applyMigrations()
+        restrictDatabaseFilePermissions()
+    }
+
+    private func restrictDatabaseFilePermissions() {
+        for suffix in ["", "-wal", "-shm"] {
+            let path = dbPath.path + suffix
+            if FileManager.default.fileExists(atPath: path) {
+                try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
+            }
+        }
     }
 
     public func close() {

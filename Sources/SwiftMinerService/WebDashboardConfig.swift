@@ -85,7 +85,7 @@ public struct WebDashboardConfig: Sendable {
     public static let rootPath = "/"
 
     public static let publicPrefixes = ["/oauth", "/me", loginPath, logoutPath, appPath]
-    public static let publicExactPaths: Set<String> = [rootPath]
+    public static let publicExactPaths: Set<String> = [rootPath, "/favicon.ico"]
 
     public static let sessionCookieName = "__Host-sm_session"
     public static let localSessionCookieName = "sm_session"
@@ -314,18 +314,21 @@ public enum WebSecurity {
     // "iterations:saltHex:hashHex".
 
     public static let passwordIterations = 210_000
+    public static let minimumPasswordIterations = 100_000
 
     public static func hashLocalPassword(_ password: String, iterations: Int = passwordIterations) -> String {
         let salt = randomBytes(16)
-        let hash = derive(password: password, salt: salt, iterations: iterations)
-        return "\(iterations):\(hex(salt)):\(hex(hash))"
+        let effectiveIterations = max(iterations, minimumPasswordIterations)
+        let hash = derive(password: password, salt: salt, iterations: effectiveIterations)
+        return "\(effectiveIterations):\(hex(salt)):\(hex(hash))"
     }
 
     /// Verify `password` against an encoded hash in constant time. Returns false
-    /// for malformed/empty stored values.
+    /// for malformed/empty stored values or iteration counts below the security floor.
     public static func verifyLocalPassword(_ password: String, encoded: String) -> Bool {
         let parts = encoded.split(separator: ":", maxSplits: 2).map(String.init)
         guard parts.count == 3, let iterations = Int(parts[0]),
+              iterations >= minimumPasswordIterations,
               let salt = bytes(fromHex: parts[1]), !parts[2].isEmpty else {
             return false
         }

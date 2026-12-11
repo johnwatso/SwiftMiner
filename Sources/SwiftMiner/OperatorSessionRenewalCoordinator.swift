@@ -1,5 +1,29 @@
 import Foundation
+import Observation
 import SwiftMinerCore
+
+/// What the Host's automatic browser-session renewal is doing, so the miner card can wait
+/// for it rather than offering Reconnect while it is still fixing the problem itself.
+@MainActor
+@Observable
+final class HostSessionRenewalStatus {
+    enum State: Equatable {
+        case idle
+        case renewing(since: Date)
+        /// The last renewal attempt failed at this time; it is retried automatically.
+        case failed(at: Date)
+    }
+
+    static let shared = HostSessionRenewalStatus()
+
+    private(set) var state: State = .idle
+
+    init() {}
+
+    func renewalBegan(at date: Date = Date()) { state = .renewing(since: date) }
+    func renewalSucceeded() { state = .idle }
+    func renewalFailed(at date: Date = Date()) { state = .failed(at: date) }
+}
 
 struct OperatorSessionRenewalSchedule {
     static let integrityLeadTime: TimeInterval = 5 * 60
@@ -62,6 +86,7 @@ final class OperatorSessionRenewalCoordinator {
     static let rejectionRenewalInterval: TimeInterval = 2 * 60
 
     private weak var minerManager: MinerManager?
+    private let renewalStatus: HostSessionRenewalStatus
     private let issuer: any TwitchBrowserIntegrityIssuing
     private let validator: any TwitchBrowserIntegrityValidating
     private var loopTask: Task<Void, Never>?
@@ -73,9 +98,11 @@ final class OperatorSessionRenewalCoordinator {
     init(
         minerManager: MinerManager,
         issuer: any TwitchBrowserIntegrityIssuing = TwitchBrowserIntegrityIssuer(),
-        validator: any TwitchBrowserIntegrityValidating = TwitchBrowserIntegrityValidator()
+        validator: any TwitchBrowserIntegrityValidating = TwitchBrowserIntegrityValidator(),
+        renewalStatus: HostSessionRenewalStatus = .shared
     ) {
         self.minerManager = minerManager
+        self.renewalStatus = renewalStatus
         self.issuer = issuer
         self.validator = validator
     }
@@ -152,7 +179,17 @@ final class OperatorSessionRenewalCoordinator {
         // superseded by it.
         guard !isRenewing else { return .superseded }
         isRenewing = true
-        defer { isRenewing = false }
+        renewalStatus.renewalBegan(at: now)
+        var reachedOutcome = false
+        defer {
+            isRenewing = false
+            // Cancelled by a manual reconnect or an account change: that is not a failure.
+            if reachedOutcome || Task.isCancelled {
+                renewalStatus.renewalSucceeded()
+            } else {
+                renewalStatus.renewalFailed()
+            }
+        }
 
         let previousCookie = browser.cookieExpiresAt > now.addingTimeInterval(60)
             ? TwitchBrowserSDKCookie(value: browser.sdkCookieValue, expiresAt: browser.cookieExpiresAt)
@@ -209,6 +246,7 @@ final class OperatorSessionRenewalCoordinator {
               latest.accessToken == account.accessToken,
               case .browser(let latestBrowser) = latest.authenticationContext,
               latestBrowser.generation == browser.generation else {
+            reachedOutcome = true
             return .superseded
         }
 
@@ -259,6 +297,7 @@ final class OperatorSessionRenewalCoordinator {
         logToOperator(
             "[Host session] Renewed browser security check (generation \(renewedBrowser.generation)); valid until \(renewedBrowser.expiresAt.formatted(date: .omitted, time: .shortened))"
         )
+        reachedOutcome = true
         return .renewed(generation: renewedBrowser.generation)
     }
 

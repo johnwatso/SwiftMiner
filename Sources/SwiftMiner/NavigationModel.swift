@@ -782,6 +782,8 @@ public final class NavigationModel {
     public let eventEmitter: EventEmitterService
     public let dmLogStore: DMLogStore
     public private(set) var dmEventService: SwiftMinerDMEventService?
+    @ObservationIgnored private var operatorAlertObservers: [NSObjectProtocol] = []
+    @ObservationIgnored private var twitchOutageTracker = TwitchOutageTracker()
     /// Cached Discord display names keyed by Discord user ID. Refreshed from
     /// SwiftBot whenever the connection is healthy or the Discord tab loads.
     public private(set) var discordDisplayNamesById: [String: String] = [:]
@@ -1049,6 +1051,8 @@ public final class NavigationModel {
             }
         }
 
+        observeTwitchProblemsForOperatorAlerts()
+
         minerManager.onLogMessage = { [weak self] minerId, message in
             Task { @MainActor [weak self] in
                 guard let self else { return }
@@ -1219,6 +1223,66 @@ public final class NavigationModel {
 
     public func startOnboardingSetupIfNeeded() {
         clearOnboardingPresentation()
+    }
+
+    // MARK: - Operator alerts
+
+    /// DMs the operator account's Discord owner about a Twitch problem that affects
+    /// SwiftMiner itself rather than one account. Follows the Account Action Required DM
+    /// toggle and quiet hours; the DM service limits each `key` to one DM per six hours.
+    func alertOperator(key: String, reason: String) {
+        guard let dmEventService,
+              Settings.shared.dmAccountActionRequiredEnabled,
+              Settings.shared.allowsOperatorNotifications() else { return }
+        var notified = Set<String>()
+        for miner in minerManager.miners where miner.isOperator {
+            guard let discordUserId = miner.ownerDiscordId, !discordUserId.isEmpty,
+                  notified.insert(discordUserId).inserted else { continue }
+            let accountId = miner.accountId
+            let username = miner.username
+            Task {
+                await dmEventService.emitOperatorAlert(
+                    key: key,
+                    reason: reason,
+                    operatorAccountId: accountId,
+                    discordUserId: discordUserId,
+                    twitchUsername: username
+                )
+            }
+        }
+    }
+
+    /// Twitch outages and retired hashes are reported by `TwitchAPIClient` as
+    /// notifications; compatibility breaks are alerted from `reviewTwitchCompatibility`.
+    private func observeTwitchProblemsForOperatorAlerts() {
+        guard operatorAlertObservers.isEmpty else { return }
+        let center = NotificationCenter.default
+        operatorAlertObservers.append(center.addObserver(
+            forName: TwitchAPIClient.serverFailureNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            let operation = note.userInfo?["operation"] as? String ?? "a Twitch query"
+            MainActor.assumeIsolated { self?.recordTwitchServerFailure(operation: operation) }
+        })
+        operatorAlertObservers.append(center.addObserver(
+            forName: TwitchAPIClient.ownQueryDocumentNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            let operation = note.userInfo?["operation"] as? String ?? "a Twitch query"
+            MainActor.assumeIsolated {
+                self?.alertOperator(
+                    key: "ownDocument:\(operation)",
+                    reason: "Twitch retired the bundled hash for \(operation). SwiftMiner switched to its own query document and is still mining, but the bundled hash should be refreshed in the next release."
+                )
+            }
+        })
+    }
+
+    private func recordTwitchServerFailure(operation: String) {
+        guard let duration = twitchOutageTracker.recordFailure(operation: operation) else { return }
+        let minutes = Int(duration / 60)
+        alertOperator(
+            key: "outage:\(operation)",
+            reason: "Twitch has been answering \(operation) with server errors for \(minutes) minutes. This is on Twitch's side, not a query that needs updating: SwiftMiner keeps retrying and recovers on its own when Twitch does."
+        )
     }
 
     private func processLogMessage(minerId: String, message: String) {

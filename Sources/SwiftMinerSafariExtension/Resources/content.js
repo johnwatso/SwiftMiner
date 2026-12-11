@@ -29,10 +29,6 @@
     DropsHighlightService_AvailableDrops: "channel Drops",
     DropCampaignDetails: "campaign details"
   };
-  // These client documents cannot be reproduced by passively loading Twitch pages:
-  // Inventory is a same-name sibling there, while campaign details require an explicit
-  // user click. Prefer the TDM catalog value SwiftMiner placed in the session for them.
-  const FALLBACK_FIRST_OPERATIONS = new Set(["Inventory", "DropCampaignDetails"]);
 
   const allowedPage = (operation, page) => {
     if (typeof page !== "string") return false;
@@ -68,8 +64,7 @@
         operation: item.operation,
         page: new URL(item.page, location.origin).pathname,
         state: item.state === "ok" || item.state === "failed" ? item.state : "pending",
-        hash: HASH_PATTERN.test(item.hash) ? item.hash : null,
-        fallbackHash: HASH_PATTERN.test(item.fallbackHash) ? item.fallbackHash : null
+        hash: HASH_PATTERN.test(item.hash) ? item.hash : null
       }));
     if (!items.length) return null;
     const index = Number.isInteger(value.index)
@@ -123,8 +118,7 @@
         operation: item.operation,
         page: item.page,
         state: "pending",
-        hash: null,
-        fallbackHash: HASH_PATTERN.test(item.fallbackHash) ? item.fallbackHash : null
+        hash: null
       }));
     return normalizedSession({ items, index: 0, hookPrimed: false });
   };
@@ -430,11 +424,7 @@
 
     while (session.index < session.items.length) {
       const item = session.items[session.index];
-      const observedHash = observedHashFor(item.operation);
-      const immediateFallback = FALLBACK_FIRST_OPERATIONS.has(item.operation)
-        ? item.fallbackHash
-        : null;
-      const retainedHash = observedHash || immediateFallback;
+      const retainedHash = observedHashFor(item.operation);
 
       if (!samePage(item.page) && !retainedHash) {
         // One tab, navigated in place. The session resumes from sessionStorage on load.
@@ -447,10 +437,9 @@
       // Twitch often dispatches several useful operations together. If the document-start
       // hook already buffered this one on the previous page, deliver it immediately instead
       // of loading another heavy Twitch route solely to observe the same request again.
-      // Prefer a hash genuinely seen on Twitch. If the page cannot issue it, the exact
-      // TDM operation/hash tuple carried by this SwiftMiner-created session prevents the
-      // run from stalling or accepting an incompatible same-name document.
-      const hash = retainedHash || await waitForOperation(item.operation) || item.fallbackHash;
+      // Only a hash genuinely seen on Twitch is ever reported. A page that never issues the
+      // operation times out and the item fails; SwiftMiner's own query document covers it.
+      const hash = retainedHash || await waitForOperation(item.operation);
       if (hash) {
         item.hash = hash;
         const response = await send({

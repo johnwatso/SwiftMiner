@@ -49,6 +49,10 @@ public actor EventOutboxService {
         self.urlSession = urlSession
     }
 
+    public func currentHmacSecret() -> String {
+        hmacSecret
+    }
+
     public func updateConfig(webhookURL: URL?, hmacSecret: String) {
         let changed = self.webhookURL != webhookURL || self.hmacSecret != hmacSecret
         self.webhookURL = webhookURL

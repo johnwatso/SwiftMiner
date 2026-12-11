@@ -45,12 +45,18 @@ public actor SwiftMinerDMEventService {
     /// Account IDs → last manual-attention notification time
     private var lastAccountActionRequired: [String: Date] = [:]
 
+    /// `recipient|alert key` → last operator alert time
+    private var lastOperatorAlert: [String: Date] = [:]
+
     // MARK: - Dedup Windows
 
     private let authFailureCooldown: TimeInterval = 300   // 5 min
     private let linkWarningCooldown: TimeInterval = 3600  // 1 hour
     private let welcomeBackCooldown: TimeInterval = 3600  // 1 hour
     private let accountActionCooldown: TimeInterval = 3600 // 1 hour
+    /// One DM per alert key per six hours: a Twitch problem the operator already knows
+    /// about must not become a DM every refresh cycle.
+    public static let operatorAlertCooldown: TimeInterval = 6 * 3600
 
     // MARK: - Init
 
@@ -261,6 +267,45 @@ public actor SwiftMinerDMEventService {
         _ = await connectionService.sendEventDM(to: discordUserId, request: request)
     }
 
+    /// Tells the host's operator about a Twitch problem that affects SwiftMiner itself
+    /// rather than one account: a query Twitch stopped answering, a retired persisted hash,
+    /// or a Twitch outage that outlasts ordinary hiccups. Sent as an account-action DM,
+    /// which SwiftBot already renders, with `reason` as the explanation.
+    ///
+    /// `key` identifies the problem (for example `compatibility:ViewerDropsDashboard`), so
+    /// the same problem is DMed once per cooldown however many miners hit it.
+    public func emitOperatorAlert(
+        key: String,
+        reason: String,
+        operatorAccountId: String?,
+        discordUserId: String?,
+        twitchUsername: String?
+    ) async {
+        guard let discordUserId = await recipient(accountId: operatorAccountId, event: nil, discordUserId: discordUserId) else { return }
+        guard !isRecentlyNotified(
+            key: "\(discordUserId)|\(key)",
+            map: &lastOperatorAlert,
+            cooldown: Self.operatorAlertCooldown
+        ) else { return }
+
+        let request = SwiftBotDMRequest(
+            messageType: .accountActionRequired,
+            debug: false,
+            twitchUsername: twitchUsername,
+            priorityGames: [],
+            recoveryReason: reason,
+            eventId: "operatorAlert:\(stableHash(key)):\(bucket(for: Self.operatorAlertCooldown))",
+            portalURL: portal?.dashboard,
+            portalDestination: portal.map { _ in SwiftBotPortalDestination.miner.rawValue },
+            issueKind: SwiftBotIssueKind.unknown.rawValue,
+            campaignId: nil,
+            helpURL: nil
+        )
+
+        dmEventLogger.info("Emitting operator alert key=\(key)")
+        _ = await connectionService.sendEventDM(to: discordUserId, request: request)
+    }
+
     // MARK: - Delivery
 
     /// The Discord user to DM, or nil when there is no owner or the owner
@@ -296,5 +341,33 @@ public actor SwiftMinerDMEventService {
             hash = hash &* 0x01000193
         }
         return String(hash, radix: 16)
+    }
+}
+
+/// Decides when Twitch server errors have gone on long enough to be worth a DM.
+///
+/// Twitch answers `service error` for a minute or two most days, and a DM for each would
+/// teach the operator to ignore them. An outage counts once failures for an operation have
+/// continued for `alertAfter`, where a quiet spell of `resetAfter` starts the clock again.
+public struct TwitchOutageTracker: Sendable {
+    public static let alertAfter: TimeInterval = 15 * 60
+    public static let resetAfter: TimeInterval = 10 * 60
+
+    private var firstFailure: [String: Date] = [:]
+    private var lastFailure: [String: Date] = [:]
+
+    public init() {}
+
+    /// Records a server error for `operation`. Returns how long the outage has lasted
+    /// once that is at least `alertAfter`, otherwise nil.
+    public mutating func recordFailure(operation: String, at now: Date = Date()) -> TimeInterval? {
+        if let last = lastFailure[operation], now.timeIntervalSince(last) < Self.resetAfter {
+            // Still the same outage.
+        } else {
+            firstFailure[operation] = now
+        }
+        lastFailure[operation] = now
+        let duration = now.timeIntervalSince(firstFailure[operation] ?? now)
+        return duration >= Self.alertAfter ? duration : nil
     }
 }

@@ -94,16 +94,20 @@ class SafariQueryHashExtensionTests(unittest.TestCase):
 
         # The queue covers each page that issues an operation SwiftMiner can refresh.
         self.assertIn('"/drops/campaigns"', recovery)
-        self.assertIn('"/drops/inventory"', recovery)
+        # Twitch's Drops inventory page sends a sibling document under the same name, so
+        # it is never read from the browser; SwiftMiner's own query document covers it.
+        self.assertNotIn('"/drops/inventory"', recovery)
         # DirectoryPage_Game only fires on a real category page, and it is the single
-        # most-rotated operation in TDM's history.
+        # most-rotated operation.
         self.assertIn('"/directory/category/', recovery)
         # AvailableDrops is the other repeatedly rotated operation; Twitch issues it on
         # a Drops-enabled live channel page, not on either /drops page.
         self.assertIn("dropsHighlightServiceAvailableDrops", recovery)
         self.assertIn('page: "/\\(channelLogin)"', recovery)
-        self.assertIn("TwitchDropsMinerQueryCatalog.fetch", recovery)
-        self.assertIn('value["fallbackHash"] = fallbackHash', recovery)
+        # No outside project's hash list is consulted: what Safari reads is all it reports.
+        self.assertNotIn("TwitchDropsMinerQueryCatalog", recovery)
+        self.assertNotIn("fallbackHash", recovery)
+        self.assertIn("static let browserReadable", recovery)
 
         core = CORE_HASHES.read_text()
         frequent = (
@@ -201,7 +205,7 @@ class SafariQueryHashExtensionTests(unittest.TestCase):
 
         self.assertEqual(manifest["manifest_version"], 3)
         self.assertEqual(manifest["permissions"], ["nativeMessaging", "scripting"])
-        # AvailableDrops is one of TDM's five repeat rotators and only appears on channel
+        # AvailableDrops is one of the five repeat rotators and only appears on channel
         # pages, so Safari must grant twitch.tv. content.js returns before installing its
         # page hook unless SwiftMiner's validated one-tab session is present.
         self.assertEqual(
@@ -245,11 +249,9 @@ class SafariQueryHashExtensionTests(unittest.TestCase):
         self.assertIn("observedHashes.set(value.operationName, value.sha256Hash)", content)
         self.assertIn("const observed = observedHashFor(operation)", content)
         self.assertIn("swiftminer.update.observed.${operation}", content)
-        self.assertIn(
-            'new Set(["Inventory", "DropCampaignDetails"])',
-            content,
-        )
-        self.assertIn("item.fallbackHash", content)
+        # Only a hash genuinely seen on Twitch is ever reported.
+        self.assertNotIn("fallbackHash", content)
+        self.assertNotIn("FALLBACK_FIRST_OPERATIONS", content)
         self.assertIn("if (!samePage(item.page) && !retainedHash)", content)
         self.assertIn("const hash = retainedHash || await waitForOperation(item.operation)", content)
         self.assertIn("Waiting up to ${ITEM_TIMEOUT_MS / 1000}s", content)
@@ -273,11 +275,6 @@ const queue = Object.keys(hashes).map(operation => ({
   operation,
   page: "/drops/campaigns"
 }));
-queue.push({
-  operation: "Inventory",
-  page: "/drops/inventory",
-  fallbackHash: "c".repeat(64)
-});
 
 global.window = global;
 global.location = {
@@ -371,7 +368,6 @@ nativeSetTimeout(() => {
             [
                 ("ViewerDropsDashboard", "a" * 64),
                 ("DropCampaignDetails", "b" * 64),
-                ("Inventory", "c" * 64),
             ],
         )
 

@@ -20,11 +20,18 @@ enum LogRedactor {
     }
 
     private static let rules: [Rule] = [
-        // Twitch OAuth token shape: `oauth:abc123…`
+        // Twitch OAuth token shape: `oauth:abc123…` and `OAuth abc123…`
         Rule(#"oauth:[A-Za-z0-9_\-]+"#, "oauth:<redacted>"),
+        Rule(#"OAuth\s+[A-Za-z0-9_\-\.=]+"#, "OAuth <redacted>"),
 
-        // Bearer authorization headers
+        // Bearer and Bot authorization headers
         Rule(#"Bearer\s+[A-Za-z0-9_\-\.=]+"#, "Bearer <redacted>"),
+        Rule(#"Bot\s+[A-Za-z0-9_\-\.=]{16,}"#, "Bot <redacted>"),
+
+        // OAuth form / JSON secrets and web session cookies
+        Rule(#"(client_secret|access_token|refresh_token)=[A-Za-z0-9_\-\.%]+"#, "$1=<redacted>"),
+        Rule(#""(client_secret|access_token|refresh_token)"\s*:\s*"[^"]*""#, "\"$1\":\"<redacted>\""),
+        Rule(#"(__Host-sm_session|sm_session|__Host-sm_login|sm_login)=[A-Za-z0-9_\-\.%]+"#, "$1=<redacted>"),
 
         // Twitch session cookie names (auth-token, persistent, login). Match
         // either `name=value` or `"name":"value"` form.

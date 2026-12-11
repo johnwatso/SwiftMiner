@@ -40,12 +40,20 @@ enum TwitchCompatibilityRecovery {
     struct QueueItem {
         let operation: GQLQuery
         let page: String
-        let fallbackHash: String?
+    }
+
+    /// The frequently rotated queries twitch.tv issues by itself when one of its pages
+    /// loads, and so the only ones an update can read. The rest of
+    /// `GQLQuery.frequentlyRotated` is covered by SwiftMiner's own query documents.
+    static let browserReadable: [GQLQuery] = GQLQuery.frequentlyRotated.filter {
+        [.viewerDropsDashboard, .directoryPageGame, .dropsHighlightServiceAvailableDrops].contains($0)
     }
 
     /// The pages associated with the operations SwiftMiner can refresh, in the order the
-    /// session visits them. A page observation is preferred where Twitch issues the client
-    /// document; otherwise the exact TDM catalog pair carried in the queue is used.
+    /// session visits them. Only operations twitch.tv itself issues when a page loads are
+    /// here. `Inventory` is not: Twitch's Drops page sends a different document under that
+    /// name. Nor is `DropCampaignDetails`, which the page only sends after a click. Both
+    /// rely on SwiftMiner's own query document (`GQLQuery.documentFallback`) instead.
     ///
     /// A side-effecting operation can never be here. Claiming a drop, for one, fires only
     /// when someone presses Claim, and driving that from a compatibility check would claim
@@ -53,26 +61,18 @@ enum TwitchCompatibilityRecovery {
     static func queue(
         directorySlug: String?,
         channelLogin: String?,
-        requestedQueries: Set<GQLQuery> = Set(GQLQuery.frequentlyRotated),
-        fallbackHashes: [GQLQuery: String] = [:]
+        requestedQueries: Set<GQLQuery> = Set(Self.browserReadable)
     ) -> [QueueItem] {
         var items: [QueueItem] = []
 
         func append(_ operation: GQLQuery, page: String) {
             guard requestedQueries.contains(operation) else { return }
-            items.append(QueueItem(
-                operation: operation,
-                page: page,
-                fallbackHash: fallbackHashes[operation]
-            ))
+            items.append(QueueItem(operation: operation, page: page))
         }
 
-        // The campaigns page issues the dashboard request. Campaign details is associated
-        // with the same route but needs a user click, so its TDM fallback is normally used.
-        // Any requests Twitch does dispatch together are buffered until their queue turn.
+        // The campaigns page issues the dashboard request. Any requests Twitch dispatches
+        // together are buffered until their queue turn.
         append(.viewerDropsDashboard, page: "/drops/campaigns")
-        append(.dropCampaignDetails, page: "/drops/campaigns")
-        append(.inventory, page: "/drops/inventory")
 
         if let directorySlug = normalizedPathComponent(directorySlug) {
             append(.directoryPageGame, page: "/directory/category/\(directorySlug)")
@@ -107,11 +107,7 @@ enum TwitchCompatibilityRecovery {
     static func sessionURL(queue: [QueueItem]) -> URL? {
         guard !queue.isEmpty else { return nil }
         let payload = queue.map { item -> [String: String] in
-            var value = ["operation": item.operation.rawValue, "page": item.page]
-            if let fallbackHash = item.fallbackHash,
-               TwitchQueryHashStore.isValidHash(fallbackHash) {
-                value["fallbackHash"] = fallbackHash
-            }
+            let value = ["operation": item.operation.rawValue, "page": item.page]
             return value
         }
         guard let json = try? JSONSerialization.data(withJSONObject: payload),
@@ -128,21 +124,16 @@ enum TwitchCompatibilityRecovery {
     static func startUpdate(
         directorySlug: String?,
         channelLogin: String?,
-        requestedQueries: Set<GQLQuery> = Set(GQLQuery.frequentlyRotated),
+        requestedQueries: Set<GQLQuery> = Set(Self.browserReadable),
         store: TwitchQueryHashStore = .standard
     ) async -> [QueueItem] {
-        // The public TDM catalog is a fallback for documents Twitch's website cannot
-        // reproduce on demand. Every changed value is still untrusted until the normal
-        // SwiftMiner request path proves Twitch accepts it and its response has the fields
-        // SwiftMiner reads.
-        let fallbackHashes = (try? await TwitchDropsMinerQueryCatalog.fetch(
-            for: requestedQueries
-        )) ?? [:]
+        // Every value Safari brings back is still untrusted until the normal SwiftMiner
+        // request path proves Twitch accepts it and its response has the fields SwiftMiner
+        // reads.
         let items = queue(
             directorySlug: directorySlug,
             channelLogin: channelLogin,
-            requestedQueries: requestedQueries,
-            fallbackHashes: fallbackHashes
+            requestedQueries: requestedQueries
         )
         guard let url = sessionURL(queue: items) else { return [] }
         store.clearSessionResult()
@@ -341,7 +332,7 @@ final class TwitchQueryUpdateController {
             return
         }
         let requested = queued.map(\.operation)
-        // Two queries share the campaigns page; list each page once.
+        // List each page once.
         var pages: [String] = []
         for item in queued where !pages.contains(item.page) {
             pages.append(item.page)
@@ -352,13 +343,12 @@ final class TwitchQueryUpdateController {
             level: .info,
             rawMessage: "[compatibility] safari opened · queries: \(Self.names(requested))"
                 + " · pages: \(pages.joined(separator: ", "))"
-                + " · TDM fallback values carried: \(queued.filter { $0.fallbackHash != nil }.count)"
         )
         // `Available drops` is only ever issued by a live channel page, and the directory
         // page needs a category. When nothing with a running campaign is live at all there
         // is no such page to open, so those operations are absent from the queue rather
         // than failed by it — a distinction the Activity Log and the table both keep.
-        let skipped = GQLQuery.frequentlyRotated.filter { !requested.contains($0) }
+        let skipped = TwitchCompatibilityRecovery.browserReadable.filter { !requested.contains($0) }
         let before = requested.reduce(into: [GQLQuery: String]()) { snapshot, query in
             snapshot[query] = store.resolution(for: query).hash
         }

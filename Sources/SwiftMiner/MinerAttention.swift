@@ -276,13 +276,36 @@ struct MinerAttentionIssue: Equatable {
         )
     }
 
+    /// Whether the Host's renewal may still clear a rejection that began at `since`: it is
+    /// running now, or it has neither failed since then nor had `hostRenewalGracePeriod` to try.
+    static func hostRenewalIsStillWorking(
+        _ renewal: HostSessionRenewalStatus.State,
+        since: Date,
+        now: Date
+    ) -> Bool {
+        switch renewal {
+        case .renewing:
+            return true
+        case .failed(let failedAt) where failedAt >= since:
+            return false
+        case .failed, .idle:
+            return now.timeIntervalSince(since) < hostRenewalGracePeriod
+        }
+    }
+
+    /// How long the Host's card waits for the automatic renewal before offering Reconnect when
+    /// no renewal has been seen: renewals after a rejection are spaced two minutes apart.
+    static let hostRenewalGracePeriod: TimeInterval = 5 * 60
+
     /// `usesLegacyAndroidSignIn` withholds Reconnect where it would replace a working Android
     /// session, which Twitch no longer issues. A miner that Twitch has already signed out
     /// (`needsAuth`) keeps it: that session is gone either way.
     static func resolve(
         miner: MinerManager.ManagedMiner,
         events: [EventEntry],
-        usesLegacyAndroidSignIn: Bool = false
+        usesLegacyAndroidSignIn: Bool = false,
+        hostRenewal: HostSessionRenewalStatus.State = .idle,
+        now: Date = Date()
     ) -> MinerAttentionIssue? {
 #if DEBUG
         if let attention = miner.debugAttention {
@@ -342,6 +365,18 @@ struct MinerAttentionIssue: Equatable {
                         detail: "Twitch rejected a security check for this account, so SwiftMiner couldn't read the Drops campaign list this time.",
                         recommendation: "SwiftMiner retries automatically. Don't reconnect this account: it uses Twitch's Android sign-in, which Twitch no longer offers, and reconnecting would replace it with a more limited one.",
                         action: .restart
+                    )
+                }
+                // The Host's browser session renews itself, usually within seconds. Offering
+                // Reconnect meanwhile invites a sign-in the renewal was about to make pointless.
+                if miner.isOperator, hostRenewalIsStillWorking(
+                    hostRenewal, since: miner.statusChangedAt, now: now
+                ) {
+                    return MinerAttentionIssue(
+                        title: "Renewing Twitch's security check",
+                        detail: "Twitch stopped accepting the security check for this account's browser sign-in, so SwiftMiner can't read the Drops campaign list until it is renewed.",
+                        recommendation: "No action is needed. SwiftMiner is renewing it from the saved browser sign-in and resumes this miner by itself. Reconnect is offered only if that fails.",
+                        action: nil
                     )
                 }
                 return MinerAttentionIssue(

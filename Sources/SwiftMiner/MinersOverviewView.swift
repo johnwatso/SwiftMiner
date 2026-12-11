@@ -198,7 +198,8 @@ struct MinersOverviewView: View {
                     if let attention = MinerAttentionIssue.resolve(
                         miner: miner,
                         events: navigation.events,
-                        usesLegacyAndroidSignIn: navigation.minerManager.usesLegacyAndroidSignIn(accountId: miner.accountId)
+                        usesLegacyAndroidSignIn: navigation.minerManager.usesLegacyAndroidSignIn(accountId: miner.accountId),
+                        hostRenewal: HostSessionRenewalStatus.shared.state
                     ) {
                         minerAttentionSection(for: miner, attention: attention)
                     }

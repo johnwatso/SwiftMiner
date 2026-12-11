@@ -89,12 +89,27 @@ public actor RestSwiftBotConnectionService: SwiftBotConnectionService {
         return await outbox.sendTestWebhook()
     }
 
+    private func applyCompanionSignature(to request: inout URLRequest, body: Data = Data()) async {
+        guard let rawSecret = await outboxProvider()?.currentHmacSecret() else { return }
+        let secret = rawSecret.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !secret.isEmpty else { return }
+        let timestamp = Int(Date().timeIntervalSince1970)
+        var message = Data("\(timestamp).".utf8)
+        message.append(body)
+        let key = SymmetricKey(data: Data(secret.utf8))
+        let mac = HMAC<SHA256>.authenticationCode(for: message, using: key)
+        let signature = "v1=" + mac.map { String(format: "%02x", $0) }.joined()
+        request.setValue("\(timestamp)", forHTTPHeaderField: "X-SwiftMiner-Timestamp")
+        request.setValue(signature, forHTTPHeaderField: "X-SwiftMiner-Signature")
+    }
+
     /// Fetches SwiftBot's tunnel domain/readiness (GET /v1/tunnel/info).
     public func fetchTunnelInfo() async -> SwiftBotTunnelInfo? {
         guard let url = endpoint else { return nil }
         var request = URLRequest(url: url.appendingPathComponent("v1/tunnel/info"))
         request.httpMethod = "GET"
         request.timeoutInterval = 5.0
+        await applyCompanionSignature(to: &request)
         do {
             let (data, response) = try await urlSession.data(for: request)
             guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else { return nil }
@@ -156,6 +171,7 @@ public actor RestSwiftBotConnectionService: SwiftBotConnectionService {
         var request = URLRequest(url: url.appendingPathComponent("v1/users"))
         request.httpMethod = "GET"
         request.timeoutInterval = 5.0
+        await applyCompanionSignature(to: &request)
         do {
             let (data, response) = try await urlSession.data(for: request)
             guard let http = response as? HTTPURLResponse else {
@@ -231,7 +247,9 @@ public actor RestSwiftBotConnectionService: SwiftBotConnectionService {
         request.timeoutInterval = 10.0
 
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try? Self.dmEncoder.encode(dmRequest)
+        let encodedBody = try? Self.dmEncoder.encode(dmRequest)
+        request.httpBody = encodedBody
+        await applyCompanionSignature(to: &request, body: encodedBody ?? Data())
 
         swiftBotConnectionLogger.info(
             "sendDM POST discordId=\(discordUserId, privacy: .private) messageType=\(dmRequest.messageType.rawValue, privacy: .public) debug=\(dmRequest.debug, privacy: .public) twitchUsername=\(dmRequest.twitchUsername ?? "<nil>", privacy: .private) priorityCount=\(dmRequest.priorityGames.count)"

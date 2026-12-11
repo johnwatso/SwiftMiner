@@ -356,6 +356,7 @@ public actor HTTPAPIServer {
     private let apiKey: String
     private let publicPathPrefixes: [String]
     private let publicExactPaths: Set<String>
+    private let allowLANAccess: Bool
     private var isRunning = false
 
     /// - Parameters:
@@ -376,7 +377,8 @@ public actor HTTPAPIServer {
         publicPathPrefixes: [String] = [],
         publicExactPaths: Set<String> = [],
         maximumConnections: Int = 128,
-        requestReadTimeout: TimeInterval = 15
+        requestReadTimeout: TimeInterval = 15,
+        allowLANAccess: Bool = false
     ) {
         self.port = port
         self.maximumConnections = max(1, maximumConnections)
@@ -385,6 +387,7 @@ public actor HTTPAPIServer {
         self.router = router
         self.publicPathPrefixes = publicPathPrefixes.filter { $0 != "/" }
         self.publicExactPaths = publicExactPaths
+        self.allowLANAccess = allowLANAccess
     }
 
     public func start() async throws {
@@ -392,12 +395,12 @@ public actor HTTPAPIServer {
         guard let nwPort = port == 0 ? NWEndpoint.Port.any : NWEndpoint.Port(rawValue: port) else {
             throw NSError(domain: "HTTPAPIServer", code: 1, userInfo: [NSLocalizedDescriptionKey: "Invalid port"])
         }
-        // Plain TCP on the configured port. Leaving the local endpoint unset lets
-        // the dashboard answer localhost and LAN addresses; the web routes decide
-        // which sign-in methods are available for each Host header.
         let parameters = NWParameters.tcp
         if let tcp = parameters.defaultProtocolStack.transportProtocol as? NWProtocolTCP.Options {
             tcp.connectionTimeout = 5
+        }
+        if !allowLANAccess {
+            parameters.requiredLocalEndpoint = NWEndpoint.hostPort(host: .ipv4(.loopback), port: nwPort)
         }
         let listener = try NWListener(using: parameters, on: nwPort)
         self.listener = listener
@@ -530,7 +533,7 @@ public actor HTTPAPIServer {
         // Bot-key gate; those routes authenticate themselves per-request.
         if !isPublicPath(path) {
             guard let auth = request.header("authorization"),
-                  auth == "Bot \(apiKey)" else {
+                  WebSecurity.constantTimeEquals(auth, "Bot \(apiKey)") else {
                 await sendResponse(connection, .unauthorized)
                 return
             }

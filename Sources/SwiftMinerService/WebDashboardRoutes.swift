@@ -577,6 +577,11 @@ public actor WebDashboardRoutes {
         return await body(session)
     }
 
+    private static func sessionStorageID(for rawSessionID: String) -> String {
+        let digest = SHA256.hash(data: Data(rawSessionID.utf8))
+        return "sha256:" + digest.map { String(format: "%02x", $0) }.joined()
+    }
+
     private func currentSession(_ req: HTTPRequest) async -> WebSessionRecord? {
 #if DEBUG
         if MarketingDashboardFixture.isEnabled { return MarketingDashboardFixture.session() }
@@ -585,12 +590,15 @@ public actor WebDashboardRoutes {
         let sid = cookies[config.sessionCookieName]
             ?? (isLocalRequest(req) ? cookies[WebDashboardConfig.localSessionCookieName] : nil)
         guard let sid else { return nil }
-        guard let session = await manager.fetchWebSession(id: sid, now: Date().timeIntervalSince1970) else { return nil }
+        let hashedID = Self.sessionStorageID(for: sid)
+        let now = Date().timeIntervalSince1970
+        let fetched = await manager.fetchWebSession(id: hashedID, now: now)
+        guard let session = fetched else { return nil }
         if session.principalType == Self.localPrincipal {
             guard isLocalRequest(req), let creds = await currentLocalCredentials(),
                   let fingerprint = session.localCredentialFingerprint,
                   WebSecurity.constantTimeEquals(fingerprint, creds.sessionFingerprint) else {
-                await manager.deleteWebSession(id: sid)
+                await manager.deleteWebSession(id: hashedID)
                 return nil
             }
         }
@@ -883,10 +891,11 @@ public actor WebDashboardRoutes {
         let now = Date().timeIntervalSince1970
         await manager.purgeExpiredWebSessions(now: now)
         let sessionId = WebSecurity.randomToken()
+        let storedSessionId = Self.sessionStorageID(for: sessionId)
         let csrf = WebSecurity.randomToken()
         do {
             try await manager.createWebSession(
-                id: sessionId,
+                id: storedSessionId,
                 principalType: principalType,
                 principalId: principalId,
                 csrfToken: csrf,
@@ -1055,6 +1064,12 @@ public actor WebDashboardRoutes {
 
     private func handleLogout(_ req: HTTPRequest) async -> HTTPResponse {
         if let s = await currentSession(req) {
+            guard let presented = req.header(WebDashboardConfig.csrfHeaderName),
+                  WebSecurity.constantTimeEquals(presented, s.csrfToken) else {
+                let actor = await actorName(s)
+                await audit?("Blocked a logout request from \(actor) — missing or invalid CSRF token")
+                return .error(code: "csrf_failed", message: "Missing or invalid CSRF token.", statusCode: 403)
+            }
             await manager.deleteWebSession(id: s.id)
             let actor = await actorName(s)
             await audit?("\(actor) signed out of the web dashboard")

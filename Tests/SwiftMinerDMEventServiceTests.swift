@@ -345,3 +345,105 @@ private actor RecordingConnectionService: SwiftBotConnectionService {
         return true
     }
 }
+
+final class OperatorAlertTests: XCTestCase {
+    func testOperatorAlertIsAnAccountActionDMWithTheReason() async {
+        let connection = RecordingConnectionService()
+        let service = SwiftMinerDMEventService(connectionService: connection)
+
+        await service.emitOperatorAlert(
+            key: "outage:Inventory",
+            reason: "Twitch has been answering Inventory with server errors for 15 minutes.",
+            operatorAccountId: "account-1",
+            discordUserId: "discord-1",
+            twitchUsername: "operator"
+        )
+
+        let requests = await connection.sentRequests
+        XCTAssertEqual(requests.count, 1)
+        XCTAssertEqual(requests.first?.messageType, .accountActionRequired)
+        XCTAssertEqual(requests.first?.issueKind, "unknown")
+        XCTAssertEqual(requests.first?.recoveryReason, "Twitch has been answering Inventory with server errors for 15 minutes.")
+        XCTAssertTrue(requests.first?.eventId?.hasPrefix("operatorAlert:") == true)
+    }
+
+    func testSameProblemIsDMedOncePerCooldownButOthersStillArrive() async {
+        let connection = RecordingConnectionService()
+        let service = SwiftMinerDMEventService(connectionService: connection)
+
+        for key in ["outage:Inventory", "outage:Inventory", "compatibility:ViewerDropsDashboard"] {
+            await service.emitOperatorAlert(
+                key: key, reason: "reason", operatorAccountId: "account-1",
+                discordUserId: "discord-1", twitchUsername: "operator"
+            )
+        }
+
+        let requests = await connection.sentRequests
+        XCTAssertEqual(requests.count, 2)
+    }
+
+    func testOperatorAlertDoesNotConsumeTheAccountActionCooldown() async {
+        let connection = RecordingConnectionService()
+        let service = SwiftMinerDMEventService(connectionService: connection)
+
+        await service.emitOperatorAlert(
+            key: "outage:Inventory", reason: "reason", operatorAccountId: "account-1",
+            discordUserId: "discord-1", twitchUsername: "operator"
+        )
+        await service.emitAccountActionRequired(
+            accountId: "account-1", reason: "miner stalled",
+            discordUserId: "discord-1", twitchUsername: "operator", priorityGames: []
+        )
+
+        let requests = await connection.sentRequests
+        XCTAssertEqual(requests.count, 2)
+    }
+
+    func testNoDiscordOwnerMeansNoDM() async {
+        let connection = RecordingConnectionService()
+        let service = SwiftMinerDMEventService(connectionService: connection)
+
+        await service.emitOperatorAlert(
+            key: "outage:Inventory", reason: "reason", operatorAccountId: "account-1",
+            discordUserId: nil, twitchUsername: "operator"
+        )
+
+        let requests = await connection.sentRequests
+        XCTAssertTrue(requests.isEmpty)
+    }
+}
+
+final class TwitchOutageTrackerTests: XCTestCase {
+    private let start = Date(timeIntervalSince1970: 1_800_000_000)
+
+    func testBriefServiceErrorsDoNotCountAsAnOutage() {
+        var tracker = TwitchOutageTracker()
+        XCTAssertNil(tracker.recordFailure(operation: "Inventory", at: start))
+        XCTAssertNil(tracker.recordFailure(operation: "Inventory", at: start.addingTimeInterval(120)))
+    }
+
+    func testFailuresThatContinueForFifteenMinutesAreAnOutage() {
+        var tracker = TwitchOutageTracker()
+        var result: TimeInterval?
+        for minute in stride(from: 0, through: 15, by: 3) {
+            result = tracker.recordFailure(operation: "Inventory", at: start.addingTimeInterval(Double(minute) * 60))
+        }
+        XCTAssertEqual(result, 15 * 60)
+    }
+
+    func testAQuietSpellStartsTheClockAgain() {
+        var tracker = TwitchOutageTracker()
+        _ = tracker.recordFailure(operation: "Inventory", at: start)
+        _ = tracker.recordFailure(operation: "Inventory", at: start.addingTimeInterval(8 * 60))
+        // Eleven minutes with no failure: the next one is a new incident.
+        XCTAssertNil(tracker.recordFailure(operation: "Inventory", at: start.addingTimeInterval(19 * 60)))
+    }
+
+    func testOperationsAreTrackedSeparately() {
+        var tracker = TwitchOutageTracker()
+        _ = tracker.recordFailure(operation: "Inventory", at: start)
+        _ = tracker.recordFailure(operation: "Inventory", at: start.addingTimeInterval(9 * 60))
+        XCTAssertNil(tracker.recordFailure(operation: "ViewerDropsDashboard", at: start.addingTimeInterval(16 * 60)))
+        XCTAssertNotNil(tracker.recordFailure(operation: "Inventory", at: start.addingTimeInterval(16 * 60)))
+    }
+}

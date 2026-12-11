@@ -100,6 +100,76 @@ final class MinerAttentionTests: XCTestCase {
         XCTAssertNotEqual(attention?.action, .reconnect)
     }
 
+    /// The Host renews its own browser session, usually within seconds; offering Reconnect
+    /// meanwhile had people signing in again for a problem that was already being fixed.
+    func testHostWaitsForItsRenewalBeforeOfferingReconnect() {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let miner = makeRejectedHost(since: start)
+        let error = rejectedSecurityCheck(for: miner)
+
+        let renewing = MinerAttentionIssue.resolve(
+            miner: miner, events: [error],
+            hostRenewal: .renewing(since: start.addingTimeInterval(2)),
+            now: start.addingTimeInterval(10)
+        )
+        XCTAssertEqual(renewing?.title, "Renewing Twitch's security check")
+        XCTAssertNil(renewing?.action)
+
+        // No renewal seen yet: give it the grace period first.
+        let early = MinerAttentionIssue.resolve(
+            miner: miner, events: [error], hostRenewal: .idle, now: start.addingTimeInterval(60)
+        )
+        XCTAssertNil(early?.action)
+    }
+
+    func testHostOffersReconnectOnceItsRenewalFails() {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let miner = makeRejectedHost(since: start)
+
+        let attention = MinerAttentionIssue.resolve(
+            miner: miner, events: [rejectedSecurityCheck(for: miner)],
+            hostRenewal: .failed(at: start.addingTimeInterval(15)),
+            now: start.addingTimeInterval(20)
+        )
+
+        XCTAssertEqual(attention?.title, "Twitch needs to re-check this sign-in")
+        XCTAssertEqual(attention?.action, .reconnect)
+    }
+
+    func testHostOffersReconnectWhenNoRenewalHelpedWithinTheGracePeriod() {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let miner = makeRejectedHost(since: start)
+        let later = start.addingTimeInterval(MinerAttentionIssue.hostRenewalGracePeriod + 1)
+
+        // A failure from before this rejection began says nothing about this one.
+        for renewal: HostSessionRenewalStatus.State in [.idle, .failed(at: start.addingTimeInterval(-60))] {
+            let attention = MinerAttentionIssue.resolve(
+                miner: miner, events: [rejectedSecurityCheck(for: miner)], hostRenewal: renewal, now: later
+            )
+            XCTAssertEqual(attention?.action, .reconnect, "\(renewal)")
+        }
+        let stillEarly = MinerAttentionIssue.resolve(
+            miner: miner, events: [rejectedSecurityCheck(for: miner)],
+            hostRenewal: .failed(at: start.addingTimeInterval(-60)), now: start.addingTimeInterval(30)
+        )
+        XCTAssertNil(stillEarly?.action)
+    }
+
+    private func makeRejectedHost(since start: Date) -> MinerManager.ManagedMiner {
+        var miner = makeMiner(status: .error, workerState: .failed)
+        miner.isOperator = true
+        miner.statusChangedAt = start
+        return miner
+    }
+
+    private func rejectedSecurityCheck(for miner: MinerManager.ManagedMiner) -> EventEntry {
+        EventEntry(
+            message: "Error: \(TwitchMinerError.integrityRejected(operation: "ViewerDropsDashboard").localizedDescription)",
+            level: .error,
+            minerId: miner.id
+        )
+    }
+
     func testHealthyMinerHasNoAttentionPanel() {
         XCTAssertNil(MinerAttentionIssue.resolve(miner: makeMiner(), events: []))
     }

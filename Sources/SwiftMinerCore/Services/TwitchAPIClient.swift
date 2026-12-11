@@ -1601,6 +1601,33 @@ public actor TwitchAPIClient {
         "SwiftMiner.TwitchAPIClient.integrityRejected"
     )
 
+    /// Posted when Twitch has retired a bundled persisted hash and SwiftMiner has switched
+    /// to its own query document for that operation. Mining carries on, but the bundled
+    /// hash in `GQLHashes` is stale and should be refreshed in a release.
+    /// `userInfo["operation"]` names the operation; `userInfo["accountId"]` the account
+    /// whose request found it.
+    public static let ownQueryDocumentNotification = Notification.Name(
+        "SwiftMiner.TwitchAPIClient.ownQueryDocument"
+    )
+
+    /// Posted each time Twitch answers a query with a server error rather than data (the
+    /// `service error` replies seen during big events). `userInfo["operation"]` names the
+    /// operation. Each one is transient; the app decides when they add up to an outage.
+    public static let serverFailureNotification = Notification.Name(
+        "SwiftMiner.TwitchAPIClient.serverFailure"
+    )
+
+    /// `query.serverFailure(in:)`, announcing a failure through `serverFailureNotification`.
+    func reportedServerFailure(_ query: GQLQuery, in data: Data) -> TwitchMinerError? {
+        guard let failure = query.serverFailure(in: data) else { return nil }
+        NotificationCenter.default.post(
+            name: Self.serverFailureNotification,
+            object: nil,
+            userInfo: ["operation": query.rawValue]
+        )
+        return failure
+    }
+
     /// Twitch answers a refused `Client-Integrity` token with a body-level GraphQL error such
     /// as `failed integrity check`, inside an HTTP 200.
     nonisolated static func isIntegrityRejection(_ message: String) -> Bool {
@@ -1669,6 +1696,11 @@ public actor TwitchAPIClient {
                     var retryableGraphQLError: String?
                     if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                        let errors = json["errors"] as? [[String: Any]] {
+                        // One reply can carry an error per failed field; a Twitch outage
+                        // produced hundreds of identical lines a second. Log each distinct
+                        // message once per reply, with its count.
+                        var otherErrors: [String: Int] = [:]
+                        var otherOrder: [String] = []
                         for gqlError in errors {
                             if let msg = gqlError["message"] as? String {
                                 if msg.contains("PersistedQueryNotFound") {
@@ -1678,10 +1710,15 @@ public actor TwitchAPIClient {
                                 } else if Self.retryableGraphQLErrorMessages.contains(msg) {
                                     retryableGraphQLError = msg
                                 } else {
-                                    // Log other GQL errors too
-                                    Logger.api.warning("[GQL] Error: \(msg)")
+                                    if otherErrors[msg] == nil { otherOrder.append(msg) }
+                                    otherErrors[msg, default: 0] += 1
                                 }
                             }
+                        }
+                        for msg in otherOrder {
+                            let count = otherErrors[msg] ?? 1
+                            let suffix = count > 1 ? " ×\(count)" : ""
+                            Logger.api.warning("[GQL] Error in \(operationName): \(msg)\(suffix)")
                         }
                     }
 
@@ -1886,6 +1923,24 @@ public actor TwitchAPIClient {
         let operationName = request.operationName
         let query = GQLQuery(rawValue: operationName)
         let requestHash = request.sha256Hash
+
+        // Once the bundled hash has been found gone, go straight to SwiftMiner's own
+        // document instead of spending a request (and its retries) on the dead hash every
+        // time. The mark lapses after `persistedQueryRetrySuppression`, so the hash is
+        // tried again periodically in case Twitch restores it.
+        if let query,
+           requestHash == query.bundledHash,
+           query.documentFallback != nil,
+           let exhaustedAt = exhaustedPersistedQueries[operationName],
+           Date().timeIntervalSince(exhaustedAt) < Self.persistedQueryRetrySuppression {
+            let data = try await makeDocumentRequest(
+                for: query,
+                variables: request.variables,
+                allowRefreshRetry: allowRefreshRetry
+            )
+            queryHashStore.clearRecoveryNeeded(for: query)
+            return data
+        }
         let requestHashSource: TwitchQueryHashSource?
         if let hashSource = request.hashSource {
             requestHashSource = hashSource
@@ -1943,6 +1998,10 @@ public actor TwitchAPIClient {
                 // bundled document retried, so a bad discovery costs one request, not a day.
                 if request.sha256Hash != query.bundledHash,
                    !query.responseSatisfiesContract(data) {
+                    // A reply that says Twitch's backend failed proves nothing about the
+                    // hash. Retiring a working discovered hash over an outage is the same
+                    // mistake as asking the user for a compatibility update over one.
+                    if let failure = reportedServerFailure(query, in: data) { throw failure }
                     throw TwitchMinerError.twitchAPICompatibility(
                         operation: operationName,
                         reason: "The response did not carry the fields SwiftMiner reads for this query."
@@ -1973,25 +2032,28 @@ public actor TwitchAPIClient {
                 // reference to a document Twitch stores; where SwiftMiner can state that
                 // document itself, send it inline and carry on. This is the difference
                 // between waiting days for a release and not noticing the rotation at all.
-                if let document = query.documentFallback {
+                if query.documentFallback != nil {
                     Logger.api.warning(
-                        "[GQL] \(operationName) persisted query is gone; sending the query document inline"
+                        "[GQL] \(operationName) persisted query is gone; sending SwiftMiner's own query document"
                     )
-                    let data = try await makeRawGraphQLRequest(
-                        body: [
-                            "operationName": request.operationName,
-                            "query": document,
-                            "variables": request.variables
-                        ],
-                        operationName: operationName,
+                    let data = try await makeDocumentRequest(
+                        for: query,
+                        variables: request.variables,
                         allowRefreshRetry: allowRefreshRetry
                     )
                     // The operation works again, so stop hunting a replacement hash for it.
                     // Without this the recovery scan keeps finding this query "broken" and
                     // reopens Twitch in Safari every half hour, for a value it is no longer
                     // waiting on. The warning above still records that the bundled hash is
-                    // stale; the daily upstream monitor is what gets it refreshed.
+                    // stale; refreshing `GQLHashes` in a release is what retires the detour.
                     queryHashStore.clearRecoveryNeeded(for: query)
+                    var userInfo: [String: String] = ["operation": operationName]
+                    if let accountId { userInfo["accountId"] = accountId }
+                    NotificationCenter.default.post(
+                        name: Self.ownQueryDocumentNotification,
+                        object: nil,
+                        userInfo: userInfo
+                    )
                     return data
                 }
 
@@ -2040,6 +2102,49 @@ public actor TwitchAPIClient {
             resolution: queryHashStore.resolution(for: query),
             variables: variables
         )
+    }
+
+    /// Sends SwiftMiner's own document for `query` and judges the reply as strictly as a
+    /// discovered hash's: a reply missing what the operation is parsed for is an error,
+    /// never data. Twitch's backend failing is reported as the transient failure it is.
+    func makeDocumentRequest(
+        for query: GQLQuery,
+        variables: [String: Any],
+        allowRefreshRetry: Bool = true
+    ) async throws -> Data {
+        guard let document = query.documentFallback else {
+            throw TwitchMinerError.twitchAPICompatibility(
+                operation: query.rawValue,
+                reason: "SwiftMiner has no query document for this operation."
+            )
+        }
+        let exhaustedAt = exhaustedPersistedQueries[query.rawValue]
+        let data = try await makeRawGraphQLRequest(
+            body: [
+                "operationName": query.rawValue,
+                "query": document,
+                "variables": query.fallbackVariables(from: variables)
+            ],
+            operationName: query.rawValue,
+            allowRefreshRetry: allowRefreshRetry
+        )
+        // A successful reply clears the operation's "persisted hash is gone" mark, but this
+        // reply came from our document and says nothing about the hash. Keep the mark, or
+        // every request pays for the dead hash's retries before reaching the document.
+        if let exhaustedAt {
+            exhaustedPersistedQueries[query.rawValue] = exhaustedAt
+        }
+        guard query.responseSatisfiesContract(data) else {
+            if let failure = reportedServerFailure(query, in: data) { throw failure }
+            let messages = GQLQuery.serverFailureMessages(in: data)
+            throw TwitchMinerError.twitchAPICompatibility(
+                operation: query.rawValue,
+                reason: messages.isEmpty
+                    ? "SwiftMiner's own query document was not answered in the expected shape."
+                    : "Twitch rejected SwiftMiner's own query document: \(messages.joined(separator: "; "))"
+            )
+        }
+        return data
     }
 
     func makeRawGraphQLRequest(
