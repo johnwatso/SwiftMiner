@@ -27,7 +27,8 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
         "DropCurrentSessionContext",
         "DropsHighlightService_AvailableDrops",
         "ChannelPointsContext",
-        "ClaimCommunityPoints"
+        "ClaimCommunityPoints",
+        "BrowsePage_Popular"
     ]
 
     func beginRequest(with context: NSExtensionContext) {

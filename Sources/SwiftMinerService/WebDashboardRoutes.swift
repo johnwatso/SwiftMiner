@@ -577,7 +577,7 @@ public actor WebDashboardRoutes {
         return await body(session)
     }
 
-    private static func sessionStorageID(for rawSessionID: String) -> String {
+    static func sessionStorageID(for rawSessionID: String) -> String {
         let digest = SHA256.hash(data: Data(rawSessionID.utf8))
         return "sha256:" + digest.map { String(format: "%02x", $0) }.joined()
     }

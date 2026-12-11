@@ -21,7 +21,8 @@
     "DropCurrentSessionContext",
     "DropsHighlightService_AvailableDrops",
     "ChannelPointsContext",
-    "ClaimCommunityPoints"
+    "ClaimCommunityPoints",
+    "BrowsePage_Popular"
   ]);
 
   const toNative = payload =>

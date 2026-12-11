@@ -724,8 +724,13 @@ final class AccountClientIDTests: XCTestCase {
 
         try await service.revokeAccess(for: accountId)
 
-        let query = URLComponents(url: try XCTUnwrap(MockURLProtocol.lastRequest?.url), resolvingAgainstBaseURL: false)?.queryItems
-        XCTAssertEqual(query?.first { $0.name == "client_id" }?.value, TwitchClientIDs.tv)
+        let request = try XCTUnwrap(MockURLProtocol.lastRequest)
+        XCTAssertNil(request.url?.query)
+        let bodyString = String(decoding: try XCTUnwrap(request.httpBody), as: UTF8.self)
+        var form = URLComponents()
+        form.percentEncodedQuery = bodyString
+        XCTAssertEqual(form.queryItems?.first { $0.name == "client_id" }?.value, TwitchClientIDs.tv)
+        XCTAssertEqual(form.queryItems?.first { $0.name == "token" }?.value, "tv-token")
     }
 
     func testEmbeddedAuthenticationContextOverridesLegacyClientRegistry() async throws {
@@ -752,11 +757,13 @@ final class AccountClientIDTests: XCTestCase {
 
         try await service.revokeAccess(for: accountId)
 
-        let query = URLComponents(
-            url: try XCTUnwrap(MockURLProtocol.lastRequest?.url),
-            resolvingAgainstBaseURL: false
-        )?.queryItems
-        XCTAssertEqual(query?.first { $0.name == "client_id" }?.value, embeddedClientID)
+        let request = try XCTUnwrap(MockURLProtocol.lastRequest)
+        XCTAssertNil(request.url?.query)
+        let bodyString = String(decoding: try XCTUnwrap(request.httpBody), as: UTF8.self)
+        var form = URLComponents()
+        form.percentEncodedQuery = bodyString
+        XCTAssertEqual(form.queryItems?.first { $0.name == "client_id" }?.value, embeddedClientID)
+        XCTAssertEqual(form.queryItems?.first { $0.name == "token" }?.value, "browser-token")
     }
 
     func testSuccessfulRefreshMigratesLegacyClientIntoAccountContext() async throws {

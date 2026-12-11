@@ -13,7 +13,7 @@ final class WebDashboardSecurityTests: XCTestCase {
         let mgr = try await openTempManager()
         let router = try await configuredWebRouter(manager: mgr)
         for id in ["attacker", "victim"] {
-            try await mgr.createWebSession(id: id, principalType: "twitch", principalId: id, csrfToken: "csrf-" + id,
+            try await mgr.createWebSession(id: WebDashboardRoutes.sessionStorageID(for: id), principalType: "twitch", principalId: id, csrfToken: "csrf-" + id,
                                            createdAt: 0, expiresAt: Date().addingTimeInterval(60).timeIntervalSince1970)
         }
         let planted = await router.handle(HTTPRequest(method: "GET", path: "/me/session",
@@ -1248,7 +1248,7 @@ final class WebDashboardSecurityTests: XCTestCase {
         XCTAssertEqual(app.statusCode, 200)
     }
 
-    func testLogoutClearsLocalSessionEvenBeforeCSRFLoads() async throws {
+    func testLogoutRequiresCSRFAndClearsLocalSession() async throws {
         let mgr = try await openTempManager()
         let router = try await configuredWebRouter(manager: mgr)
 
@@ -1261,11 +1261,26 @@ final class WebDashboardSecurityTests: XCTestCase {
         ))
         let loginCookie = try XCTUnwrap(login.headers["Set-Cookie"])
         let sessionId = try XCTUnwrap(WebCookie.parse(loginCookie)[WebDashboardConfig.localSessionCookieName])
+        let storedSessionId = WebDashboardRoutes.sessionStorageID(for: sessionId)
+        let fetchedRecord = await mgr.fetchWebSession(id: storedSessionId, now: Date().timeIntervalSince1970)
+        let sessionRecord = try XCTUnwrap(fetchedRecord)
+
+        // Logout without CSRF header must be rejected and leave the session intact.
+        let missingCSRF = await router.handle(HTTPRequest(
+            method: "POST",
+            path: WebDashboardConfig.logoutPath,
+            headers: ["host": "localhost:8080", "cookie": loginCookie],
+            body: Data(),
+            remoteAddress: "127.0.0.1"
+        ))
+        XCTAssertEqual(missingCSRF.statusCode, 403)
+        let retained = await mgr.fetchWebSession(id: storedSessionId, now: Date().timeIntervalSince1970)
+        XCTAssertNotNil(retained)
 
         let logout = await router.handle(HTTPRequest(
             method: "POST",
             path: WebDashboardConfig.logoutPath,
-            headers: ["host": "localhost:8080", "cookie": loginCookie],
+            headers: ["host": "localhost:8080", "cookie": loginCookie, WebDashboardConfig.csrfHeaderName.lowercased(): sessionRecord.csrfToken],
             body: Data(),
             remoteAddress: "127.0.0.1"
         ))
@@ -1275,7 +1290,7 @@ final class WebDashboardSecurityTests: XCTestCase {
         let clearCookie = try XCTUnwrap(logout.headers["Set-Cookie"])
         XCTAssertTrue(clearCookie.contains("Max-Age=0"))
         XCTAssertFalse(clearCookie.contains("Secure"))
-        let session = await mgr.fetchWebSession(id: sessionId, now: Date().timeIntervalSince1970)
+        let session = await mgr.fetchWebSession(id: storedSessionId, now: Date().timeIntervalSince1970)
         XCTAssertNil(session)
     }
 
@@ -1292,7 +1307,7 @@ final class WebDashboardSecurityTests: XCTestCase {
         );
         """)
         try await mgr.createWebSession(
-            id: "discord-session",
+            id: WebDashboardRoutes.sessionStorageID(for: "discord-session"),
             principalType: "discord",
             principalId: discordId,
             csrfToken: "csrf",
@@ -1308,7 +1323,7 @@ final class WebDashboardSecurityTests: XCTestCase {
         let response = await router.handle(HTTPRequest(
             method: "POST",
             path: WebDashboardConfig.logoutPath,
-            headers: ["host": "localhost:8080", "cookie": "\(WebDashboardConfig.sessionCookieName)=discord-session"],
+            headers: ["host": "localhost:8080", "cookie": "\(WebDashboardConfig.sessionCookieName)=discord-session", "x-sm-csrf": "csrf"],
             body: Data(),
             remoteAddress: "127.0.0.1"
         ))
@@ -1329,7 +1344,7 @@ final class WebDashboardSecurityTests: XCTestCase {
         );
         """)
         try await mgr.createWebSession(
-            id: "remove-session",
+            id: WebDashboardRoutes.sessionStorageID(for: "remove-session"),
             principalType: "twitch",
             principalId: "twitch-1",
             csrfToken: "csrf",
@@ -1390,7 +1405,7 @@ final class WebDashboardSecurityTests: XCTestCase {
                        ('lance', 'discord-lance', 'Lancesroom', 'access', '', '2099-01-01T00:00:00Z', '', 'linked', 0);
                 """)
                 try await mgr.createWebSession(
-                    id: "session", principalType: provider, principalId: provider == "twitch" ? "jon" : "discord-jon",
+                    id: WebDashboardRoutes.sessionStorageID(for: "session"), principalType: provider, principalId: provider == "twitch" ? "jon" : "discord-jon",
                     csrfToken: "csrf", createdAt: Date().timeIntervalSince1970, expiresAt: Date().addingTimeInterval(60).timeIntervalSince1970
                 )
                 let removed = AccountRemovalRecorder()
@@ -1491,7 +1506,7 @@ final class WebDashboardSecurityTests: XCTestCase {
     func testMinerExclusionsRequireCSRFAndAreScopedToTheSignedInMiner() async throws {
         let mgr = try await openTempManager()
         try await mgr.createWebSession(
-            id: "exclusions-session",
+            id: WebDashboardRoutes.sessionStorageID(for: "exclusions-session"),
             principalType: "twitch",
             principalId: "twitch-1",
             csrfToken: "csrf",
@@ -1668,7 +1683,9 @@ final class WebDashboardSecurityTests: XCTestCase {
         XCTAssertTrue(setCookie.contains("Secure"))
         XCTAssertFalse(setCookie.contains("Domain="))
         let sessionId = try XCTUnwrap(WebCookie.parse(setCookie)[WebDashboardConfig.sessionCookieName])
-        let session = await mgr.fetchWebSession(id: sessionId, now: Date().timeIntervalSince1970)
+        let rawSession = await mgr.fetchWebSession(id: sessionId, now: Date().timeIntervalSince1970)
+        XCTAssertNil(rawSession, "Raw session cookie values must not be stored unhashed in web_sessions")
+        let session = await mgr.fetchWebSession(id: WebDashboardRoutes.sessionStorageID(for: sessionId), now: Date().timeIntervalSince1970)
         XCTAssertEqual(session?.principalType, WebProvider.discord.rawValue)
         XCTAssertEqual(session?.principalId, discordId)
 
@@ -1760,7 +1777,7 @@ final class WebDashboardSecurityTests: XCTestCase {
         );
         """)
         try await mgr.createWebSession(
-            id: "discord-operator-session",
+            id: WebDashboardRoutes.sessionStorageID(for: "discord-operator-session"),
             principalType: WebProvider.discord.rawValue,
             principalId: discordId,
             csrfToken: "csrf",

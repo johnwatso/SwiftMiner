@@ -377,7 +377,7 @@ nativeSetTimeout(() => {
             "/// Immutable fallbacks", 1
         )[0]
         expected = set(re.findall(r'case \w+ = "([^"]+)"', query_catalog))
-        self.assertEqual(len(expected), 12)
+        self.assertEqual(len(expected), 13)
 
         # content.js is absent by design: its recovery-session allow-list is the five
         # high-churn operations, while these relays accept the complete query catalog.

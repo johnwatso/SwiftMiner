@@ -28,7 +28,8 @@
     "DropCurrentSessionContext",
     "DropsHighlightService_AvailableDrops",
     "ChannelPointsContext",
-    "ClaimCommunityPoints"
+    "ClaimCommunityPoints",
+    "BrowsePage_Popular"
   ]);
   const hashPattern = /^[0-9a-f]{64}$/;
 

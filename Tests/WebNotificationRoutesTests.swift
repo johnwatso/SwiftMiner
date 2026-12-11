@@ -129,7 +129,7 @@ final class WebNotificationRoutesTests: XCTestCase {
 
     private func createSession(_ mgr: SQLiteManager, id: String, principalType: String, principalId: String) async throws {
         try await mgr.createWebSession(
-            id: id,
+            id: WebDashboardRoutes.sessionStorageID(for: id),
             principalType: principalType,
             principalId: principalId,
             csrfToken: "csrf",
