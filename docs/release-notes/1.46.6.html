@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Finalize SwiftMiner 1.46.6 release - Release Notes</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body {
+      margin: 0;
+      padding: 32px 20px 48px;
+      font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #f4f6f8;
+      color: #0f1720;
+    }
+    main {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 28px;
+      border-radius: 22px;
+      background: rgba(255, 255, 255, 0.86);
+      box-shadow: 0 20px 60px rgba(15, 23, 32, 0.10);
+    }
+    h1 { margin: 0 0 6px; font-size: 30px; line-height: 1.15; }
+    .meta { margin: 0 0 24px; color: #52606d; font-size: 14px; }
+    p { margin: 0 0 16px; }
+    a { color: #0a67a3; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    @media (prefers-color-scheme: dark) {
+      body { background: #0b1015; color: #edf2f7; }
+      main {
+        background: rgba(15, 23, 32, 0.88);
+        box-shadow: 0 24px 70px rgba(0, 0, 0, 0.45);
+      }
+      .meta { color: #9fb0c2; }
+      a { color: #73c3ff; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Finalize SwiftMiner 1.46.6 release</h1>
+    <p class="meta">Version 1.46.6</p>
+    <p>Finalize SwiftMiner 1.46.6 release</p>
+<p>SwiftMiner 1.46.6 makes Twitch sign-in recovery clearer, improves recovery when Twitch changes its queries, and strengthens security across SwiftBot connections, local storage, and the web dashboard.</p>
+<p>## 🐝 Bug fixes</p>
+<p>- The host’s miner card now shows when SwiftMiner is renewing Twitch’s security check, instead of offering Reconnect while automatic recovery is still working.<br>- Host alerts about Twitch compatibility problems and sustained outages can now be sent through Discord, with repeat alerts limited to avoid a message every refresh cycle.<br>- The web dashboard icon now loads without triggering an authentication redirect.</p>
+<p>## 🔒 Stronger Security</p>
+<p>- Requests sent to SwiftBot are now signed. Pairing links copied to the clipboard are marked as sensitive and cleared automatically.<br>- The local dashboard API is now accessible only from the Mac by default, and companion API keys are checked without revealing how much of a key matched.<br>- Local database files are restricted to the Mac user who owns them, and dashboard session identifiers are stored as hashes. Diagnostic logs hide more types of credentials and session cookies.<br>- Dashboard sign-out now checks the session’s security token, local password verification rejects weak hash settings, and Twitch token revocation keeps credentials out of request URLs.<br>- Existing web-dashboard users will need to sign in again after this update.</p>
+<p>## ✨ Twitch Compatibility</p>
+<p>- SwiftMiner now has built-in fallbacks for Drops and directory queries, so mining can recover automatically when Twitch retires a saved query hash.<br>- The Safari extension now recognises the complete set of supported queries, including the popular-streams query.</p>
+<p>Full release notes: https://swiftminer.app/release-notes/1.46.6.html</p>
+    <p><strong>Commit:</strong> <a href="https://github.com/johnwatso/SwiftMiner/commit/92bad70241fec05f8af2d92dd6248556bcd0a4ca">92bad70</a></p>
+  </main>
+</body>
+</html>
