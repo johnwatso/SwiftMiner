@@ -402,7 +402,11 @@ public actor HTTPAPIServer {
         if !allowLANAccess {
             parameters.requiredLocalEndpoint = NWEndpoint.hostPort(host: .ipv4(.loopback), port: nwPort)
         }
-        let listener = try NWListener(using: parameters, on: nwPort)
+        // A required endpoint already supplies the port. Passing on: as well
+        // tries to override it and fails with EINVAL for the app's fixed port.
+        let listener = try allowLANAccess
+            ? NWListener(using: parameters, on: nwPort)
+            : NWListener(using: parameters)
         self.listener = listener
 
         listener.newConnectionHandler = { [weak self] connection in

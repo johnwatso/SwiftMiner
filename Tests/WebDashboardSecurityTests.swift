@@ -63,6 +63,48 @@ final class WebDashboardSecurityTests: XCTestCase {
         XCTAssertNil(session)
     }
 
+    func testLoopbackListenerAcceptsRequestsOnAConfiguredPort() async throws {
+        // The normal app uses a fixed port. Port-zero tests miss a conflict between
+        // requiredLocalEndpoint and NWListener's separate on: argument.
+        let reservation = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+        guard reservation >= 0 else { throw POSIXError(.EIO) }
+        var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        let port: UInt16
+        do {
+            defer { Darwin.close(reservation) }
+            let bound = withUnsafePointer(to: &address) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                    Darwin.bind(reservation, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+                }
+            }
+            guard bound == 0 else { throw POSIXError(.EIO) }
+            var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+            let result = withUnsafeMutablePointer(to: &address) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.getsockname(reservation, $0, &length) }
+            }
+            guard result == 0 else { throw POSIXError(.EIO) }
+            port = UInt16(bigEndian: address.sin_port)
+        }
+        XCTAssertNotEqual(port, 0)
+        let router = HTTPRouter()
+        await router.register(HTTPRoute(method: "GET", pattern: "/health") { _, _ in .json(["ok": true]) })
+        let server = HTTPAPIServer(port: port, apiKey: "key", router: router)
+        addTeardownBlock { await server.stop() }
+        try await server.start()
+        let actualPort = await server.listeningPort
+        XCTAssertEqual(actualPort, port)
+        let socket = try connectTestSocket(port: port)
+        defer { Darwin.close(socket) }
+        writeTestSocket(socket, "GET /health HTTP/1.1\r\nHost: localhost\r\n\r\n")
+        var buffer = [UInt8](repeating: 0, count: 1024)
+        let received = Darwin.recv(socket, &buffer, buffer.count, 0)
+        XCTAssertGreaterThan(received, 0)
+        if received > 0 { XCTAssertTrue(String(decoding: buffer.prefix(received), as: UTF8.self).hasPrefix("HTTP/1.1 200")) }
+    }
+
     func testSlowRequestCannotExtendItsTotalReadDeadline() async throws {
         let router = HTTPRouter()
         let server = HTTPAPIServer(port: 0, apiKey: "key", router: router, requestReadTimeout: 0.4)
