@@ -1949,7 +1949,7 @@
 					"@executable_path/../../../../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.46.6;
+				MARKETING_VERSION = 1.46.7;
 				OTHER_LDFLAGS = (
 					"-framework",
 					SafariServices,
@@ -1986,7 +1986,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.46.6;
+				MARKETING_VERSION = 1.46.7;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-ObjC",
@@ -2113,7 +2113,7 @@
 					"@executable_path/../../../../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.46.6;
+				MARKETING_VERSION = 1.46.7;
 				OTHER_LDFLAGS = (
 					"-framework",
 					SafariServices,
@@ -2185,7 +2185,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.46.6;
+				MARKETING_VERSION = 1.46.7;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-ObjC",

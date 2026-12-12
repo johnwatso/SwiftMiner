@@ -26,14 +26,12 @@
 <body>
   <main>
     <h1>SwiftMiner 1.46.6</h1>
-    <p class="meta">Version 1.46.6 &middot; Build 2026121222 &middot; Updated 12 December 2026</p>
+    <p class="meta">Version 1.46.6 &middot; Build 2026121219 &middot; Updated 12 December 2026</p>
     <p class="intro">SwiftMiner 1.46.6 makes Twitch sign-in recovery clearer, improves recovery when Twitch changes its queries, and strengthens security across SwiftBot connections, local storage, and the web dashboard.</p>
 
     <section>
       <h2>🐝 Bug fixes</h2>
       <ul>
-        <li>Fixed a crash shortly after launch in release builds caused by a Swift 6.4 compiler optimization issue affecting concurrent startup tasks.</li>
-        <li>The local dashboard API can start on its configured port while remaining restricted to the Mac by default.</li>
         <li>The host&rsquo;s miner card now shows when SwiftMiner is renewing Twitch&rsquo;s security check, instead of offering Reconnect while automatic recovery is still working.</li>
         <li>Host alerts about Twitch compatibility problems and sustained outages can now be sent through Discord, with repeat alerts limited to avoid a message every refresh cycle.</li>
         <li>The web dashboard icon now loads without triggering an authentication redirect.</li>
