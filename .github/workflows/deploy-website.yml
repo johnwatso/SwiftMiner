@@ -29,7 +29,7 @@ jobs:
     name: Deploy to GitHub Pages
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment_retry.outputs.page_url || steps.deployment_final.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -68,8 +68,38 @@ jobs:
       - name: Upload website
         uses: actions/upload-pages-artifact@v5
         with:
+          # Rerunning a job must not leave two artifacts with the same name.
+          name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
           path: Website/public
 
+      # The Pages artifact listing can lag behind a successful upload. Retry the
+      # deployment within this attempt, without uploading a second artifact.
       - name: Deploy website
         id: deployment
+        continue-on-error: true
         uses: actions/deploy-pages@v5
+        with:
+          artifact_name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Wait for artifact visibility
+        if: ${{ steps.deployment.outcome == 'failure' }}
+        run: sleep 15
+
+      - name: Retry website deployment
+        if: ${{ steps.deployment.outcome == 'failure' }}
+        id: deployment_retry
+        continue-on-error: true
+        uses: actions/deploy-pages@v5
+        with:
+          artifact_name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Wait before final deployment attempt
+        if: ${{ steps.deployment_retry.outcome == 'failure' }}
+        run: sleep 45
+
+      - name: Final website deployment attempt
+        if: ${{ steps.deployment_retry.outcome == 'failure' }}
+        id: deployment_final
+        uses: actions/deploy-pages@v5
+        with:
+          artifact_name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}

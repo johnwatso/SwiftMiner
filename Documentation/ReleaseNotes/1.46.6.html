@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SwiftMiner 1.46.6 - Release Notes</title>
-  <meta name="description" content="Release notes for SwiftMiner 1.46.6: comprehensive security hardening for companion, local API, database, and web dashboard sessions, plus automatic Twitch query recovery.">
+  <meta name="description" content="Release notes for SwiftMiner 1.46.6: clearer Twitch session renewal, improved compatibility recovery, and stronger companion and dashboard security.">
   <link rel="canonical" href="https://swiftminer.app/release-notes/1.46.6.html">
   <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
@@ -26,26 +26,34 @@
 <body>
   <main>
     <h1>SwiftMiner 1.46.6</h1>
-    <p class="meta">Version 1.46.6 &middot; Build 2026121211 &middot; Updated 12 December 2026</p>
-    <p class="intro">SwiftMiner 1.46.6 strengthens security across companion requests, local storage, and the web dashboard, and makes Twitch drop mining more resilient when Twitch rotates persisted queries.</p>
+    <p class="meta">Version 1.46.6 &middot; Build 2026121219 &middot; Updated 12 December 2026</p>
+    <p class="intro">SwiftMiner 1.46.6 makes Twitch sign-in recovery clearer, improves recovery when Twitch changes its queries, and strengthens security across SwiftBot connections, local storage, and the web dashboard.</p>
 
     <section>
-      <h2>🔒 Security Hardening</h2>
+      <h2>🐝 Bug fixes</h2>
       <ul>
-        <li>SwiftMiner now signs companion requests sent to SwiftBot, and any pairing link copied to the clipboard is marked concealed and transient with automatic clearing.</li>
-        <li>The local dashboard API now binds to loopback (<code>127.0.0.1</code>) by default and uses constant-time comparison when checking companion API keys.</li>
-        <li>The local database directory and SQLite files are now restricted to owner-only permissions (<code>0700</code> / <code>0600</code>), and stored web session IDs are hashed with SHA-256 instead of saved in plaintext.</li>
-        <li>Signing out of the web dashboard now requires a valid CSRF token, local password verification enforces a minimum key-derivation iteration floor, Twitch token revocation sends credentials in the request body instead of the URL, and diagnostic log redaction covers additional token, bot key, and session cookie patterns.</li>
-        <li>Existing web dashboard users will need to sign in again after this update.</li>
+        <li>The host&rsquo;s miner card now shows when SwiftMiner is renewing Twitch&rsquo;s security check, instead of offering Reconnect while automatic recovery is still working.</li>
+        <li>Host alerts about Twitch compatibility problems and sustained outages can now be sent through Discord, with repeat alerts limited to avoid a message every refresh cycle.</li>
+        <li>The web dashboard icon now loads without triggering an authentication redirect.</li>
       </ul>
     </section>
 
     <section>
-      <h2>✨ Twitch Compatibility &amp; Reliability</h2>
+      <h2>🔒 Stronger Security</h2>
       <ul>
-        <li>Added built-in GraphQL document fallbacks for Twitch drop and directory queries so SwiftMiner recovers automatically when Twitch retires persisted query hashes.</li>
-        <li>Updated the Safari query-hash extension allow-list to cover the complete query catalog and improved session-renewal attention handling and Discord DM event delivery.</li>
-        <li>Fixed the web dashboard favicon path so browsers can load it without triggering an authentication redirect.</li>
+        <li>Requests sent to SwiftBot are now signed. Pairing links copied to the clipboard are marked as sensitive and cleared automatically.</li>
+        <li>The local dashboard API is now accessible only from the Mac by default, and companion API keys are checked without revealing how much of a key matched.</li>
+        <li>Local database files are restricted to the Mac user who owns them, and dashboard session identifiers are stored as hashes. Diagnostic logs hide more types of credentials and session cookies.</li>
+        <li>Dashboard sign-out now checks the session&rsquo;s security token, local password verification rejects weak hash settings, and Twitch token revocation keeps credentials out of request URLs.</li>
+        <li>Existing web-dashboard users will need to sign in again after this update.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>✨ Twitch Compatibility</h2>
+      <ul>
+        <li>SwiftMiner now has built-in fallbacks for Drops and directory queries, so mining can recover automatically when Twitch retires a saved query hash.</li>
+        <li>The Safari extension now recognises the complete set of supported queries, including the popular-streams query.</li>
       </ul>
     </section>
 
