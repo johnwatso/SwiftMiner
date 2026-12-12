@@ -111,6 +111,7 @@
 		5C9C015AB5D0821028185BC8 /* GlobalStatusBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 785FE7DC18CBE689F3317BFD /* GlobalStatusBar.swift */; };
 		5CAB6B6719145827104E700E /* MinerStateConsistencyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E59E184954577C2546E1721B /* MinerStateConsistencyTests.swift */; };
 		5D719D19813209223BA476F9 /* Progress.swift in Sources */ = {isa = PBXBuildFile; fileRef = E226CD7402250468FFD4C2DF /* Progress.swift */; };
+		5E24FA6A3B012506EA7BB9AF /* SwiftConcurrencyOptimizerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B27CB9282D018C2B4E422406 /* SwiftConcurrencyOptimizerTests.swift */; };
 		5E7731FD92259B617609675C /* popup.html in Resources */ = {isa = PBXBuildFile; fileRef = 69A05685AB6FD2FAAD2107A5 /* popup.html */; };
 		5FCB29AB39702C89A1B9369F /* DiscordMarkOfficial.svg in Resources */ = {isa = PBXBuildFile; fileRef = 7C7DCDFEAD0FB5F4149126DB /* DiscordMarkOfficial.svg */; };
 		62A524215C8C9A485E51D8DC /* popup.css in Resources */ = {isa = PBXBuildFile; fileRef = E9CAC7E3094D84D226B5273B /* popup.css */; };
@@ -623,6 +624,7 @@
 		B165EA86CCC1CE19EBFD8064 /* EventLogView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventLogView.swift; sourceTree = "<group>"; };
 		B199FBD956E177F78210A113 /* UnattendedHealthStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnattendedHealthStoreTests.swift; sourceTree = "<group>"; };
 		B1DF5E4A4A036BDF7568B798 /* DebugAvatarYellowDuckDiscord.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = DebugAvatarYellowDuckDiscord.png; sourceTree = "<group>"; };
+		B27CB9282D018C2B4E422406 /* SwiftConcurrencyOptimizerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwiftConcurrencyOptimizerTests.swift; sourceTree = "<group>"; };
 		B27F8A9F37F60E7246A380FB /* CampaignView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CampaignView.swift; sourceTree = "<group>"; };
 		B2CF7310267C5DADE83E23CE /* CampaignMetadataSharingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CampaignMetadataSharingTests.swift; sourceTree = "<group>"; };
 		B49AD6618BBB1B989E52153A /* MinerSupervisorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MinerSupervisorTests.swift; sourceTree = "<group>"; };
@@ -1188,6 +1190,7 @@
 				F2FAAA719F7BE0489949753A /* SettingsBackupTests.swift */,
 				0CADF2275D2FBA60D333419B /* SpadeBeaconServiceTests.swift */,
 				19C66F8182D8FB572197B2EC /* SparkleConfigTests.swift */,
+				B27CB9282D018C2B4E422406 /* SwiftConcurrencyOptimizerTests.swift */,
 				F01C7FACEB7BCCB9E95430C4 /* SwiftMinerCoreTests.swift */,
 				629F288CD5F83A1A3925F9AC /* SwiftMinerDMEventServiceTests.swift */,
 				31596634B545A13E781528E7 /* SwiftMinerPortalLinkTests.swift */,
@@ -1820,6 +1823,7 @@
 				DAC7FA7B5C4D11DC4DC7327B /* SettingsBackupTests.swift in Sources */,
 				BEC429844CA9C889A06D7E60 /* SpadeBeaconServiceTests.swift in Sources */,
 				684EB4275963160CDAECA967 /* SparkleConfigTests.swift in Sources */,
+				5E24FA6A3B012506EA7BB9AF /* SwiftConcurrencyOptimizerTests.swift in Sources */,
 				B6A2FFB252B8C1507FD9C478 /* SwiftMinerCoreTests.swift in Sources */,
 				E43DEC94C9BDD5175A511E3F /* SwiftMinerDMEventServiceTests.swift in Sources */,
 				D804AC3D008479E568EE5EA6 /* SwiftMinerPortalLinkTests.swift in Sources */,
@@ -1898,6 +1902,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				OTHER_SWIFT_FLAGS = "$(inherited) -Xfrontend -disable-llvm-optzns";
 				PRODUCT_BUNDLE_IDENTIFIER = com.swiftminer.service;
 				PRODUCT_NAME = SwiftMinerService;
 				SDKROOT = macosx;
@@ -1934,7 +1939,7 @@
 				CODE_SIGN_ENTITLEMENTS = Sources/SwiftMinerSafariExtension/SwiftMinerSafariExtension.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 2026121221;
+				CURRENT_PROJECT_VERSION = 2026121222;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				INFOPLIST_FILE = Sources/SwiftMinerSafariExtension/Info.plist;
@@ -1966,7 +1971,7 @@
 				CODE_SIGN_ENTITLEMENTS = Sources/SwiftMiner/SwiftMinerRelease.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 2026121221;
+				CURRENT_PROJECT_VERSION = 2026121222;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				EXCLUDED_SOURCE_FILE_NAMES = (
@@ -1986,6 +1991,7 @@
 					"$(inherited)",
 					"-ObjC",
 				);
+				OTHER_SWIFT_FLAGS = "$(inherited) -Xfrontend -disable-llvm-optzns";
 				PRODUCT_BUNDLE_IDENTIFIER = com.swiftminer.app;
 				PRODUCT_NAME = SwiftMiner;
 				REGISTER_APP_GROUPS = YES;
@@ -2023,6 +2029,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				OTHER_SWIFT_FLAGS = "$(inherited) -Xfrontend -disable-llvm-optzns";
 				PRODUCT_BUNDLE_IDENTIFIER = com.swiftminer.SwiftMinerCore;
 				SDKROOT = macosx;
 				SKIP_INSTALL = YES;
@@ -2096,7 +2103,7 @@
 				CODE_SIGN_ENTITLEMENTS = Sources/SwiftMinerSafariExtension/SwiftMinerSafariExtensionDebug.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 2026121221;
+				CURRENT_PROJECT_VERSION = 2026121222;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				INFOPLIST_FILE = Sources/SwiftMinerSafariExtension/Info.plist;
@@ -2167,7 +2174,7 @@
 				CODE_SIGN_ENTITLEMENTS = Sources/SwiftMiner/SwiftMiner.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 2026121221;
+				CURRENT_PROJECT_VERSION = 2026121222;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				INFOPLIST_FILE = Sources/SwiftMiner/Info.plist;

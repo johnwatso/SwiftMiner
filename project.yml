@@ -35,6 +35,10 @@ targets:
         SWIFT_VERSION: "6.0"
         ENABLE_STRICT_CONCURRENCY: YES
         SWIFT_STRICT_CONCURRENCY: complete
+      configs:
+        Release:
+          # Swift 6.3/6.4 LLVM DSE can corrupt async task results. See DEVELOPMENT.md.
+          OTHER_SWIFT_FLAGS: "$(inherited) -Xfrontend -disable-llvm-optzns"
 
   SwiftMinerSafariExtension:
     type: app-extension
@@ -58,7 +62,7 @@ targets:
         PRODUCT_NAME: SwiftMinerSafariExtension
         PRODUCT_BUNDLE_IDENTIFIER: com.swiftminer.app.SafariQueryHash
         MARKETING_VERSION: "1.46.6"
-        CURRENT_PROJECT_VERSION: "2026121221"
+        CURRENT_PROJECT_VERSION: "2026121222"
         SWIFT_VERSION: "6.0"
         SWIFT_STRICT_CONCURRENCY: complete
         CODE_SIGN_STYLE: Automatic
@@ -136,7 +140,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.swiftminer.app
         MACOSX_DEPLOYMENT_TARGET: "14.0"
         MARKETING_VERSION: "1.46.6"
-        CURRENT_PROJECT_VERSION: "2026121221"
+        CURRENT_PROJECT_VERSION: "2026121222"
         INFOPLIST_KEY_CFBundleDisplayName: SwiftMiner
         INFOPLIST_KEY_CFBundleName: SwiftMiner
         CODE_SIGN_STYLE: Automatic
@@ -153,6 +157,7 @@ targets:
       configs:
         Release:
           CODE_SIGN_ENTITLEMENTS: Sources/SwiftMiner/SwiftMinerRelease.entitlements
+          OTHER_SWIFT_FLAGS: "$(inherited) -Xfrontend -disable-llvm-optzns"
           EXCLUDED_SOURCE_FILE_NAMES:
             - "$(inherited)"
             - "DebugAvatar*.png"
@@ -173,6 +178,9 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.swiftminer.service
         SWIFT_VERSION: "6.0"
         SWIFT_STRICT_CONCURRENCY: complete
+      configs:
+        Release:
+          OTHER_SWIFT_FLAGS: "$(inherited) -Xfrontend -disable-llvm-optzns"
 
   SwiftMinerServiceTool:
     type: tool

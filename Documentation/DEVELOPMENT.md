@@ -36,6 +36,20 @@ xcodebuild -project SwiftMiner.xcodeproj -scheme SwiftMiner -configuration Debug
 
 ## Project Layout
 
+### Swift 6.3/6.4 release compiler workaround
+
+The app, core, and service targets keep Swift's `-O` SIL optimization but disable LLVM
+optimization in Release with `-Xfrontend -disable-llvm-optzns`. Swift 6.3/6.4's LLVM
+dead-store elimination can remove live stores from async task-group child results;
+Debug tests alone do not catch this. See [Swift issue #94708](https://github.com/swiftlang/swift/issues/94708).
+
+`SwiftConcurrencyOptimizerTests` checks that throwing task-group children preserve
+their keys and payloads. Run it with optimized Swift and the workaround enabled when
+validating a compiler upgrade. Remove the flag only after that test and repeated
+signed Release launches on a multi-account installation pass with the new toolchain.
+LLVM optimization being disabled can increase binary size and CPU cost; retain the
+workaround until the compiler upgrade is verified.
+
 ```text
 Sources/
   SwiftMiner/          macOS app, SwiftUI views, settings, and resources
