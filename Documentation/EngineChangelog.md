@@ -27,6 +27,7 @@ lifecycle API; the watch loop, channel selection, drop progress, claiming,
 campaign warnings, events, callbacks, and UI projections each live in their own
 `MinerEngine+*` file.
 
+- **4.50** · 2026-12-13 · `2478062` — Try live approved channels in the right game when Twitch omits a team campaign. Require inventory progress on an earnable target drop within three checks.
 - **4.49** · 2026-12-05 · `uncommitted` — Release real-time event sockets and background tasks when a miner stops or pauses for sign-in, and break the event-service retention cycle so replaced miners do not leave transports behind. Add bounded lifecycle counts alongside memory readings, coalesce concurrent account-specific campaign lookups, and report transient real-time retries quietly while surfacing sustained outages and recovery.
 - **4.48** · 2026-11-28 · `1ac7599` — Respect the live community-points auto-claim preference across all miners, avoiding points polling and bonus claims while disabled, including when disabled during an in-flight poll.
 
