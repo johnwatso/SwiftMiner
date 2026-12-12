@@ -26,12 +26,13 @@
 <body>
   <main>
     <h1>SwiftMiner 1.46.7</h1>
-    <p class="meta">Version 1.46.7 &middot; Build 2026121222 &middot; Updated 12 December 2026</p>
+    <p class="meta">Version 1.46.7 &middot; Build 2026121310 &middot; Updated 13 December 2026</p>
     <p class="intro">SwiftMiner 1.46.7 fixes a crash shortly after launch in release builds and restores reliable startup for the local dashboard API on configured ports.</p>
 
     <section>
       <h2>🐝 Bug fixes</h2>
       <ul>
+        <li>When Twitch omits a team campaign, SwiftMiner can briefly try an approved stream and check that the intended reward advances. The Miners view also keeps unrelated team progress out of the active reward.</li>
         <li>Fixed a crash shortly after launch in release builds caused by a Swift 6.4 compiler optimization issue affecting concurrent startup tasks.</li>
         <li>The local dashboard API can now start reliably on its configured port while remaining restricted to the Mac by default.</li>
       </ul>

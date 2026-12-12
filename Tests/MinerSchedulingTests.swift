@@ -408,6 +408,45 @@ final class MinerSchedulingTests: XCTestCase {
         XCTAssertEqual(otherDelay, 30 * 60)
     }
 
+    func testTrialRequiresApprovedLiveChannelInTargetGame() {
+        let approved = Channel(id: "42", login: "team", displayName: "Team")
+        let other = Channel(id: "43", login: "other", displayName: "Other")
+        let target = Campaign(
+            id: "c", name: "Team", game: game, status: .active,
+            startDate: now.addingTimeInterval(-60), endDate: now.addingTimeInterval(600),
+            drops: [drop(id: "d", required: 120)], channels: [approved], isAccountConnected: true
+        )
+        XCTAssertFalse(MinerEngine.canTrial(approved, for: target, liveGames: [:]))
+        XCTAssertFalse(MinerEngine.canTrial(approved, for: target, liveGames: ["42": "wrong"]))
+        XCTAssertFalse(MinerEngine.canTrial(other, for: target, liveGames: ["43": game.id]))
+        XCTAssertTrue(MinerEngine.canTrial(approved, for: target, liveGames: ["42": game.id]))
+    }
+
+    func testTrialRequiresNewMinutesOnEarnableTargetDrop() {
+        let target = campaign(id: "c", endsInDays: 1, drops: [
+            drop(id: "d", required: 120, current: 108),
+            drop(id: "claimed", required: 120, current: 10, claimed: true),
+            drop(id: "unknown", required: 120)
+        ])
+        func reading(_ id: String, _ minutes: Int, campaign: String = "c") -> InventorySnapshot {
+            InventorySnapshot(accountId: "a", benefitIDs: [], progress: [
+                Progress(dropId: id, campaignId: campaign, currentMinutes: minutes, requiredMinutes: 120)
+            ])
+        }
+        var missing = DropTrial(campaign: target, baseline: nil)
+        XCTAssertFalse(missing.advanced(in: reading("d", 110)))
+        XCTAssertTrue(missing.advanced(in: reading("d", 111)))
+        var trial = DropTrial(campaign: target, baseline: reading("d", 110))
+        XCTAssertFalse(trial.advanced(in: reading("d", 111, campaign: "other")))
+        XCTAssertFalse(trial.advanced(in: reading("unrelated", 80)))
+        XCTAssertFalse(trial.advanced(in: reading("claimed", 11)))
+        XCTAssertFalse(trial.advanced(in: reading("claimed", 12)))
+        XCTAssertFalse(trial.advanced(in: reading("unknown", 90)))
+        XCTAssertFalse(trial.advanced(in: reading("d", 109)))
+        XCTAssertFalse(trial.advanced(in: reading("d", 110)))
+        XCTAssertTrue(trial.advanced(in: reading("d", 111)))
+    }
+
     func testUnverifiedSelectionAbandonsAtProbationLimitOnly() {
         XCTAssertFalse(MinerEngine.shouldAbandonUnverifiedSelection(isUnverified: false, emptyPolls: 100))
         XCTAssertFalse(MinerEngine.shouldAbandonUnverifiedSelection(isUnverified: true, emptyPolls: 2))

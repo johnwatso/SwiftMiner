@@ -798,6 +798,29 @@ public actor TwitchAPIClient {
         hlsPlaybackTokens[channelLogin] = (value, signature, now.addingTimeInterval(180))
     }
 
+    /// The approved list can include offline channels and streams in other categories.
+    func liveGameIDs(channelIDs: [String]) async throws -> [String: String] {
+        struct Response: Decodable {
+            struct Stream: Decodable {
+                let user_id: String
+                let game_id: String
+            }
+            let data: [Stream]
+        }
+        var games: [String: String] = [:]
+        for start in stride(from: 0, to: channelIDs.count, by: 100) {
+            try Task.checkCancellation()
+            var url = URLComponents(string: "\(helixUrl)/streams")!
+            url.queryItems = [URLQueryItem(name: "first", value: "100")]
+                + channelIDs.dropFirst(start).prefix(100).map { URLQueryItem(name: "user_id", value: $0) }
+            let data = try await makeRESTRequest(url: url.string!, method: "GET")
+            for stream in try JSONDecoder().decode(Response.self, from: data).data {
+                games[stream.user_id] = stream.game_id
+            }
+        }
+        return games
+    }
+
     /// Get channel information
     public func getChannels(userIds: [String]) async throws -> [Channel] {
         guard !userIds.isEmpty else { return [] }

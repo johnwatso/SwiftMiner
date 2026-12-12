@@ -330,6 +330,13 @@ extension MinerEngine {
                     recordActivityEvent(.channelSwitched, "Watching \(channel.displayName)")
                 }
 
+                var trial: DropTrial?
+                if selectedChannelWasUnverified {
+                    let inventory = await dropsService.getInventoryService()
+                    let baseline = try? await inventory.fetchInventory(forceRefresh: true)
+                    trial = DropTrial(campaign: campaign, baseline: baseline)
+                }
+
                 // 5. Start PubSub watching for this user+channel
                 if let userId = currentAccount?.id {
                     await startDropEventsWatching(userId: userId, channelId: channel.id)
@@ -463,7 +470,23 @@ extension MinerEngine {
                        runtimeClock.elapsedSeconds(since: lastGqlPoll) >= 60 {
                         lastGqlPoll = runtimeClock.nowNanoseconds()
                         do {
-                            if let current = try await apiClient.fetchCurrentDrop(channelId: channel.id) {
+                            if var pending = trial {
+                                // A current-session result can be stale or belong to another team.
+                                let inventory = await dropsService.getInventoryService()
+                                let snapshot = try await inventory.fetchInventory(forceRefresh: true)
+                                onOperationalEvent?(.successfulPoll)
+                                onOperationalEvent?(.inventoryRefresh)
+                                if pending.advanced(in: snapshot) {
+                                    trial = nil
+                                    emptyCurrentDropPolls = 0
+                                } else {
+                                    trial = pending
+                                    emptyCurrentDropPolls += 1
+                                }
+                                _ = await acknowledgeInventoryProgress(
+                                    snapshot, campaignId: campaign.id, context: "approved channel trial"
+                                )
+                            } else if let current = try await apiClient.fetchCurrentDrop(channelId: channel.id) {
                                 emptyCurrentDropPolls = 0
                                 let reading = (dropId: current.dropId, minutes: current.currentMinutes)
                                 flatProgressPolls = Self.flatProgressPolls(
@@ -472,7 +495,6 @@ extension MinerEngine {
                                     count: flatProgressPolls
                                 )
                                 lastPolledDrop = reading
-                                selectedChannelWasUnverified = false
                                 onOperationalEvent?(.successfulPoll)
                                 let campaignId = session?.currentCampaignId
                                 let observation = DropProgressObservation(
@@ -497,7 +519,6 @@ extension MinerEngine {
 
                                 if acknowledged {
                                     emptyCurrentDropPolls = 0
-                                    selectedChannelWasUnverified = false
                                 } else {
                                     emptyCurrentDropPolls += 1
                                     if emptyCurrentDropPolls == 1 {
@@ -514,7 +535,7 @@ extension MinerEngine {
                         }
 
                         if Self.shouldAbandonUnverifiedSelection(
-                            isUnverified: selectedChannelWasUnverified,
+                            isUnverified: trial != nil,
                             emptyPolls: emptyCurrentDropPolls
                         ) {
                             let key = Self.unverifiedChannelKey(campaignId: campaign.id, channel: channel)
@@ -707,7 +728,8 @@ extension MinerEngine {
                                 let sameGameCampaigns = Self.sameGameCampaigns(matching: bestCampaign, in: fetched)
                                 if await selectBestChannel(
                                     forGameCandidates: [bestCampaign],
-                                    knownSameGameCampaigns: sameGameCampaigns
+                                    knownSameGameCampaigns: sameGameCampaigns,
+                                    allowUnverified: false
                                 ) != nil {
                                     let remainingOnActiveDrop = progressEventTracker
                                         .remainingMinutesToNextClaim(campaignId: campaign.id)
@@ -809,5 +831,31 @@ extension MinerEngine {
                 }
             }
         }
+    }
+}
+
+/// Keep the watch baseline independent of updates arriving through PubSub.
+struct DropTrial {
+    private let campaign: Campaign
+    private var minutes: [String: Int] = [:]
+
+    init(campaign: Campaign, baseline: InventorySnapshot?) {
+        self.campaign = campaign
+        // Without a fresh baseline the first reading only establishes a starting point.
+        if let baseline { _ = advanced(in: baseline) }
+    }
+
+    mutating func advanced(in snapshot: InventorySnapshot) -> Bool {
+        guard campaign.isTimeActive else { return false }
+        let eligible = Set(campaign.earnableDrops.filter {
+            !$0.isSubscriptionRequired && $0.requiredMinutes > 0
+        }.map(\.id))
+        let baseline = minutes
+        var advanced = false
+        for row in snapshot.progress where row.campaignId == campaign.id && eligible.contains(row.dropId) {
+            if let previous = baseline[row.dropId], row.currentMinutes > previous { advanced = true }
+            minutes[row.dropId] = max(minutes[row.dropId] ?? 0, row.currentMinutes)
+        }
+        return advanced
     }
 }

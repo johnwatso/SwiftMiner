@@ -1489,16 +1489,18 @@ struct MinerActivitySnapshot {
         for campaign: Campaign,
         miner: MinerManager.ManagedMiner
     ) -> ActiveDropProgress? {
-        // Twitch can credit several campaigns from a single stream. The scheduler chooses
-        // one campaign to find that stream, but its first unstarted drop is not necessarily
-        // the drop Twitch is currently advancing. Prefer an in-progress reward from another
-        // active campaign for the same game so the overview reports the minutes that are
-        // actually accumulating instead of a permanent-looking 0 / N. A positive Twitch
-        // progress reading is stronger evidence than a stale per-campaign link flag.
+        // Existing minutes on another team do not establish credit on this stream.
+        if let drop = campaign.earnableDrops.first(where: {
+            progressFraction(for: $0, miner: miner) > 0
+        }) {
+            return makeActiveDropProgress(for: drop, in: campaign, miner: miner)
+        }
+        // Preserve concurrent game-wide rewards when the selected drop has yet to start.
         let parallelProgress = miner.allCampaigns
             .filter { candidate in
                 candidate.id != campaign.id
                     && candidate.isTimeActive
+                    && !candidate.hasChannelRestrictions
                     && sameGame(candidate.game, campaign.game)
             }
             .flatMap { candidate in

@@ -102,6 +102,24 @@ final class MinerActivitySnapshotTests: XCTestCase {
         XCTAssertNil(presentation.currentProgress)
     }
 
+    func testWatchingCardIgnoresHistoricalProgressFromAnotherTeam() {
+        func team(_ id: String, minutes: Int) -> Campaign {
+            makeCampaign(id: id, isAccountConnected: true, drops: [
+                Drop(id: id, name: id, requiredMinutes: 120, progress: Progress(
+                    dropId: id, campaignId: id, currentMinutes: minutes, requiredMinutes: 120
+                ))
+            ], channels: [Channel(id: id, login: id, displayName: id)])
+        }
+        for minutes in [0, 113] {
+            let miner = makeMiner(status: .watching, campaigns: [
+                team("hJune", minutes: minutes), team("Picco", minutes: 1)
+            ], currentCampaignId: "hJune")
+            let snapshot = resolveSnapshot(for: miner)
+            XCTAssertEqual(snapshot.now.subtitle, "Campaign hJune")
+            XCTAssertEqual(snapshot.now.progressFraction ?? -1, Double(minutes) / 120, accuracy: 0.0001)
+        }
+    }
+
     func testWatchingCardShowsConcurrentCampaignDropThatTwitchIsCrediting() {
         let selected = makeCampaign(
             id: "selected",

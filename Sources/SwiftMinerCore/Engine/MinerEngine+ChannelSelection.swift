@@ -453,7 +453,8 @@ extension MinerEngine {
     /// lower-priority (but still eligible) candidate.
     func selectBestChannel(
         forGameCandidates candidates: [Campaign],
-        knownSameGameCampaigns: [Campaign] = []
+        knownSameGameCampaigns: [Campaign] = [],
+        allowUnverified: Bool = true
     ) async -> MiningChannelSelection? {
         guard let primary = candidates.first else { return nil }
         let gameName = primary.gameName
@@ -566,6 +567,7 @@ extension MinerEngine {
             }
         )
 
+        var unmatchedChannels: [Channel] = []
         var anyVerificationSucceeded = false
         var fallbackPair: (Campaign, Channel)? = nil
         var verifiedMatches: [(campaign: Campaign, channel: Channel)] = []
@@ -624,6 +626,7 @@ extension MinerEngine {
                     continue
                 }
 
+                unmatchedChannels.append(channel)
                 let activeKnown = activeCampaignIds.filter { candidateIds.contains($0) }
                 if activeKnown.isEmpty {
                     let subscriptionBlocked = activeCampaignIds.compactMap { subscriptionBlockedCampaigns[$0] }
@@ -682,6 +685,7 @@ extension MinerEngine {
                         let names = matches.map(\.name).joined(separator: ", ")
                         log("[ChannelSelect]     Verified: \(names) active on approved channel \(channel.displayName)")
                     } else {
+                        unmatchedChannels.append(channel)
                         // A live approved channel that is not running the campaign is the one
                         // case the summary could not otherwise explain.
                         approvedNoMatchEvidence.append(
@@ -734,9 +738,42 @@ extension MinerEngine {
             return MiningChannelSelection(campaign: best.campaign, channel: best.channel, wasVerified: true)
         }
 
-        // Only fall back to an unverified channel when the verification itself errored for
-        // every candidate. If GQL responded cleanly and just didn't match, the campaigns are
-        // genuinely not active on any live stream — return nil so the miner waits.
+        guard allowUnverified else { return nil }
+
+        // Twitch can omit team drops from an otherwise successful channel response.
+        // Check the current game independently, only after exhausting verified matches.
+        let restricted = candidates.filter { $0.hasKnownChannelRestrictions && !$0.gameId.isEmpty }
+        let approved = unmatchedChannels.filter { channel in
+            !channel.id.isEmpty && channel.id.allSatisfy(\.isNumber)
+                && restricted.contains { Self.channelMatchesCampaignACL(channel, campaign: $0) }
+        }
+        if !approved.isEmpty {
+            do {
+                let games = try await apiClient.liveGameIDs(channelIDs: approved.map(\.id))
+                var trials: [(campaign: Campaign, channel: Channel)] = []
+                for candidate in restricted {
+                    for channel in approved {
+                        let key = Self.unverifiedChannelKey(campaignId: candidate.id, channel: channel)
+                        guard unverifiedChannelCooldownUntil[key] == nil,
+                              !isChannelOnStallCooldown(campaignId: candidate.id, channel: channel),
+                              Self.canTrial(channel, for: candidate, liveGames: games) else { continue }
+                        trials.append((candidate, channel))
+                    }
+                }
+                if let trial = await bestVerifiedCampaignMatch(
+                    candidates: restricted, matches: trials, relationshipRanks: relationshipRanks
+                ) {
+                    log("[ChannelSelect] Trying approved \(trial.channel.displayName) for \(trial.campaign.name) pending inventory progress")
+                    currentChannelName = trial.channel.displayName
+                    currentChannelId = trial.channel.id
+                    return MiningChannelSelection(campaign: trial.campaign, channel: trial.channel, wasVerified: false)
+                }
+            } catch {
+                log("[ChannelSelect] Could not confirm live games for approved channels: \(error.localizedDescription)")
+            }
+        }
+
+        // Preserve the emergency fallback for a complete verification outage.
         if !anyVerificationSucceeded, let fallback = fallbackPair {
             log("[ChannelSelect]   ! All verifications errored. Falling back to \(fallback.1.displayName) for \(fallback.0.name)")
             currentChannelName = fallback.1.displayName
@@ -767,6 +804,12 @@ extension MinerEngine {
             return "Twitch active campaign IDs=\(visibleIDs), +\(remainingCount) more"
         }
         return "Twitch active campaign IDs=\(visibleIDs)"
+    }
+
+    static func canTrial(_ channel: Channel, for campaign: Campaign, liveGames: [String: String]) -> Bool {
+        campaign.isTimeActive && !campaign.gameId.isEmpty && liveGames[channel.id] == campaign.gameId
+            && channelMatchesCampaignACL(channel, campaign: campaign)
+            && campaign.earnableDrops.contains { !$0.isSubscriptionRequired && $0.requiredMinutes > 0 }
     }
 
     static func unverifiedChannelKey(campaignId: String, channel: Channel) -> String {
