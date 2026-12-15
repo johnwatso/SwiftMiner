@@ -51,7 +51,7 @@ public final class NavigationModel {
     }
     
     // MARK: - Navigation State
-    public enum SidebarItem: Hashable, Identifiable {
+    public enum SidebarItem: Hashable, Identifiable, CaseIterable {
         case overview
         case miners
         case drops
@@ -1657,6 +1657,13 @@ public final class NavigationModel {
         Task { [activityLogStore] in
             await activityLogStore.clear()
         }
+    }
+
+    /// Reuse an in-flight campaign sync. Forcing an engine rescan can switch
+    /// streams, even if the worker itself stays running.
+    public func refreshOverviewData() async {
+        guard refreshDropsInBackground(force: true) else { return }
+        await dropsBackgroundRefreshTask?.value
     }
 
     /// Recreate the useful parts of app launch from an already-open Overview:

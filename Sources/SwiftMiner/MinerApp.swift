@@ -273,9 +273,21 @@ struct MinerApp: App {
             }
             CommandGroup(after: .appSettings) {
                 Button("Refresh Progress") {
-                    Task { await appModel.refreshProgress() }
+                    Task {
+                        await navigation.refreshOverviewData()
+                        await appModel.refreshProgress()
+                    }
                 }
                 .keyboardShortcut("r", modifiers: [.command])
+            }
+            CommandMenu("Navigate") {
+                ForEach(Array(NavigationModel.SidebarItem.allCases.enumerated()), id: \.element) { index, item in
+                    Button(item.displayName) {
+                        navigation.selectedItem = item
+                        openWindow(id: AppWindowID.main)
+                    }
+                    .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .command)
+                }
             }
             // Replace SwiftUI's automatic Help item, which has no local Help Book
             // to open, with SwiftMiner's hosted help and support actions.

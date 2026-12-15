@@ -843,6 +843,6 @@ struct FlowLayout: Layout {
             x += size.width + spacing
         }
 
-        return (CGSize(width: maxWidth, height: y + rowHeight), positions)
+        return (CGSize(width: maxWidth.isFinite ? maxWidth : max(0, x - spacing), height: y + rowHeight), positions)
     }
 }

@@ -2203,6 +2203,61 @@ final class WebDashboardSecurityTests: XCTestCase {
     /// SyntaxError that broke the whole web UI ("Loading…" forever). Parse the
     /// emitted scripts with JavaScriptCore — `new Function` compiles without
     /// executing, so only syntax errors throw.
+    func testDialogKeysCycleVisibleActionsAndCloseOnEscape() throws {
+        let context = try XCTUnwrap(JSContext())
+        let script = WebDashboardAssets.appJS
+        let start = try XCTUnwrap(script.range(of: "function wireDialogKeys("))
+        let end = try XCTUnwrap(script.range(of: "function closeGlobalPrioritiesModal("))
+        context.evaluateScript(String(script[start.lowerBound..<end.lowerBound]))
+        context.evaluateScript("""
+        const document = {};
+        let keydown, closed = false;
+        const action = (id, disabled = false, visible = true) => ({
+          id, tabIndex: 0, matches: () => disabled, getClientRects: () => visible ? [1] : [],
+          focus() { document.activeElement = this; }
+        });
+        const actions = [action('search'), action('hidden', false, false), action('disabled', true), action('done')];
+        const dialog = action('dialog');
+        dialog.querySelectorAll = () => actions;
+        wireDialogKeys({querySelector: () => dialog, addEventListener: (_, fn) => keydown = fn}, () => closed = true);
+        function press(key, shiftKey = false) {
+          let prevented = false;
+          keydown({key, shiftKey, preventDefault: () => prevented = true});
+          return prevented ? document.activeElement.id : 'unhandled';
+        }
+        """)
+        XCTAssertEqual(context.evaluateScript("press('Tab', true)")?.toString(), "done")
+        XCTAssertEqual(context.evaluateScript("press('Tab')")?.toString(), "search")
+        XCTAssertEqual(context.evaluateScript("press('Tab')")?.toString(), "done")
+        XCTAssertEqual(context.evaluateScript("actions.push(action('result')); press('Tab')")?.toString(), "result")
+        XCTAssertEqual(context.evaluateScript("press('Tab', true)")?.toString(), "done")
+        XCTAssertEqual(context.evaluateScript("press('Escape'); closed")?.toBool(), true)
+        XCTAssertNil(context.exception)
+    }
+
+    func testGameArtworkFallsBackOnceAndUsesTextForMissingArt() throws {
+        let context = try XCTUnwrap(JSContext())
+        let script = WebDashboardAssets.appJS
+        let start = try XCTUnwrap(script.range(of: "function showGameInitial("))
+        let end = try XCTUnwrap(script.range(of: "function wirePrioritySource()"))
+        context.evaluateScript(String(script[start.lowerBound..<end.lowerBound]))
+        context.evaluateScript("""
+        const document = {createElement: () => ({classList:{add() {}}, setAttribute() {}})};
+        function boxart() { return 'guessed'; }
+        function image(game, art, family) {
+          return {className:'state-art', dataset:{game, art, family},
+            addEventListener(_, fn) { this.fail = fn; }, replaceWith(tile) { this.tile = tile; }};
+        }
+        const real = image('Rust', 'preferred'), wildcard = image('Halo', '', '1');
+        hydrateArt({querySelectorAll: selector => selector === 'img[data-game]' ? [real, wildcard] : []});
+        """)
+        XCTAssertEqual(context.evaluateScript("real.src")?.toString(), "preferred")
+        XCTAssertEqual(context.evaluateScript("real.fail(); real.src")?.toString(), "guessed")
+        XCTAssertEqual(context.evaluateScript("real.fail(); real.tile.textContent")?.toString(), "R")
+        XCTAssertEqual(context.evaluateScript("wildcard.tile.textContent")?.toString(), "H")
+        XCTAssertNil(context.exception)
+    }
+
     func testEmittedWebScriptsHaveValidSyntax() throws {
         let scripts: [(name: String, source: String)] = [
             ("app.js", WebDashboardAssets.appJS),

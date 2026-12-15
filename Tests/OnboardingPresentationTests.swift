@@ -20,6 +20,24 @@ final class OnboardingPresentationTests: XCTestCase {
 
     // MARK: - Tests
 
+    func testRefreshLeavesStoppedMinerStoppedAndPreservesSelection() async throws {
+        let account = Account(id: "1", username: "test", accessToken: "token", refreshToken: "refresh",
+                              tokenExpiry: .distantFuture, scopes: [])
+        let minerID = try minerManager.addAccount(account)
+        navigation.selectedMinerId = minerID
+        let miner = try XCTUnwrap(minerManager.getMiner(id: minerID))
+        XCTAssertFalse(miner.isRunning)
+
+        await navigation.refreshOverviewData()
+
+        let refreshed = try XCTUnwrap(minerManager.getMiner(id: minerID))
+        XCTAssertFalse(refreshed.isRunning)
+        XCTAssertEqual(refreshed.workerTaskID, miner.workerTaskID)
+        XCTAssertEqual(navigation.selectedMinerId, minerID)
+        XCTAssertFalse(navigation.isDropsBackgroundRefreshRunning)
+    }
+
+
     func test_0Accounts_OnboardingHidden() {
         // Given
         XCTAssertTrue(minerManager.miners.isEmpty)

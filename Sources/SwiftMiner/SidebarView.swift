@@ -129,45 +129,50 @@ private struct SidebarRow: View {
     let action: () -> Void
 
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: item.systemImage)
-                .font(.system(size: 14, weight: .semibold))
-                .frame(width: 18)
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: item.systemImage)
+                    .font(.system(size: 14, weight: .semibold))
+                    .frame(width: 18)
 
-            Text(item.title)
-                .font(.system(size: 14, weight: isSelected ? .semibold : .medium))
-                .lineLimit(1)
+                Text(item.title)
+                    .font(.system(size: 14, weight: isSelected ? .semibold : .medium))
+                    .lineLimit(1)
 
-            Spacer(minLength: 0)
+                Spacer(minLength: 0)
 
-            if attentionCount > 0 {
-                Text("\(attentionCount)")
-                    .font(.system(size: 11, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(Color.orange, in: Capsule())
+                if attentionCount > 0 {
+                    Text("\(attentionCount)")
+                        .font(.system(size: 11, weight: .bold, design: .rounded))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Color.orange, in: Capsule())
+                }
             }
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background {
+                if isSelected {
+                    SidebarSelectionHighlight()
+                        .matchedGeometryEffect(id: "sidebarSelectionHighlight", in: selectionHighlightNamespace)
+                }
+            }
+            .background(
+                GeometryReader { geo in
+                    Color.clear.preference(
+                        key: SidebarRowFramesKey.self,
+                        value: [item.id: geo.frame(in: .named("sidebarSelectorDrag"))]
+                    )
+                }
+            )
+            .contentShape(Rectangle())
         }
-        .foregroundStyle(.primary)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
-        .background {
-            if isSelected {
-                SidebarSelectionHighlight()
-                    .matchedGeometryEffect(id: "sidebarSelectionHighlight", in: selectionHighlightNamespace)
-            }
-        }
-        .background(
-            GeometryReader { geo in
-                Color.clear.preference(
-                    key: SidebarRowFramesKey.self,
-                    value: [item.id: geo.frame(in: .named("sidebarSelectorDrag"))]
-                )
-            }
-        )
-        .contentShape(Rectangle())
-        .onTapGesture { action() }
+        .buttonStyle(.plain)
+        .accessibilityLabel(item.title)
+        .accessibilityValue(attentionCount > 0 ? "\(attentionCount) need attention" : "")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 

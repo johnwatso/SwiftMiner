@@ -1080,22 +1080,41 @@ extension WebDashboardAssets {
         </div>`;
     }
 
+    // WebKit can skip buttons during normal tab navigation. Move focus
+    // explicitly and query each time because search results can change.
+    function wireDialogKeys(modal, close) {
+      const dialog = modal.querySelector('[role="dialog"]');
+      dialog.focus();
+      modal.addEventListener('keydown', event => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          close();
+          return;
+        }
+        if (event.key !== 'Tab') return;
+        event.preventDefault();
+        const items = Array.from(dialog.querySelectorAll('button, input, select, textarea, a[href], [tabindex]'))
+          .filter(el => el.tabIndex >= 0 && !el.matches(':disabled') && el.getClientRects().length);
+        if (!items.length) { dialog.focus(); return; }
+        const current = items.indexOf(document.activeElement);
+        const next = event.shiftKey ? (current <= 0 ? items.length - 1 : current - 1) : (current + 1) % items.length;
+        items[next].focus();
+      });
+    }
+
     function closeGlobalPrioritiesModal() {
       globalPrioritiesModalOpen = false;
       render(PROJ);
+      $('viewglobalpriorities')?.focus();
     }
 
     function wireGlobalPrioritiesModal() {
       const modal = $('globalprioritiesmodal');
       if (!modal) return;
-      const dialog = modal.querySelector('[role="dialog"]');
-      if (dialog) dialog.focus();
+      wireDialogKeys(modal, closeGlobalPrioritiesModal);
       $('closeglobalpriorities').addEventListener('click', closeGlobalPrioritiesModal);
       modal.addEventListener('click', (event) => {
         if (event.target === modal) closeGlobalPrioritiesModal();
-      });
-      modal.addEventListener('keydown', (event) => {
-        if (event.key === 'Escape') closeGlobalPrioritiesModal();
       });
     }
 
@@ -1214,8 +1233,6 @@ extension WebDashboardAssets {
     }
 
     function wireNotificationModal(modal, accountId) {
-      const dialog = modal.querySelector('[role="dialog"]');
-      if (dialog) dialog.focus();
       const close = () => {
         notificationModalOpen = false;
         render(PROJ);
@@ -1225,14 +1242,7 @@ extension WebDashboardAssets {
       };
       modal.querySelector('#closenotifications').addEventListener('click', close);
       modal.addEventListener('click', event => { if (event.target === modal) close(); });
-      modal.addEventListener('keydown', event => {
-        if (event.key === 'Escape') { close(); return; }
-        if (event.key !== 'Tab') return;
-        const items = Array.from(modal.querySelectorAll('button:not([disabled]), input:not([disabled])'));
-        const first = items[0], last = items[items.length - 1];
-        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
-        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
-      });
+      wireDialogKeys(modal, close);
       wireNotificationSettings(modal, accountId);
     }
 
@@ -1300,6 +1310,7 @@ extension WebDashboardAssets {
     function closeExclusionsModal() {
       exclusionsModalOpen = false;
       render(PROJ);
+      $('manageexclusions')?.focus();
     }
 
     function wireExclusions() {
@@ -1311,11 +1322,9 @@ extension WebDashboardAssets {
       });
       const modal = $('exclusionsmodal');
       if (!modal) return;
-      const dialog = modal.querySelector('[role="dialog"]');
-      if (dialog) dialog.focus();
+      wireDialogKeys(modal, closeExclusionsModal);
       $('closeexclusions').addEventListener('click', closeExclusionsModal);
       modal.addEventListener('click', event => { if (event.target === modal) closeExclusionsModal(); });
-      modal.addEventListener('keydown', event => { if (event.key === 'Escape') closeExclusionsModal(); });
       const toggle = game => {
         const index = excludedGames.findIndex(item => item.toLowerCase() === String(game).toLowerCase());
         if (index >= 0) excludedGames.splice(index, 1); else excludedGames.push(game);
@@ -1439,6 +1448,7 @@ extension WebDashboardAssets {
       campaignsModalOpen = false;
       campaignsModalFocusId = null;
       render(PROJ);
+      $('viewcampaigns')?.focus();
     }
 
     function wireCampaignsModal() {
@@ -1450,8 +1460,7 @@ extension WebDashboardAssets {
       });
       const modal = $('campaignsmodal');
       if (!modal) return;
-      const dialog = modal.querySelector('[role="dialog"]');
-      if (dialog) dialog.focus();
+      wireDialogKeys(modal, closeCampaignsModal);
       if (campaignsModalFocusId) {
         const row = modal.querySelector('[data-campaign-id="' + cssEscape(campaignsModalFocusId) + '"]');
         if (row) {
@@ -1462,7 +1471,6 @@ extension WebDashboardAssets {
       }
       $('closecampaigns').addEventListener('click', closeCampaignsModal);
       modal.addEventListener('click', event => { if (event.target === modal) closeCampaignsModal(); });
-      modal.addEventListener('keydown', event => { if (event.key === 'Escape') closeCampaignsModal(); });
     }
 
     function subscriptionRequiredCard() {
@@ -1873,6 +1881,15 @@ extension WebDashboardAssets {
       if (slot) slot.innerHTML = html || '';
     }
 
+    function showGameInitial(img) {
+      const tile = document.createElement('span');
+      tile.className = img.className;
+      tile.classList.add('art-fallback');
+      tile.setAttribute('aria-hidden', 'true');
+      tile.textContent = (Array.from(img.dataset.game.trim())[0] || '').toUpperCase();
+      img.replaceWith(tile);
+    }
+
     function hydrateArt(root = document) {
       root.querySelectorAll('img[data-reward-art]').forEach(img => {
         hideOnError(img);
@@ -1883,12 +1900,14 @@ extension WebDashboardAssets {
         // A wildcard's label is a series name, and Twitch's art for that bare
         // category is an old title, so it never gets a guessed URL.
         const guess = img.dataset.family ? '' : boxart(img.dataset.game);
+        if (!real && !guess) { showGameInitial(img); return; }
+        let fallback = real && real !== guess ? guess : '';
         img.addEventListener('error', () => {
-          // Real URL failed (or guess failed): fall back once, then hide.
-          if (real && guess && img.src !== guess) { img.src = guess; }
-          else { img.removeAttribute('src'); }
+          if (!fallback) { showGameInitial(img); return; }
+          img.src = fallback;
+          fallback = '';
         });
-        if (real || guess) img.src = real || guess;
+        img.src = real || guess;
       });
     }
 
@@ -2423,7 +2442,7 @@ extension WebDashboardAssets {
         }
         document.body.classList.add('loaded');
         campaignsReady.then(() => {
-          if (!PROJ || editingNow() || accountRemovalModalOpen) return;
+          if (!PROJ || editingNow() || document.querySelector('[aria-modal="true"]')) return;
           render(PROJ);
         }).catch(() => {});
       } catch (err) {

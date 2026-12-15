@@ -170,6 +170,25 @@ struct MinerOperatorHeader: View {
     let onSetFollowsSharedPriorities: (Bool) -> Void
 
     var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 18) {
+                identity
+                Spacer(minLength: 0)
+                statusCluster
+            }
+            VStack(alignment: .leading, spacing: 12) {
+                identity
+                statusCluster
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 16)
+        .tahoeRaisedSurface(cornerRadius: TahoeMetrics.card)
+        .accessibilityElement(children: .contain)
+    }
+
+    private var identity: some View {
         HStack(spacing: 14) {
             CachedAvatarImage(url: avatarURL) {
                 initialAvatar
@@ -187,18 +206,7 @@ struct MinerOperatorHeader: View {
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(connectionTint)
             }
-
-            Spacer(minLength: 18)
-
-            ViewThatFits(in: .horizontal) {
-                statusCluster(showsLabels: true)
-                statusCluster(showsLabels: false)
-            }
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 16)
-        .tahoeRaisedSurface(cornerRadius: TahoeMetrics.card)
-        .accessibilityElement(children: .contain)
     }
 
     private var initialAvatar: some View {
@@ -215,10 +223,7 @@ struct MinerOperatorHeader: View {
         String(miner.displayName.trimmingCharacters(in: .whitespacesAndNewlines).first ?? "?").uppercased()
     }
 
-    /// The three operational metrics as one grouped cluster of equal-width
-    /// cells. Drops the labels — not the cells — when the window is too narrow,
-    /// so the grouping survives at every width.
-    private func statusCluster(showsLabels: Bool) -> some View {
+    private var statusCluster: some View {
         MinerStatusCluster(
             uptimeStart: miner.isRunning ? miner.workerStartedAt : nil,
             lastPollAt: health.lastSuccessfulPollAt,
@@ -228,8 +233,7 @@ struct MinerOperatorHeader: View {
             priorityTitle: priorityTitle,
             prioritySymbol: prioritySymbol,
             followsSharedPriorities: followsSharedPriorities,
-            onSetFollowsSharedPriorities: onSetFollowsSharedPriorities,
-            showsLabels: showsLabels
+            onSetFollowsSharedPriorities: onSetFollowsSharedPriorities
         )
     }
 
@@ -435,28 +439,24 @@ private struct MinerPrioritySwitchMenu: View {
     let onSetFollowsSharedPriorities: (Bool) -> Void
 
     var body: some View {
-        Menu {
-            Toggle("Follow Shared Priorities", isOn: Binding(
-                get: { followsSharedPriorities },
-                set: { onSetFollowsSharedPriorities($0) }
-            ))
-        } label: {
-            MinerStatusCell(
-                label: "Priorities",
-                systemImage: symbol,
-                showsLabel: showsLabel,
-                width: width
-            ) {
-                HStack(spacing: 3) {
-                    Text(title)
-                        .foregroundStyle(.secondary)
-                }
+        MinerStatusCell(
+            label: "Priorities",
+            systemImage: symbol,
+            showsLabel: showsLabel,
+            width: width,
+            containsMenu: true
+        ) {
+            Menu(title) {
+                Toggle("Follow Shared Priorities", isOn: Binding(
+                    get: { followsSharedPriorities },
+                    set: { onSetFollowsSharedPriorities($0) }
+                ))
             }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .accessibilityLabel("Priorities: \(title)")
+            .accessibilityHint("Choose whether this miner follows the shared priority list")
         }
-        .menuStyle(.borderlessButton)
-        .contentShape(Rectangle())
-        .accessibilityLabel("Priorities: \(title)")
-        .accessibilityHint("Choose whether this miner follows the shared priority list")
     }
 }
 
@@ -566,6 +566,7 @@ private struct MinerStatusCell<Content: View>: View {
     var iconTint: Color = .secondary
     var showsLabel: Bool = true
     var width: CGFloat = 118
+    let containsMenu: Bool
     @ViewBuilder let content: Content
 
     init(
@@ -574,6 +575,7 @@ private struct MinerStatusCell<Content: View>: View {
         iconTint: Color = .secondary,
         showsLabel: Bool = true,
         width: CGFloat = 118,
+        containsMenu: Bool = false,
         @ViewBuilder content: () -> Content
     ) {
         self.label = label
@@ -581,6 +583,7 @@ private struct MinerStatusCell<Content: View>: View {
         self.iconTint = iconTint
         self.showsLabel = showsLabel
         self.width = width
+        self.containsMenu = containsMenu
         self.content = content()
     }
 
@@ -613,7 +616,7 @@ private struct MinerStatusCell<Content: View>: View {
         }
         .padding(.horizontal, 11)
         .frame(width: showsLabel ? width : 96)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: containsMenu ? .contain : .combine)
         .accessibilityLabel(label)
     }
 }
@@ -837,6 +840,7 @@ struct CampaignArtworkThumbnail: View {
 
 struct MinerCampaignQueueRow: View {
     let entry: MinerCampaignQueueEntry
+    let compact: Bool
 
     var body: some View {
         HStack(spacing: 10) {
@@ -865,36 +869,48 @@ struct MinerCampaignQueueRow: View {
 
             CampaignArtworkThumbnail(url: entry.campaign.game.boxArtURL, symbol: "gamecontroller.fill", size: 36)
 
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 5) {
-                    Text(entry.campaign.game.name)
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(1)
-
-                    if entry.requiresAccountLink {
-                        Image(systemName: "link.badge.plus")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.orange)
-                            .help(Self.accountLinkAdvisory)
-                            .accessibilityLabel(Self.accountLinkAdvisory)
-                    }
+            if compact {
+                VStack(alignment: .leading, spacing: 5) {
+                    campaignTitle
+                    statusView
+                    infoView
                 }
-                Text(entry.campaign.name)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                campaignTitle
+                statusView
+                    .frame(width: 150, alignment: .leading)
+
+                infoView
+                    .frame(width: 250, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            statusView
-                .frame(width: 150, alignment: .leading)
-
-            infoView
-                .frame(width: 250, alignment: .leading)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .accessibilityElement(children: .combine)
+    }
+
+    private var campaignTitle: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 5) {
+                Text(entry.campaign.game.name)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(compact ? 2 : 1)
+
+                if entry.requiresAccountLink {
+                    Image(systemName: "link.badge.plus")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.orange)
+                        .help(Self.accountLinkAdvisory)
+                        .accessibilityLabel(Self.accountLinkAdvisory)
+                }
+            }
+            Text(entry.campaign.name)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(compact ? 2 : 1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var statusView: some View {

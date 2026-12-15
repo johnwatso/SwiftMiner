@@ -17,6 +17,7 @@ struct MinersOverviewView: View {
     @State private var nicknameEditor: MinerNicknameEditorPresentation?
     @State private var streamOverrideEditor: MinerStreamOverridePresentation?
     @State private var isRefreshingSelectedMiner = false
+    @State private var compactQueue = true
     @State private var reminderDMStates: [String: ReminderDMSendState] = [:]
     /// When each pending item's reminder was last delivered over Discord,
     /// keyed by `PendingItem.id`. Rebuilt per selected miner.
@@ -57,9 +58,28 @@ struct MinersOverviewView: View {
             if miners.isEmpty {
                 EmptyMinersStateView()
             } else if hasMultipleMiners {
-                HSplitView {
-                    minerListPane
-                    selectedMinerPane
+                GeometryReader { proxy in
+                    // Reserve 574 points for detail even at the list's maximum width.
+                    if proxy.size.width >= 902 {
+                        HSplitView {
+                            minerListPane
+                            selectedMinerPane
+                        }
+                    } else {
+                        VStack(spacing: 0) {
+                            Picker("Miner", selection: selectionBinding) {
+                                ForEach(miners) { miner in
+                                    Text(miner.displayName).tag(Optional(miner.id))
+                                }
+                            }
+                            .frame(maxWidth: 320, alignment: .leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 24)
+                            .padding(.vertical, 10)
+                            Divider()
+                            selectedMinerPane
+                        }
+                    }
                 }
             } else {
                 selectedMinerPane
@@ -221,6 +241,10 @@ struct MinersOverviewView: View {
                     pendingItemsSection(for: miner, campaigns: miner.allCampaigns)
 
                     minerCampaignQueueSection(for: miner, presentation: presentation)
+                        .onGeometryChange(for: Bool.self) { proxy in
+                            // Wide rows reserve 400 points for status and progress.
+                            proxy.size.width < 720
+                        } action: { compactQueue = $0 }
 
                     // Discord is a capability of this miner, not a destination:
                     // it sits between the queue and Status, and stays out of the
@@ -851,20 +875,22 @@ struct MinersOverviewView: View {
                 NoActiveCampaignsRow()
             } else {
                 VStack(spacing: 0) {
-                    HStack(spacing: 10) {
-                        Text("Order").frame(width: 56, alignment: .leading)
-                        Text("Campaign").frame(maxWidth: .infinity, alignment: .leading)
-                        Text("Status").frame(width: 150, alignment: .leading)
-                        Text("Progress").frame(width: 250, alignment: .leading)
+                    if !compactQueue {
+                        HStack(spacing: 10) {
+                            Text("Order").frame(width: 56, alignment: .leading)
+                            Text("Campaign").frame(maxWidth: .infinity, alignment: .leading)
+                            Text("Status").frame(width: 150, alignment: .leading)
+                            Text("Progress").frame(width: 250, alignment: .leading)
+                        }
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 14)
+                        .padding(.top, 11)
+                        .padding(.bottom, 8)
                     }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 14)
-                    .padding(.top, 11)
-                    .padding(.bottom, 8)
 
                     ForEach(Array(presentation.queue.enumerated()), id: \.element.id) { index, entry in
-                        MinerCampaignQueueRow(entry: entry)
+                        MinerCampaignQueueRow(entry: entry, compact: compactQueue)
 
                         if index < presentation.queue.count - 1 {
                             TahoeRowDivider(leadingInset: 76)

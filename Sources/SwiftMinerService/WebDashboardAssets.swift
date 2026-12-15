@@ -234,7 +234,7 @@ enum WebDashboardAssets {
         }
         .global-priority-artwork { display: flex; flex-wrap: wrap; gap: 8px; }
         /* Twitch box art is 3:4; matching it keeps covers uncropped. */
-        .global-priority-artwork img, .priority-art-more {
+        .global-priority-artwork :is(img, .art-fallback), .priority-art-more {
           width: 48px; height: 64px; flex: none; border-radius: 10px; object-fit: cover;
           border: 1px solid var(--glass-stroke); background: var(--field);
         }
@@ -920,7 +920,7 @@ enum WebDashboardAssets {
         }
         @media (max-width: 420px) {
           /* Five slots have to fit the phone column without wrapping. */
-          .global-priority-artwork img, .priority-art-more { width: 50px; height: 50px; border-radius: 12px; }
+          .global-priority-artwork :is(img, .art-fallback), .priority-art-more { width: 50px; height: 50px; border-radius: 12px; }
           /* The countdown should not break across lines to make room for the
              channel name; stack them instead. */
           .state-meta { flex-direction: column; align-items: flex-start; gap: 4px; }
@@ -983,7 +983,7 @@ enum WebDashboardAssets {
         .priorities-body { gap: 14px; }
         .global-priority-artwork { width: 100%; margin: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; align-items: start; }
         .global-priority-artwork figure { min-width: 0; margin: 0; }
-        .global-priority-artwork img { display: block; width: 100%; height: auto; aspect-ratio: 3 / 4; object-fit: contain; border-radius: 12px; background: rgba(0,0,0,.18); box-shadow: 0 8px 20px rgba(0,0,0,.2); }
+        .global-priority-artwork :is(img, .art-fallback) { display: block; width: 100%; height: auto; aspect-ratio: 3 / 4; object-fit: contain; border-radius: 12px; background: rgba(0,0,0,.18); box-shadow: 0 8px 20px rgba(0,0,0,.2); }
         .global-priority-artwork figcaption { margin-top: 8px; font-size: 11px; font-weight: 600; overflow-wrap: anywhere; color: var(--muted); }
         .global-priority-artwork .priority-art-more { width: auto; height: auto; min-height: 28px; grid-column: 1 / -1; border-radius: 8px; background: none; border: 0; justify-self: start; font-size: 12px; }
         .priority-rows { max-height: 360px; overflow-y: auto; overscroll-behavior: contain; }
@@ -1035,7 +1035,7 @@ enum WebDashboardAssets {
         .operator-miner-state { border-top: 1px solid var(--glass-stroke); padding: 22px 0; margin-top: 20px; flex: 1; }
         .operator-game, .operator-resting { display: flex; align-items: center; gap: 16px; min-height: 85px; }
         .operator-game > div, .operator-resting > div { min-width: 0; }
-        .operator-game img { width: 56px; height: 75px; border-radius: 10px; object-fit: cover; background: rgba(255,255,255,.04); flex: none; }
+        .operator-game :is(img, .art-fallback) { width: 56px; height: 75px; border-radius: 10px; object-fit: cover; background: rgba(255,255,255,.04); flex: none; }
         .operator-game h4, .operator-resting h4 { font-size: 19px; letter-spacing: -.02em; margin: 5px 0; overflow-wrap: anywhere; }
         .operator-game p, .operator-resting p { color: var(--muted); font-size: 13px; margin: 0; overflow-wrap: anywhere; }
         .operator-game .eyebrow { color: #85e4a9; font-size: 10px; }
@@ -1178,6 +1178,10 @@ enum WebDashboardAssets {
           .dashboard-grid .completed-filter { flex-basis: 100%; margin-left: 0; }
           .priority-source-label { display: none; }
           .history-pagination { gap: 10px; }
+        }
+        span.art-fallback, .global-priority-artwork span.art-fallback, .operator-game span.art-fallback {
+          display: grid; place-items: center; overflow: hidden; color: #decaff; font-size: 18px; font-weight: 700;
+          background: linear-gradient(145deg, #503478, #2d2046);
         }
       </style>
     </head>

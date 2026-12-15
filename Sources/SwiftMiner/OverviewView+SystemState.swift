@@ -451,11 +451,15 @@ extension OverviewView {
         isRefreshing = false
     }
 
-    func refreshFromOverview() async {
+    func refreshFromOverview(restart: Bool = false) async {
         isRefreshing = true
         defer { isRefreshing = false }
 
-        await navigation.restartMinersAndRefreshOverviewData()
+        if restart {
+            await navigation.restartMinersAndRefreshOverviewData()
+        } else {
+            await navigation.refreshOverviewData()
+        }
 
         applyOverviewCampaigns(await navigation.minerManager.dataCoordinator.allCampaigns())
     }

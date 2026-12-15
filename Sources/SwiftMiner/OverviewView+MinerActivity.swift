@@ -36,44 +36,28 @@ extension OverviewView {
                 .font(.callout)
                 .foregroundStyle(.secondary)
 
-            if miners.isEmpty {
-                MaterialEmptyStatePanel(
-                    "No Twitch accounts connected",
-                    systemImage: "person.badge.plus",
-                    description: "Add an account to see what each miner is mining now."
-                ) {
-                    Button {
-                        navigation.showAddAccountSheet = true
-                    } label: {
-                        Label("Add Account", systemImage: "plus")
-                    }
-                    .buttonStyle(.borderedProminent)
-                }
-                .frame(maxWidth: .infinity, minHeight: 180)
-            } else {
-                let orderedIds = miners.map(\.accountId)
+            let orderedIds = miners.map(\.accountId)
 
-                // Keep cards at a readable width; overflow scrolls across the tray.
-                MinerActivityScrollRow {
-                    HStack(alignment: .top, spacing: 14) {
-                        ForEach(miners) { miner in
-                            minerCard(for: miner, orderedIds: orderedIds)
-                                .frame(width: 300)
-                        }
+            // Keep cards at a readable width; overflow scrolls across the tray.
+            MinerActivityScrollRow {
+                HStack(alignment: .top, spacing: 14) {
+                    ForEach(miners) { miner in
+                        minerCard(for: miner, orderedIds: orderedIds)
+                            .frame(width: 300)
                     }
-                    .padding(6)
                 }
-                .padding(.horizontal, 8)
-                .padding(.top, 9)
-                .padding(.bottom, 12)
-                .background {
-                    RoundedRectangle(cornerRadius: GlassRadius.large, style: .continuous)
-                        .fill(Color.primary.opacity(0.03))
-                }
-                .overlay {
-                    RoundedRectangle(cornerRadius: GlassRadius.large, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
-                }
+                .padding(6)
+            }
+            .padding(.horizontal, 8)
+            .padding(.top, 9)
+            .padding(.bottom, 12)
+            .background {
+                RoundedRectangle(cornerRadius: GlassRadius.large, style: .continuous)
+                    .fill(Color.primary.opacity(0.03))
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: GlassRadius.large, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
             }
         }
     }
@@ -133,7 +117,7 @@ extension OverviewView {
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
                 .help("Finish reordering")
-            } else {
+            } else if canReorder {
                 Button {
                     setMinerReordering(true)
                 } label: {
@@ -141,7 +125,6 @@ extension OverviewView {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .disabled(!canReorder)
                 .help("Drag the cards to change the order miners appear in")
             }
         }

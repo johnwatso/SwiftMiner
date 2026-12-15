@@ -120,6 +120,39 @@ struct ContentView: View {
     }
 }
 
+/// Use the safe action for Return and Escape. Giving the cancel button in
+/// a SwiftUI alert the default shortcut replaces its Escape binding on macOS.
+struct MinerActionConfirmation: View {
+    @Environment(\.dismiss) private var dismiss
+    let title: String
+    let message: String
+    let actionTitle: String
+    var destructive = false
+    let confirm: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title).font(.headline)
+            Text(message)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }
+                    .keyboardShortcut(.defaultAction)
+                Button(actionTitle, role: destructive ? .destructive : nil) {
+                    dismiss()
+                    confirm()
+                }
+            }
+            .padding(.top, 8)
+        }
+        .padding(24)
+        .frame(width: 400)
+        .onExitCommand { dismiss() }
+    }
+}
+
 // MARK: - Overview View
 
 enum OverviewArtworkResolver {
@@ -242,6 +275,7 @@ struct OverviewView: View {
     /// used to re-run a locale comparison against every exclusion.
     @State var visibleCampaigns: [CampaignViewData] = []
     @State var isRefreshing = false
+    @State private var confirmsRestart = false
     @State var isShowingGameManagement = false
     @State var customArtworkImportGame: Game?
     @State var isShowingArtworkImporter = false
@@ -260,8 +294,12 @@ struct OverviewView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 pageHeader
-                minerActivitySection
-                campaignFeedSection
+                if displayedMiners.isEmpty {
+                    EmptyMinersStateView()
+                } else {
+                    minerActivitySection
+                    campaignFeedSection
+                }
             }
             .animation(
                 reduceMotion ? nil : .smooth(duration: 0.3),
@@ -285,23 +323,37 @@ struct OverviewView: View {
             }
         }
         .toolbar {
-            ToolbarItem {
-                Button {
-                    Task { await refreshFromOverview() }
-                } label: {
-                    HStack(spacing: 6) {
+            if !displayedMiners.isEmpty {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    Button {
+                        Task { await refreshFromOverview() }
+                    } label: {
                         if isRefreshing {
-                            ProgressView()
-                                .controlSize(.mini)
-                            Text("Refreshing…")
+                            ProgressView().controlSize(.mini)
                         } else {
-                            Label("Restart Miners and Refresh", systemImage: "arrow.clockwise")
+                            Label("Refresh Campaigns", systemImage: "arrow.clockwise")
                         }
                     }
-                }
-                .disabled(isRefreshing)
-                .help("Restart miners and refresh campaign data from Twitch")
+                    .help("Refresh campaigns and inventory without restarting miners")
+                    .disabled(isRefreshing)
 
+                    Menu {
+                        Button("Restart All Miners…") { confirmsRestart = true }
+                    } label: {
+                        Label("Miner Actions", systemImage: "ellipsis.circle")
+                    }
+                    .disabled(isRefreshing)
+                    .help("Miner actions")
+                }
+            }
+        }
+        .sheet(isPresented: $confirmsRestart) {
+            MinerActionConfirmation(
+                title: "Restart all miners?",
+                message: "This interrupts active streams and starts all miners, including stopped miners.",
+                actionTitle: "Restart All Miners"
+            ) {
+                Task { await refreshFromOverview(restart: true) }
             }
         }
         .task { await refreshSummary() }

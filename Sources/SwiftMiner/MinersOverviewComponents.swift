@@ -1337,7 +1337,7 @@ struct EmptyMinersStateView: View {
         MaterialEmptyStatePanel(
             "No Twitch accounts connected",
             systemImage: "person.badge.plus",
-            description: "Add an account to turn this space into a live miner dashboard."
+            description: "Connect Twitch to choose games, start mining and track your drops."
         ) {
             Button {
                 navigation.showAddAccountSheet = true

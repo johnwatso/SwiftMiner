@@ -53,7 +53,7 @@ struct DropsListView: View {
 
         Group {
             if !hasAccounts {
-                noAccountsState
+                EmptyMinersStateView()
             } else if availableCampaigns.isEmpty && (!hasLoadedInitialCampaignFeed || isRefreshing) {
                 loadingSplashState
             } else if availableCampaigns.isEmpty {
@@ -197,16 +197,6 @@ struct DropsListView: View {
         }
     }
 
-    private var noAccountsState: some View {
-        MaterialEmptyStatePanel(
-            "Add an account to load drops",
-            systemImage: "person.crop.circle.badge.plus",
-            description: "SwiftMiner will render cached and live campaigns here as soon as an account is connected."
-        )
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(24)
-    }
-
     private var loadingSplashState: some View {
         DropsLoadingSplash()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -252,25 +242,67 @@ struct DropsListView: View {
     }
 
     private var filterChipsRow: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
+        FlowLayout(spacing: 8) {
+            Button {
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                    selectedFilters = DropsCampaignFilterRules.togglingAllFilters(in: selectedFilters)
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: allFiltersSelected ? "checklist.checked" : "checklist")
+                        .font(.caption.weight(.semibold))
+                    Text("All")
+                        .font(.subheadline.weight(.medium))
+                }
+                .foregroundStyle(allFiltersSelected ? .primary : .secondary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(
+                    Group {
+                        if allFiltersSelected {
+                            Capsule().fill(.thinMaterial.opacity(0.95))
+                        } else {
+                            Capsule().fill(Color.clear)
+                        }
+                    }
+                )
+                .overlay(
+                    Capsule()
+                        .stroke(allFiltersSelected ? Color.primary.opacity(0.20) : Color.secondary.opacity(0.18), lineWidth: 1)
+                )
+            }
+            .buttonStyle(.plain)
+            .help(allFiltersSelected ? "Turn all filters off" : "Turn all filters on")
+            .accessibilityLabel("All campaign filters")
+            .accessibilityValue(allFiltersSelected ? "Selected" : "Not selected")
+
+            Divider().frame(width: 1, height: 24)
+
+            ForEach(DropFilter.allCases) { option in
+                let isSelected = selectedFilters.contains(option)
                 Button {
                     withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
-                        selectedFilters = DropsCampaignFilterRules.togglingAllFilters(in: selectedFilters)
+                        var current = selectedFilters
+                        if isSelected {
+                            current.remove(option)
+                        } else {
+                            current.insert(option)
+                        }
+                        selectedFilters = current
                     }
                 } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: allFiltersSelected ? "checklist.checked" : "checklist")
+                        Image(systemName: option.symbol)
                             .font(.caption.weight(.semibold))
-                        Text("All")
+                        Text(option.title)
                             .font(.subheadline.weight(.medium))
                     }
-                    .foregroundStyle(allFiltersSelected ? .primary : .secondary)
+                    .foregroundStyle(isSelected ? .primary : .secondary)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 7)
                     .background(
                         Group {
-                            if allFiltersSelected {
+                            if isSelected {
                                 Capsule().fill(.thinMaterial.opacity(0.95))
                             } else {
                                 Capsule().fill(Color.clear)
@@ -279,61 +311,16 @@ struct DropsListView: View {
                     )
                     .overlay(
                         Capsule()
-                            .stroke(allFiltersSelected ? Color.primary.opacity(0.20) : Color.secondary.opacity(0.18), lineWidth: 1)
+                            .stroke(isSelected ? Color.primary.opacity(0.20) : Color.secondary.opacity(0.18), lineWidth: 1)
                     )
                 }
                 .buttonStyle(.plain)
-                .help(allFiltersSelected ? "Turn all filters off" : "Turn all filters on")
-                .accessibilityLabel("All campaign filters")
-                .accessibilityValue(allFiltersSelected ? "Selected" : "Not selected")
-
-                Divider().frame(height: 18)
-
-                ForEach(DropFilter.allCases) { option in
-                    let isSelected = selectedFilters.contains(option)
-                    Button {
-                        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
-                            var current = selectedFilters
-                            if isSelected {
-                                current.remove(option)
-                            } else {
-                                current.insert(option)
-                            }
-                            selectedFilters = current
-                        }
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: option.symbol)
-                                .font(.caption.weight(.semibold))
-                            Text(option.title)
-                                .font(.subheadline.weight(.medium))
-                        }
-                        .foregroundStyle(isSelected ? .primary : .secondary)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
-                        .background(
-                            Group {
-                                if isSelected {
-                                    Capsule().fill(.thinMaterial.opacity(0.95))
-                                } else {
-                                    Capsule().fill(Color.clear)
-                                }
-                            }
-                        )
-                        .overlay(
-                            Capsule()
-                                .stroke(isSelected ? Color.primary.opacity(0.20) : Color.secondary.opacity(0.18), lineWidth: 1)
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .help("Toggle \(option.title) campaigns")
-                    .accessibilityLabel(option.title)
-                    .accessibilityValue(isSelected ? "Selected" : "Not selected")
-                }
+                .help("Toggle \(option.title) campaigns")
+                .accessibilityLabel(option.title)
+                .accessibilityValue(isSelected ? "Selected" : "Not selected")
             }
-            .padding(.horizontal, 1)
         }
-        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .padding(.horizontal, 1)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Campaign filters")
     }

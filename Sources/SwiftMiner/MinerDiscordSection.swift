@@ -465,49 +465,61 @@ struct MinerDiscordSection: View {
 
     /// Link management, deliberately quiet and below the activity it governs.
     private var accountArea: some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                areaHeader("Account")
-
-                Text("Discord account \(presentation.displayName) is linked to this miner.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                accountDescription
+                Spacer(minLength: 12)
+                accountActions.fixedSize()
             }
-
-            Spacer(minLength: 12)
-
-            HStack(spacing: 8) {
-                Button {
-                    navigation.requestDiscordSettings()
-                    openSettings()
-                } label: {
-                    Label("Discord Settings…", systemImage: "gearshape")
-                }
-
-                Button {
-                    linkIntent = MinerDiscordLinkIntent(miner: miner, isRelink: true)
-                } label: {
-                    Label("Re-link Account", systemImage: "personalhotspot")
-                }
-
-                // Red on the label only. Tinting the whole control would make
-                // the one destructive action the loudest thing in the card.
-                Button(role: .destructive) {
-                    showUnlinkConfirmation = true
-                } label: {
-                    Label(
-                        "Unlink",
-                        systemImage: SystemSymbolCompatibility.resolvedName(for: "personalhotspot.slash")
-                    )
-                    .foregroundStyle(.red)
-                }
+            VStack(alignment: .leading, spacing: 10) {
+                accountDescription
+                accountActions
             }
-            .tahoeButtonStyle()
-            .controlSize(.small)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
+    }
+
+    private var accountDescription: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            areaHeader("Account")
+
+            Text("Discord account \(presentation.displayName) is linked to this miner.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var accountActions: some View {
+        HStack(spacing: 8) {
+            Button {
+                navigation.requestDiscordSettings()
+                openSettings()
+            } label: {
+                Label("Discord Settings…", systemImage: "gearshape")
+            }
+
+            Button {
+                linkIntent = MinerDiscordLinkIntent(miner: miner, isRelink: true)
+            } label: {
+                Label("Re-link Account", systemImage: "personalhotspot")
+            }
+
+            // Red on the label only. Tinting the whole control would make
+            // the one destructive action the loudest thing in the card.
+            Button(role: .destructive) {
+                showUnlinkConfirmation = true
+            } label: {
+                Label(
+                    "Unlink",
+                    systemImage: SystemSymbolCompatibility.resolvedName(for: "personalhotspot.slash")
+                )
+                .foregroundStyle(.red)
+            }
+        }
+        .tahoeButtonStyle()
+        .controlSize(.small)
     }
 
     private var unlinkedArea: some View {

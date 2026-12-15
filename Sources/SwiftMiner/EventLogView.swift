@@ -9,6 +9,7 @@ struct EventLogView: View {
     private var settings: Settings { .shared }
     @State private var searchText = ""
     @State private var selectedMinerFilterId = Self.allMinersFilterId
+    @State private var confirmsClear = false
     @State private var isFilterHelpPresented = false
     @State private var seenEventIds: Set<UUID> = []
     @State private var visibleEventLimit = Self.initialVisibleEventLimit
@@ -101,13 +102,23 @@ struct EventLogView: View {
             }
             ToolbarItem(placement: .primaryAction) {
                 Button {
-                    navigation.clearEvents()
+                    confirmsClear = true
                 } label: {
                     Image(systemName: "trash")
                 }
-                .help("Clear logs")
+                .accessibilityLabel("Clear All Activity…")
+                .help("Clear all activity, including archived logs…")
                 .disabled(navigation.events.isEmpty)
             }
+        }
+        .sheet(isPresented: $confirmsClear) {
+            MinerActionConfirmation(
+                title: "Clear all activity?",
+                message: "This permanently deletes activity for every miner, including archived logs and entries hidden by filters.",
+                actionTitle: "Clear All Activity",
+                destructive: true,
+                confirm: navigation.clearEvents
+            )
         }
     }
 
@@ -242,86 +253,83 @@ struct EventLogView: View {
     }
 
     private var filterChipsRow: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
+        FlowLayout(spacing: 8) {
+            Button {
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                    selectedFilters = allFiltersSelected ? [] : Set(availableFilters)
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: allFiltersSelected ? "checklist.checked" : "checklist")
+                        .font(.caption.weight(.semibold))
+                    Text("All")
+                        .font(.subheadline.weight(.medium))
+                }
+                .foregroundStyle(allFiltersSelected ? .primary : .secondary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(
+                    Group {
+                        if allFiltersSelected {
+                            Capsule().fill(.thinMaterial.opacity(0.95))
+                        } else {
+                            Capsule().fill(Color.clear)
+                        }
+                    }
+                )
+                .overlay(Capsule().stroke(.quaternary, lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+            .help(allFiltersSelected ? "Turn all filters off" : "Turn all filters on")
+
+            Divider().frame(width: 1, height: 24)
+
+            ForEach(availableFilters) { option in
+                let isSelected = selectedFilters.contains(option)
                 Button {
                     withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
-                        selectedFilters = allFiltersSelected ? [] : Set(availableFilters)
+                        var current = selectedFilters
+                        if isSelected {
+                            current.remove(option)
+                        } else {
+                            current.insert(option)
+                        }
+                        selectedFilters = current
                     }
                 } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: allFiltersSelected ? "checklist.checked" : "checklist")
+                        Image(systemName: option.symbol)
                             .font(.caption.weight(.semibold))
-                        Text("All")
+                            .foregroundStyle(option.eventColor.opacity(isSelected ? 1 : 0.45))
+                        Text(option.title)
                             .font(.subheadline.weight(.medium))
+                            .foregroundStyle(isSelected ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
                     }
-                    .foregroundStyle(allFiltersSelected ? .primary : .secondary)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 7)
                     .background(
                         Group {
-                            if allFiltersSelected {
+                            if isSelected {
                                 Capsule().fill(.thinMaterial.opacity(0.95))
                             } else {
                                 Capsule().fill(Color.clear)
                             }
                         }
                     )
-                    .overlay(Capsule().stroke(.quaternary, lineWidth: 1))
+                    .overlay(
+                        Capsule()
+                            .stroke(isSelected ? Color.primary.opacity(0.20) : Color.secondary.opacity(0.18), lineWidth: 1)
+                    )
                 }
                 .buttonStyle(.plain)
-                .help(allFiltersSelected ? "Turn all filters off" : "Turn all filters on")
-
-                Divider().frame(height: 18)
-
-                ForEach(availableFilters) { option in
-                    let isSelected = selectedFilters.contains(option)
-                    Button {
-                        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
-                            var current = selectedFilters
-                            if isSelected {
-                                current.remove(option)
-                            } else {
-                                current.insert(option)
-                            }
-                            selectedFilters = current
-                        }
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: option.symbol)
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(option.eventColor.opacity(isSelected ? 1 : 0.45))
-                            Text(option.title)
-                                .font(.subheadline.weight(.medium))
-                                .foregroundStyle(isSelected ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
-                        .background(
-                            Group {
-                                if isSelected {
-                                    Capsule().fill(.thinMaterial.opacity(0.95))
-                                } else {
-                                    Capsule().fill(Color.clear)
-                                }
-                            }
-                        )
-                        .overlay(
-                            Capsule()
-                                .stroke(isSelected ? Color.primary.opacity(0.20) : Color.secondary.opacity(0.18), lineWidth: 1)
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .help("Toggle \(option.title) activity")
-                    .accessibilityLabel(option.title)
-                    .accessibilityValue(isSelected ? "Selected" : "Not selected")
-                }
-
-                filterHelpButton
+                .help("Toggle \(option.title) activity")
+                .accessibilityLabel(option.title)
+                .accessibilityValue(isSelected ? "Selected" : "Not selected")
             }
-            .padding(.horizontal, 1)
+
+            filterHelpButton
         }
-        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .padding(.horizontal, 1)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Activity filters")
     }
