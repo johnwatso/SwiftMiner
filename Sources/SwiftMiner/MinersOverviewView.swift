@@ -225,7 +225,7 @@ struct MinersOverviewView: View {
                     }
 
                     if let attention, recovering {
-                        sessionRecoverySection(attention, renewal: renewal, retryAt: miner.integrityRetryAt)
+                        MinerSessionRecoveryCard(attention: attention, renewal: renewal, retryAt: miner.integrityRetryAt)
                     } else {
                         if let attention {
                             minerAttentionSection(for: miner, attention: attention)
@@ -489,38 +489,6 @@ struct MinersOverviewView: View {
             }
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
-    }
-
-    private func sessionRecoverySection(
-        _ attention: MinerAttentionIssue,
-        renewal: HostSessionRenewalStatus.State,
-        retryAt: Date?
-    ) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            AnimatedStatusIcon(symbol: renewal.recoverySymbol, color: .blue, size: 22)
-                .frame(width: 28, height: 28)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 6) {
-                Text(attention.title).font(.headline)
-                Text(attention.detail)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if case .renewing(let since) = renewal {
-                    Text("Elapsed time  \(since, style: .timer)").monospacedDigit()
-                } else if let retryAt {
-                    HStack(spacing: 4) {
-                        Text("Next attempt in")
-                        Text(timerInterval: min(Date.now, retryAt)...retryAt, countsDown: true).monospacedDigit()
-                    }
-                }
-            }
-            .font(.caption)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
-        .tahoeCard(tint: .blue.opacity(0.06))
-        .accessibilityElement(children: .combine)
     }
 
     private func minerAttentionSection(
@@ -1183,3 +1151,70 @@ struct MinersOverviewView: View {
     }
 
 }
+
+private struct MinerSessionRecoveryCard: View {
+    let attention: MinerAttentionIssue
+    let renewal: HostSessionRenewalStatus.State
+    let retryAt: Date?
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            AnimatedStatusIcon(symbol: renewal.recoverySymbol, color: .blue, size: 22)
+                .frame(width: 28, height: 28)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(attention.title)
+                    .font(.headline)
+                Text(attention.detail)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if case .renewing(let since) = renewal {
+                    Text("Elapsed time  \(since, style: .timer)").monospacedDigit()
+                } else if let retryAt {
+                    HStack(spacing: 4) {
+                        Text("Next attempt in")
+                        Text(timerInterval: min(Date.now, retryAt)...retryAt, countsDown: true).monospacedDigit()
+                    }
+                }
+            }
+            .font(.caption)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .tahoeCard(tint: .blue.opacity(0.06))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+#if DEBUG
+/// Uses the live cards with a local clock. Opening this window never changes a miner or its sign-in.
+struct TwitchRecoveryPreview: View {
+    @State private var startedAt = Date()
+
+    var body: some View {
+        let renewing = HostSessionRenewalStatus.State.renewing(since: startedAt)
+        VStack(spacing: 16) {
+            MinerSessionRecoveryCard(
+                attention: .sessionRecovery(for: renewing), renewal: renewing, retryAt: nil
+            )
+            .id(startedAt)
+            MinerSessionRecoveryCard(
+                attention: .sessionRecovery(for: .idle), renewal: .idle,
+                retryAt: startedAt.addingTimeInterval(MinerAttentionIssue.hostRenewalGracePeriod)
+            )
+            HStack {
+                Text("Preview only. Your miners are unaffected.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("Restart Preview", systemImage: "arrow.clockwise") {
+                    startedAt = Date()
+                }
+            }
+        }
+        .frame(width: 520)
+        .padding(20)
+    }
+}
+#endif

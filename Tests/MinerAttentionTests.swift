@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 @testable import SwiftMiner
 @testable import SwiftMinerCore
@@ -40,6 +41,24 @@ final class MinerAttentionTests: XCTestCase {
     }
 
 #if DEBUG
+    func testDeveloperMenuOpensRecoveryPreviewWithoutChangingHostSession() async throws {
+        let before = HostSessionRenewalStatus.shared.state
+        let menu = try XCTUnwrap(NSApp.mainMenu?.item(withTitle: "Developer")?.submenu)
+        menu.update()
+        let item = try XCTUnwrap(menu.item(withTitle: "Preview Twitch Recovery…"))
+        menu.performActionForItem(at: menu.index(of: item))
+
+        for _ in 0..<50 {
+            if let window = NSApp.windows.first(where: { $0.title == "Twitch Recovery Preview" && $0.isVisible }) {
+                window.close()
+                XCTAssertEqual(HostSessionRenewalStatus.shared.state, before)
+                return
+            }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTFail("The Developer menu did not open the recovery preview")
+    }
+
     func testDebugAccountLinkPreviewShowsTheSameActionableWarning() {
         var miner = makeMiner()
         miner.debugAttention = .accountLink(gameName: "Halo")

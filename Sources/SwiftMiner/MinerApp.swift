@@ -332,6 +332,10 @@ struct MinerApp: App {
                     }
                 }
 
+                Button("Preview Twitch Recovery…") {
+                    openWindow(id: AppWindowID.twitchRecoveryPreview)
+                }
+
                 // Shows the Overview status bar and Settings → Advanced as they look when
                 // Twitch has stopped accepting a query. Display only — see `previewBreak`.
                 Menu("Preview Twitch Update Needed") {
@@ -418,6 +422,13 @@ struct MinerApp: App {
             }
             #endif
         }
+
+        #if DEBUG
+        Window("Twitch Recovery Preview", id: AppWindowID.twitchRecoveryPreview) {
+            TwitchRecoveryPreview()
+        }
+        .windowResizability(.contentSize)
+        #endif
 
         Window("What's New", id: AppWindowID.releaseNotes) {
             ReleaseNotesWindow(releaseNotesURL: updater.releaseNotesURL)
@@ -542,6 +553,9 @@ struct MinerApp: App {
 private enum AppWindowID {
     static let main = "main"
     static let releaseNotes = "releaseNotes"
+    #if DEBUG
+    static let twitchRecoveryPreview = "twitchRecoveryPreview"
+    #endif
 }
 
 /// Captures whether the app was launched automatically at login (vs. opened by the user).

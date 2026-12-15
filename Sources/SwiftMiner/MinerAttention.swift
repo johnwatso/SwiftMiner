@@ -295,6 +295,19 @@ struct MinerAttentionIssue: Equatable {
         )
     }
 
+    static func sessionRecovery(for hostRenewal: HostSessionRenewalStatus.State) -> MinerAttentionIssue {
+        let renewing = if case .renewing = hostRenewal { true } else { false }
+        return MinerAttentionIssue(
+            title: renewing ? "Renewing Twitch's security check" : "Waiting to retry Twitch",
+            detail: renewing
+                ? "Campaigns will refresh as soon as the check succeeds."
+                : "Twitch rejected the last security check. This miner will retry automatically.",
+            recommendation: "No action needed.",
+            action: nil,
+            isAutomaticRecovery: true
+        )
+    }
+
     /// Give automatic recovery a bounded window, even if the browser stops responding.
     static func hostRenewalIsStillWorking(
         _ renewal: HostSessionRenewalStatus.State,
@@ -389,16 +402,7 @@ struct MinerAttentionIssue: Equatable {
                 if miner.isOperator, miner.isRunning, hostRenewalIsStillWorking(
                     hostRenewal, since: miner.statusChangedAt, now: now
                 ) {
-                    let renewing = if case .renewing = hostRenewal { true } else { false }
-                    return MinerAttentionIssue(
-                        title: renewing ? "Renewing Twitch's security check" : "Waiting to retry Twitch",
-                        detail: renewing
-                            ? "Campaigns will refresh as soon as the check succeeds."
-                            : "Twitch rejected the last security check. This miner will retry automatically.",
-                        recommendation: "No action needed.",
-                        action: nil,
-                        isAutomaticRecovery: true
-                    )
+                    return sessionRecovery(for: hostRenewal)
                 }
                 return MinerAttentionIssue(
                     title: "Twitch needs to re-check this sign-in",
