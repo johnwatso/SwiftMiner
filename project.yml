@@ -62,7 +62,7 @@ targets:
         PRODUCT_NAME: SwiftMinerSafariExtension
         PRODUCT_BUNDLE_IDENTIFIER: com.swiftminer.app.SafariQueryHash
         MARKETING_VERSION: "1.46.8"
-        CURRENT_PROJECT_VERSION: "2026121310"
+        CURRENT_PROJECT_VERSION: "2026121517"
         SWIFT_VERSION: "6.0"
         SWIFT_STRICT_CONCURRENCY: complete
         CODE_SIGN_STYLE: Automatic
@@ -140,7 +140,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.swiftminer.app
         MACOSX_DEPLOYMENT_TARGET: "14.0"
         MARKETING_VERSION: "1.46.8"
-        CURRENT_PROJECT_VERSION: "2026121310"
+        CURRENT_PROJECT_VERSION: "2026121517"
         INFOPLIST_KEY_CFBundleDisplayName: SwiftMiner
         INFOPLIST_KEY_CFBundleName: SwiftMiner
         CODE_SIGN_STYLE: Automatic
@@ -221,6 +221,9 @@ targets:
         INFOPLIST_KEY_NSPrincipalClass: NetworkGuardBootstrap
         TEST_HOST: $(BUILT_PRODUCTS_DIR)/SwiftMiner.app/Contents/MacOS/SwiftMiner
         BUNDLE_LOADER: $(TEST_HOST)
+      configs:
+        Release:
+          OTHER_SWIFT_FLAGS: "$(inherited) -Xfrontend -disable-llvm-optzns"
 
   SparklePublisher:
     type: tool

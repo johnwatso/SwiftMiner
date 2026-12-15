@@ -154,7 +154,16 @@ public actor MinerEngine {
     var notificationService: NotificationService?
 
     var session: MiningSession?
+    // The same campaign and channel can be selected again while old events are queued.
+    var watchGeneration: UInt64 = 0
+
+    func transition(to status: SessionStatus) {
+        session?.status = status
+        onStatusChange?(status)
+    }
+
     var isRunning = false
+    private var startingWorkerID: String?
     private var mainTask: Task<Void, Never>?
     var maintenanceTask: Task<Void, Never>?
 
@@ -419,7 +428,7 @@ public actor MinerEngine {
         now: Date = Date()
     ) -> Bool {
         guard let remaining = remainingMinutesOnActiveDrop,
-              remaining <= preemptionHoldMinutes else { return false }
+              remaining > 0, remaining <= preemptionHoldMinutes else { return false }
         return preemptorEndDate.timeIntervalSince(now) > preemptionImminentEndWindow
     }
     /// How often approved channels for ACL-restricted campaigns are re-probed while waiting.
@@ -608,7 +617,7 @@ public actor MinerEngine {
         self.watchSessionManager = WatchSessionManager(
             apiClient: apiClient, autoClaimPointsEnabled: autoClaimPointsEnabled
         )
-        self.claimService = ClaimService(apiClient: apiClient)
+        self.claimService = ClaimService(apiClient: apiClient, dropsService: dropsService, runtimeClock: runtimeClock)
         self.pubSubClient = PubSubClient()
         self.dropEventsService = DropEventsService(pubSubClient: pubSubClient)
 
@@ -633,13 +642,13 @@ public actor MinerEngine {
     /// refreshes — a read-modify-write that two concurrent events for the same drop could
     /// interleave, double-acknowledging or applying out of order.
     enum MiningEvent: Sendable {
-        case dropProgress(DropProgressEvent)
+        case dropProgress(DropProgressEvent, generation: UInt64)
         case dropClaim(DropClaimEvent)
         case streamDown(channelId: String)
         /// Current-session GQL samples share the same consumer as PubSub observations. This
         /// prevents a fresh poll and an event-triggered inventory refresh from updating the
         /// progress ledger along independent paths.
-        case gqlProgress(DropProgressObservation)
+        case gqlProgress(DropProgressObservation, generation: UInt64)
         /// Periodic nudge to reconcile against Twitch's inventory, routed through the same
         /// consumer as real-time and current-session GQL progress.
         case reconcileTick
@@ -693,20 +702,26 @@ public actor MinerEngine {
     /// Adds an event from an ordered producer. This actor hop is intentionally short: the
     /// PubSub receive loop must be able to continue reading PONGs while slow network work is
     /// performed by the separate consumer task.
+    private func enqueueDropProgress(_ event: DropProgressEvent) {
+        enqueueMiningEvent(.dropProgress(event, generation: watchGeneration))
+    }
+
     func enqueueMiningEvent(_ event: MiningEvent) {
         eventContinuation?.yield(event)
     }
 
     /// Handles one event. Called only from the single consumer, so these never overlap.
-    private func handle(_ event: MiningEvent) async {
+    func handle(_ event: MiningEvent) async {
         switch event {
-        case .dropProgress(let progress):
+        case .dropProgress(let progress, let generation):
+            guard generation == watchGeneration else { return }
             await handleDropProgress(progress)
         case .dropClaim(let claim):
             await handleDropClaim(claim)
         case .streamDown(let channelId):
             await handleStreamDown(channelId)
-        case .gqlProgress(let observation):
+        case .gqlProgress(let observation, let generation):
+            guard generation == watchGeneration else { return }
             await handleGQLProgress(observation)
         case .reconcileTick:
             // A safety net, not a poll. When PubSub is healthy this costs nothing: real-time
@@ -715,7 +730,7 @@ public actor MinerEngine {
             // than an interval — the exact signature of the silent-PubSub failure that left the
             // whole fleet earning nothing while appearing healthy.
             guard isRunning,
-                  session?.status == .watching,
+                  session?.status == .watching, !streamOverrideWatchOnly,
                   let campaignId = session?.currentCampaignId,
                   progressStallElapsedSeconds() >= Self.progressReconcileInterval else { return }
 
@@ -770,7 +785,7 @@ public actor MinerEngine {
         // maintains Twitch's delivery order without making socket reading wait for a claim or
         // inventory refresh.
         await dropEventsService.setDropProgressHandler { [weak self] event in
-            await self?.enqueueMiningEvent(.dropProgress(event))
+            await self?.enqueueDropProgress(event)
         }
 
         await dropEventsService.setDropClaimHandler { [weak self] event in
@@ -886,6 +901,11 @@ public actor MinerEngine {
 
         isRunning = true
         let workerTaskID = UUID().uuidString
+        startingWorkerID = workerTaskID
+        defer {
+            if startingWorkerID == workerTaskID { startingWorkerID = nil }
+        }
+        watchGeneration &+= 1
         session = MiningSession()
         progressEventTracker = DropProgressEventTracker()
         lastClaimInventoryCheckTick = nil
@@ -896,14 +916,16 @@ public actor MinerEngine {
         startEventConsumer()
         onOperationalEvent?(.workerStarted(taskID: workerTaskID))
 
-        onStatusChange?(.authenticating)
+        transition(to: .authenticating)
         log("Starting SwiftMinerCore — engine \(MinerEngineVersion.summary)")
 
         // Use pre-loaded account if available, otherwise try keychain.
         // Load even if the token appears expired — refreshTokenIfNeeded() will
         // transparently refresh it when getAccessToken() is called below.
         if currentAccount == nil {
-            currentAccount = try? await authService.loadSavedAccount()
+            let saved = try? await authService.loadSavedAccount()
+            try checkStartup(workerTaskID)
+            currentAccount = saved
         }
 
         guard let account = currentAccount else {
@@ -928,7 +950,9 @@ public actor MinerEngine {
         }
 
         // Configure PubSub/DropEventsService
+        try checkStartup(workerTaskID)
         await configureDropEventsService()
+        try checkStartup(workerTaskID)
 
         // Load token into apiClient (required before any GQL requests) and PubSub.
         // Token acquisition and the PubSub connection are attempted separately: a token failure
@@ -937,10 +961,12 @@ public actor MinerEngine {
         let tokenStartedAt = Date()
         do {
             let token = try await apiClient.getAccessToken()
+            try checkStartup(workerTaskID)
             log("Access credentials loaded in \(Self.elapsed(since: tokenStartedAt))")
             await apiClient.updateAccessToken(token)
             await pubSubClient.updateAccessToken(token)
         } catch {
+            try checkStartup(workerTaskID)
             log("Could not load access token: \(error.localizedDescription)")
             // A rejected token cannot be recovered by retrying the watch loop; it needs the user.
             if let minerError = error as? TwitchMinerError {
@@ -952,11 +978,13 @@ public actor MinerEngine {
             }
         }
 
+        try checkStartup(workerTaskID)
         let pubSubStartedAt = Date()
         do {
             try await pubSubClient.connect()
             log("PubSub connected in \(Self.elapsed(since: pubSubStartedAt))")
         } catch {
+            try checkStartup(workerTaskID)
             log("[Realtime] Retry: initial connection unavailable (will retry during watch loop): \(error.localizedDescription)")
             // A connection that never comes up produces no state *change*, so start the
             // outage clock here as well — otherwise the one failure mode that matters most,
@@ -964,14 +992,17 @@ public actor MinerEngine {
             noteRealtimeEvents(connected: false, detail: error.localizedDescription)
         }
 
+        try checkStartup(workerTaskID)
         // Pass user info to services
         if let account = currentAccount {
             await watchSessionManager.setUserId(account.id)
             await apiClient.setUserLogin(account.username)
             await apiClient.setAccountId(account.id)
             await authService.setAccountId(account.id)
+            await dropsService.setAccountId(account.id)
         }
 
+        try checkStartup(workerTaskID)
         log("Engine ready in \(Self.elapsed(since: startedAt)); handing over to the mining loop")
 
         // Start main mining loop
@@ -991,10 +1022,16 @@ public actor MinerEngine {
         String(format: "%.2fs", Date().timeIntervalSince(start))
     }
 
+    private func checkStartup(_ id: String) throws {
+        guard isRunning, startingWorkerID == id else { throw CancellationError() }
+    }
+
     /// Stops the mining engine
     public func stop() async {
+        startingWorkerID = nil
         log("Stopping miner...")
         isRunning = false
+        watchGeneration &+= 1
         progressEventTracker = DropProgressEventTracker()
         stopEventConsumer()
         mainTask?.cancel()
@@ -1007,10 +1044,9 @@ public actor MinerEngine {
         await watchSessionManager.stopWatching()
         endActiveWatchActivity()
         
-        session?.status = .stopped
         session?.endedAt = Date()
         
-        onStatusChange?(.stopped)
+        transition(to: .stopped)
         onOperationalEvent?(.workerStopped)
     }
 
@@ -1172,21 +1208,14 @@ public actor MinerEngine {
         isRunning
     }
 
-    #if DEBUG
-    /// Lets tests stand in for a started engine without any network work.
-    func setRunningForTesting(_ running: Bool) {
-        isRunning = running
-    }
-    #endif
-    
     // MARK: - Private Methods
 
     func handleError(_ error: TwitchMinerError) {
         log("Error: \(error.localizedDescription)")
         let isFatal = Self.shouldReportFatalError(error)
         if isFatal {
+            transition(to: .error)
             onError?(error)
-            session?.status = .error
         }
 
         // Don't stop for recoverable errors
@@ -1212,6 +1241,7 @@ public actor MinerEngine {
         guard isRunning else { return }
 
         isRunning = false
+        watchGeneration &+= 1
         progressEventTracker = DropProgressEventTracker()
         stopEventConsumer()
         maintenanceTask?.cancel()
@@ -1219,7 +1249,7 @@ public actor MinerEngine {
         await stopRealtimeEvents()
         await watchSessionManager.stopWatching()
         endActiveWatchActivity()
-        session?.status = .error
+        if session?.status != .error { transition(to: .error) }
         session?.endedAt = Date()
         log("Twitch rejected the saved session. Mining is paused until this account is reconnected.")
     }

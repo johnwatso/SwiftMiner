@@ -346,11 +346,11 @@ extension MinerEngine {
     /// Minutes left on the campaign's most-advanced unclaimed drop, or
     /// `Int.max` when no drop has any recorded progress.
     static func minutesToNearestClaim(_ campaign: Campaign) -> Int {
-        campaign.drops.compactMap { drop -> Int? in
-            guard !drop.isClaimed,
+        campaign.earnableDrops.compactMap { drop -> Int? in
+            guard drop.requiredMinutes > 0,
                   let current = drop.progress?.currentMinutes,
                   current > 0 else { return nil }
-            return max(0, drop.requiredMinutes - current)
+            return current < drop.requiredMinutes ? drop.requiredMinutes - current : nil
         }.min() ?? Int.max
     }
 
@@ -367,11 +367,8 @@ extension MinerEngine {
     ) -> [Campaign] {
         guard let primary = primaryCandidates.first else { return [] }
 
-        let gameKey = normalizedGameSelectionKey(primary.gameName)
-        let gameId = normalizedGameSelectionKey(primary.game.id)
         let priorityMatcher = PriorityGameMatcher(priorityGames)
         let excludedSet = Set(excludedGames.map { normalizedGameSelectionKey($0) }.filter { !$0.isEmpty })
-        let selectedGameIsPrioritised = priorityMatcher.matches(gameId: primary.game.id, gameName: primary.gameName)
 
         var seen = Set(primaryCandidates.map(\.id))
         var expanded = primaryCandidates
@@ -382,7 +379,8 @@ extension MinerEngine {
 
             let candidateGameKey = normalizedGameSelectionKey(campaign.gameName)
             let candidateGameId = normalizedGameSelectionKey(campaign.game.id)
-            guard candidateGameKey == gameKey || candidateGameId == gameId else { continue }
+            guard sameGame(primary, campaign) else { continue }
+            let selectedGameIsPrioritised = priorityMatcher.matches(gameId: campaign.game.id, gameName: campaign.gameName)
             guard campaign.isTimeActive && campaign.status != .disabled else { continue }
             guard !campaign.isLikelyInternalTestCampaign else { continue }
             guard campaign.canAttemptMining, !campaign.earnableDrops.isEmpty else { continue }
@@ -411,13 +409,15 @@ extension MinerEngine {
     }
 
     internal static func sameGameCampaigns(matching primary: Campaign, in allCampaigns: [Campaign]) -> [Campaign] {
-        let gameKey = normalizedGameSelectionKey(primary.gameName)
-        let gameId = normalizedGameSelectionKey(primary.game.id)
+        allCampaigns.filter { sameGame(primary, $0) }
+    }
 
-        return allCampaigns.filter { campaign in
-            normalizedGameSelectionKey(campaign.gameName) == gameKey
-                || normalizedGameSelectionKey(campaign.game.id) == gameId
-        }
+    static func sameGame(_ left: Campaign, _ right: Campaign) -> Bool {
+        let a = normalizedGameSelectionKey(left.game.id)
+        let b = normalizedGameSelectionKey(right.game.id)
+        if !a.isEmpty && !b.isEmpty { return a == b }
+        let name = normalizedGameSelectionKey(left.gameName)
+        return !name.isEmpty && name == normalizedGameSelectionKey(right.gameName)
     }
 
     /// Games this account is confirmed linked for, by name and ID.
@@ -454,7 +454,7 @@ extension MinerEngine {
     func selectBestChannel(
         forGameCandidates candidates: [Campaign],
         knownSameGameCampaigns: [Campaign] = [],
-        allowUnverified: Bool = true
+        probeOnly: Bool = false
     ) async -> MiningChannelSelection? {
         guard let primary = candidates.first else { return nil }
         let gameName = primary.gameName
@@ -615,12 +615,10 @@ extension MinerEngine {
                         }
                     }
                     if !avoidDuplicateStreams,
-                       let best = await bestVerifiedCampaignMatch(candidates: candidates, matches: verifiedMatches, relationshipRanks: relationshipRanks),
+                       let best = await bestVerifiedCampaignMatch(candidates: candidates, matches: verifiedMatches, relationshipRanks: relationshipRanks, reserveChannel: !probeOnly),
                        best.campaign.id == candidates.first?.id,
                        !isChannelOnStallCooldown(campaignId: best.campaign.id, channel: best.channel) {
-                        log("[ChannelSelect]   Selected \(best.campaign.name) on \(best.channel.displayName)")
-                        currentChannelName = best.channel.displayName
-                        currentChannelId = best.channel.id
+                        if !probeOnly { log("[ChannelSelect]   Selected \(best.campaign.name) on \(best.channel.displayName)") }
                         return MiningChannelSelection(campaign: best.campaign, channel: best.channel, wasVerified: true)
                     }
                     continue
@@ -726,19 +724,18 @@ extension MinerEngine {
         ].compactMap { $0 }.joined(separator: ", ")
         log("[ChannelSelect]   Verification summary: \(verificationSummary)")
 
-        if let best = await bestVerifiedCampaignMatch(candidates: candidates, matches: verifiedMatches, relationshipRanks: relationshipRanks) {
+        if let best = await bestVerifiedCampaignMatch(candidates: candidates, matches: verifiedMatches, relationshipRanks: relationshipRanks, reserveChannel: !probeOnly) {
+            if probeOnly { return MiningChannelSelection(campaign: best.campaign, channel: best.channel, wasVerified: true) }
             log("[ChannelSelect]   Selected \(best.campaign.name) on \(best.channel.displayName)")
             // Without this, a one-channel campaign reads as "switching channel" after every
             // stall while the miner lands straight back on the stream it just deprioritised.
             if isChannelOnStallCooldown(campaignId: best.campaign.id, channel: best.channel) {
                 log("[ChannelSelect]   No other eligible stream for \(best.campaign.name); staying on recently stalled \(best.channel.displayName) as a last resort.")
             }
-            currentChannelName = best.channel.displayName
-            currentChannelId = best.channel.id
             return MiningChannelSelection(campaign: best.campaign, channel: best.channel, wasVerified: true)
         }
 
-        guard allowUnverified else { return nil }
+        guard !probeOnly else { return nil }
 
         // Twitch can omit team drops from an otherwise successful channel response.
         // Check the current game independently, only after exhausting verified matches.
@@ -764,8 +761,6 @@ extension MinerEngine {
                     candidates: restricted, matches: trials, relationshipRanks: relationshipRanks
                 ) {
                     log("[ChannelSelect] Trying approved \(trial.channel.displayName) for \(trial.campaign.name) pending inventory progress")
-                    currentChannelName = trial.channel.displayName
-                    currentChannelId = trial.channel.id
                     return MiningChannelSelection(campaign: trial.campaign, channel: trial.channel, wasVerified: false)
                 }
             } catch {
@@ -776,8 +771,6 @@ extension MinerEngine {
         // Preserve the emergency fallback for a complete verification outage.
         if !anyVerificationSucceeded, let fallback = fallbackPair {
             log("[ChannelSelect]   ! All verifications errored. Falling back to \(fallback.1.displayName) for \(fallback.0.name)")
-            currentChannelName = fallback.1.displayName
-            currentChannelId = fallback.1.id
             return MiningChannelSelection(campaign: fallback.0, channel: fallback.1, wasVerified: false)
         }
 
@@ -996,7 +989,8 @@ extension MinerEngine {
     func bestVerifiedCampaignMatch(
         candidates: [Campaign],
         matches: [(campaign: Campaign, channel: Channel)],
-        relationshipRanks: [String: Int]
+        relationshipRanks: [String: Int],
+        reserveChannel: Bool = true
     ) async -> (campaign: Campaign, channel: Channel)? {
         let unstalledCampaignIds = Set(matches.compactMap { match in
             isChannelOnStallCooldown(campaignId: match.campaign.id, channel: match.channel) ? nil : match.campaign.id
@@ -1014,7 +1008,7 @@ extension MinerEngine {
             return (left.channel.viewerCount ?? 0) > (right.channel.viewerCount ?? 0)
         }
 
-        guard avoidDuplicateStreams, let reserve = channelAssignmentReservationProvider else {
+        guard reserveChannel, avoidDuplicateStreams, let reserve = channelAssignmentReservationProvider else {
             return Self.bestVerifiedCampaignMatch(candidates: candidates, matches: rankedMatches)
         }
 
@@ -1163,9 +1157,6 @@ extension MinerEngine {
                     allVerificationsFailed = false  // GQL responded — campaign simply not active here
                     if activeCampaignIds.contains(campaign.id) {
                         log("[ChannelSelect]     Verified: Campaign \(campaign.id) is active on \(channel.displayName)")
-                        // Track selected channel for UI
-                        currentChannelName = channel.displayName
-                        currentChannelId = channel.id
                         return channel
                     } else {
                         log("[ChannelSelect]     Campaign mismatch. Active IDs: \(activeCampaignIds.joined(separator: ", "))")
@@ -1181,9 +1172,6 @@ extension MinerEngine {
             // This prevents watching unverified channels when the campaign is genuinely expired.
             if allVerificationsFailed, let best = verificationCandidates.first {
                 log("[ChannelSelect]   ! All GQL verifications errored. Falling back to best candidate: \(best.displayName)")
-                // Track selected channel for UI
-                currentChannelName = best.displayName
-                currentChannelId = best.id
                 return best
             }
 
@@ -1193,9 +1181,6 @@ extension MinerEngine {
             // Only use ACL fallback if the whole live-channel fetch failed (network error).
             // Do not fall back when the campaign has no eligible channels.
             if let fallback = campaign.channels.first {
-                // Track selected channel for UI
-                currentChannelName = fallback.displayName
-                currentChannelId = fallback.id
                 return fallback
             }
             return nil
@@ -1647,8 +1632,6 @@ extension MinerEngine {
             } else {
                 log("[ChannelSelect] Stream override selected \(campaign.name) on \(overrideChannel.displayName)")
             }
-            currentChannelName = overrideChannel.displayName
-            currentChannelId = overrideChannel.id
             return .selected(campaign, overrideChannel)
         } catch {
             log("[ChannelSelect] Stream override @\(login) check failed: \(error.localizedDescription)")

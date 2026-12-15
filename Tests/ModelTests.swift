@@ -106,7 +106,7 @@ final class ModelTests: XCTestCase {
         )
         let store = InMemoryTokenStore(accounts: [account])
 
-        await store.updateTokenMaterial(
+        try await store.updateTokenMaterial(
             twitchUserId: account.id,
             accessToken: "new-access",
             refreshToken: nil,

@@ -493,37 +493,16 @@ extension MinerManager {
         miners[index].ownerDiscordId = discordId
         onMinersChanged?()
 
-        // The in-memory change above is already visible in the UI. If the write below fails the
-        // link is gone after the next launch with nothing to explain it — and `ownerDiscordId` is
-        // what resolves the account's Discord profile picture — so neither half stays silent.
         Task { [tokenStore] in
-            let existing: Account?
             do {
-                existing = try await tokenStore.loadAccount(twitchUserId: accountId)
+                guard try await tokenStore.updateExistingAccount(
+                    twitchUserId: accountId, change: .discordOwner(discordId)
+                ) != nil else {
+                    Logger.storage.error("No stored account \(accountId) to set a Discord owner on.")
+                    return
+                }
             } catch {
-                Logger.storage.error("Could not read account \(accountId) to set its Discord owner: \(error.localizedDescription). The link is not persisted.")
-                return
-            }
-            guard let existing else {
-                Logger.storage.error("No stored account \(accountId) to set a Discord owner on; the link is not persisted.")
-                return
-            }
-            let updated = Account(
-                id: existing.id,
-                username: existing.username,
-                nickname: existing.nickname,
-                ownerDiscordId: discordId,
-                accessToken: existing.accessToken,
-                refreshToken: existing.refreshToken,
-                tokenExpiry: existing.tokenExpiry,
-                scopes: existing.scopes,
-                isOperator: existing.isOperator,
-                authenticationContext: existing.authenticationContext
-            )
-            do {
-                try await tokenStore.save(account: updated)
-            } catch {
-                Logger.storage.error("Could not persist the Discord owner for account \(accountId): \(error.localizedDescription). The link will be gone after a restart.")
+                Logger.storage.error("Could not persist the Discord owner for account \(accountId): \(error.localizedDescription)")
             }
         }
     }
@@ -781,11 +760,11 @@ extension MinerManager {
             onLogMessage?(action.minerId, "[Supervisor] recovery stage 2 | restarting worker, subscriptions, and timers")
             await stopMiner(minerId: action.minerId)
             try Task.checkCancellation()
+            guard let miner = getMiner(id: action.minerId) else { throw TwitchMinerError.sessionNotStarted }
             try await startMiner(
                 minerId: action.minerId,
-                priorityGames: currentPriorityGames,
-                excludedGames: miners.first(where: { $0.id == action.minerId })
-                    .flatMap { currentExcludedGamesByAccount[$0.accountId] } ?? currentExcludedGames,
+                priorityGames: miner.priorityGames,
+                excludedGames: currentExcludedGamesByAccount[miner.accountId] ?? currentExcludedGames,
                 strategy: currentStrategy,
                 enableBadgesEmotes: currentEnableBadgesEmotes,
                 showClaimNotifications: showClaimNotifications,

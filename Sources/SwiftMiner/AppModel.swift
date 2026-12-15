@@ -217,6 +217,9 @@ public final class AppModel {
                 antiStallRecoveryEnabled: settings.antiStallRecoveryEnabled,
                 prioritiseFollowedStreamers: settings.prioritiseFollowedStreamers,
                 failoverStreamers: settings.gameFailoverStreamers,
+                priorityGamesForMiner: { miner in
+                    settings.priorityGames(forAccountId: miner.accountId)
+                },
                 excludedGamesForMiner: { miner in
                     settings.excludedGames(forAccountId: miner.accountId)
                 }
@@ -240,6 +243,11 @@ public final class AppModel {
         if let manager = minerManager {
             for miner in manager.miners {
                 await manager.removeAccount(minerId: miner.id)
+            }
+            guard manager.miners.isEmpty else {
+                lastError = .unknown("Some accounts could not be removed. Please retry in Accounts.")
+                isAuthenticated = true
+                return
             }
             isAuthenticated = false
             authInfo = nil

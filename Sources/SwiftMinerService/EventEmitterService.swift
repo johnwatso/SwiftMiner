@@ -16,23 +16,113 @@ public actor EventEmitterService {
         return e
     }()
 
-    public init(manager: SQLiteManager) {
+    public enum EnqueueResult: Equatable, Sendable {
+        case inserted, duplicate, deferred
+    }
+
+    // Only writes rejected by SQLite need this fallback. The original envelope
+    // retains its ID, occurrence time and deduplication key across retries.
+    private let pendingFile: URL?
+    private let clock: RuntimeClock
+    private var pending: [String: EventEnvelope] = [:]
+    private var retryTask: Task<Void, Never>?
+    private var retrySeconds: UInt64 = 1
+    private var retrying = false
+    private var pendingFileNeedsUpdate = false
+    private var loadedPending = false
+
+    public init(manager: SQLiteManager, pendingFile: URL? = nil, clock: RuntimeClock = .continuous) {
         self.manager = manager
+        self.pendingFile = pendingFile
+        self.clock = clock
+    }
+
+    deinit { retryTask?.cancel() }
+
+    /// Called once the app has opened and migrated its database.
+    public func resumePendingEvents() async {
+        loadPendingIfNeeded()
+        guard !retrying, retryTask == nil, !pending.isEmpty else { return }
+        await retryPending()
+    }
+
+    private func loadPendingIfNeeded() {
+        guard !loadedPending, let pendingFile else { return }
+        do {
+            let data = try Data(contentsOf: pendingFile)
+            let events = try JSONDecoder().decode([EventEnvelope].self, from: data)
+            for event in events {
+                pending[event.delivery.idempotencyKey] = event
+            }
+            loadedPending = true
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            loadedPending = true
+        } catch {
+            // Preserve an unreadable fallback for recovery instead of replacing it.
+            Logger.storage.error("Cannot load pending notifications: \(error.localizedDescription)")
+        }
+    }
+
+    private func savePending() {
+        guard loadedPending, pendingFileNeedsUpdate, let pendingFile else { return }
+        do {
+            if pending.isEmpty {
+                if FileManager.default.fileExists(atPath: pendingFile.path) {
+                    try FileManager.default.removeItem(at: pendingFile)
+                }
+            } else {
+                try encoder.encode(Array(pending.values)).write(to: pendingFile, options: .atomic)
+            }
+            pendingFileNeedsUpdate = false
+        } catch {
+            Logger.storage.error("Cannot update pending notifications file: \(error.localizedDescription)")
+        }
+    }
+
+    private func scheduleRetry() {
+        guard !retrying, retryTask == nil, !pending.isEmpty else { return }
+        let delay = retrySeconds
+        retrySeconds = min(60, retrySeconds * 2)
+        retryTask = Task { [weak self, clock] in
+            do { try await clock.sleep(nanoseconds: delay * 1_000_000_000) }
+            catch { return }
+            await self?.retryPending()
+        }
+    }
+
+    private func retryPending() async {
+        retrying = true
+        let snapshot = pending.values.sorted { $0.occurredAt < $1.occurredAt }
+        for event in snapshot {
+            do {
+                _ = try await persist(event)
+                pending.removeValue(forKey: event.delivery.idempotencyKey)
+                pendingFileNeedsUpdate = true
+            } catch {
+                Logger.storage.error("Notification storage retry failed: \(error.localizedDescription)")
+            }
+        }
+        savePending()
+        retrying = false
+        retryTask = nil
+        if pending.isEmpty { retrySeconds = 1 }
+        scheduleRetry()
     }
 
     // MARK: - Projection event API
 
     /// Emit when the Discord user's projection `state` transitions.
     /// Idempotency key encodes both states and epoch, so repeated identical transitions don't re-fire.
+    @discardableResult
     public func emitUserStateChanged(
         discordUserId: String,
         previousState: String,
         currentState: String,
         occurredAt: Date = Date()
-    ) async {
+    ) async -> EnqueueResult {
         let epoch = Int(occurredAt.timeIntervalSince1970)
         let key = "user.stateChanged:discord:\(discordUserId):from:\(previousState):to:\(currentState):\(epoch)"
-        await insert(envelope: makeEnvelope(
+        return await insert(envelope: makeEnvelope(
             eventType: "user.stateChanged",
             discordUserId: discordUserId,
             idempotencyKey: key,
@@ -46,14 +136,15 @@ public actor EventEmitterService {
     }
 
     /// Emit when the projection gains an actionable issue (e.g. account_not_linked).
+    @discardableResult
     public func emitUserActionRequired(
         discordUserId: String,
         issueId: String,
         primaryIssueType: String,
         occurredAt: Date = Date()
-    ) async {
+    ) async -> EnqueueResult {
         let key = "user.actionRequired:discord:\(discordUserId):issue:\(issueId)"
-        await insert(envelope: makeEnvelope(
+        return await insert(envelope: makeEnvelope(
             eventType: "user.actionRequired",
             discordUserId: discordUserId,
             idempotencyKey: key,
@@ -66,13 +157,14 @@ public actor EventEmitterService {
     }
 
     /// Emit when a user-visible reward claim succeeds.
+    @discardableResult
     public func emitUserDropClaimed(
         discordUserId: String,
         dropId: String,
         occurredAt: Date = Date()
-    ) async {
+    ) async -> EnqueueResult {
         let key = "user.dropClaimed:discord:\(discordUserId):drop:\(dropId)"
-        await insert(envelope: makeEnvelope(
+        return await insert(envelope: makeEnvelope(
             eventType: "user.dropClaimed",
             discordUserId: discordUserId,
             idempotencyKey: key,
@@ -87,14 +179,15 @@ public actor EventEmitterService {
     /// Emit when an operator requests SwiftBot drive a reauthentication flow for the user.
     /// Idempotency key folds the epoch second so repeated clicks within the same second collapse,
     /// but a user can re-request later if the first attempt failed.
+    @discardableResult
     public func emitUserReauthRequested(
         discordUserId: String,
         twitchAccountId: String,
         occurredAt: Date = Date()
-    ) async {
+    ) async -> EnqueueResult {
         let epoch = Int(occurredAt.timeIntervalSince1970)
         let key = "user.reauth_requested:discord:\(discordUserId):twitch:\(twitchAccountId):\(epoch)"
-        await insert(envelope: makeEnvelope(
+        return await insert(envelope: makeEnvelope(
             eventType: "user.reauth_requested",
             discordUserId: discordUserId,
             idempotencyKey: key,
@@ -107,13 +200,14 @@ public actor EventEmitterService {
     }
 
     /// Emit when the projection gains a meaningful campaign opportunity worth surfacing.
+    @discardableResult
     public func emitUserOpportunityAvailable(
         discordUserId: String,
         campaignId: String,
         occurredAt: Date = Date()
-    ) async {
+    ) async -> EnqueueResult {
         let key = "user.opportunityAvailable:discord:\(discordUserId):campaign:\(campaignId)"
-        await insert(envelope: makeEnvelope(
+        return await insert(envelope: makeEnvelope(
             eventType: "user.opportunityAvailable",
             discordUserId: discordUserId,
             idempotencyKey: key,
@@ -126,10 +220,11 @@ public actor EventEmitterService {
 
     /// Emit when SwiftMiner discovers a new Twitch Drops campaign that should be
     /// announced in the configured server channel by SwiftBot.
+    @discardableResult
     public func emitSwiftMinerCampaignAnnounced(
         campaign: Campaign,
         occurredAt: Date = Date()
-    ) async {
+    ) async -> EnqueueResult {
         let artwork = campaign.drops
             .compactMap { drop -> EventDataValue? in
                 let imageURL = drop.imageURL ?? drop.reward?.imageURL
@@ -160,7 +255,7 @@ public actor EventEmitterService {
         }
 
         let key = "swiftminer.campaignAnnounced:campaign:\(campaign.id)"
-        await insert(envelope: makeEnvelope(
+        return await insert(envelope: makeEnvelope(
             eventType: "swiftminer.campaignAnnounced",
             discordUserId: "swiftminer",
             idempotencyKey: key,
@@ -190,45 +285,53 @@ public actor EventEmitterService {
         )
     }
 
-    private func insert(envelope: EventEnvelope) async {
-        let payloadString: String
-        do {
-            let payloadData = try encoder.encode(envelope)
-            guard let encoded = String(data: payloadData, encoding: .utf8) else {
-                Logger.storage.error("Could not encode outbox event \(envelope.eventType) as UTF-8")
-                return
-            }
-            payloadString = encoded
-        } catch {
-            Logger.storage.error("Could not encode outbox event \(envelope.eventType): \(error.localizedDescription)")
-            return
+    private func insert(envelope: EventEnvelope) async -> EnqueueResult {
+        loadPendingIfNeeded()
+        let key = envelope.delivery.idempotencyKey
+        scheduleRetry()
+        if pending[key] != nil {
+            return .deferred
         }
         do {
-            let inserted = try await manager.execute { db in
-                let sql = """
-                INSERT OR IGNORE INTO event_outbox (id, event_type, payload, idempotency_key, status)
-                VALUES (?, ?, ?, ?, 'pending');
-                """
-                var stmt: OpaquePointer?
-                guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
-                    throw eventEmitterSQLiteError(db, operation: "prepare outbox insert")
-                }
-                defer { sqlite3_finalize(stmt) }
-                sqlite3_bind_text(stmt, 1, envelope.eventId, -1, SQLITE_TRANSIENT_EMITTER)
-                sqlite3_bind_text(stmt, 2, envelope.eventType, -1, SQLITE_TRANSIENT_EMITTER)
-                sqlite3_bind_text(stmt, 3, payloadString, -1, SQLITE_TRANSIENT_EMITTER)
-                sqlite3_bind_text(stmt, 4, envelope.delivery.idempotencyKey, -1, SQLITE_TRANSIENT_EMITTER)
-                guard sqlite3_step(stmt) == SQLITE_DONE else {
-                    throw eventEmitterSQLiteError(db, operation: "insert outbox event")
-                }
-                return sqlite3_changes(db) > 0
-            }
-            if inserted {
-                NotificationCenter.default.post(name: EventOutboxService.eventEnqueued, object: manager)
-            }
+            return try await persist(envelope)
         } catch {
-            Logger.storage.error("Failed to persist outbox event \(envelope.eventType): \(error.localizedDescription)")
+            Logger.storage.error("Deferring outbox event \(envelope.eventType): \(error.localizedDescription)")
+            if pending[key] == nil {
+                pending[key] = envelope
+                pendingFileNeedsUpdate = true
+                savePending()
+            }
+            scheduleRetry()
+            return .deferred
         }
+    }
+
+    private func persist(_ envelope: EventEnvelope) async throws -> EnqueueResult {
+        let payloadString = String(decoding: try encoder.encode(envelope), as: UTF8.self)
+        let inserted = try await manager.execute { db in
+            let sql = """
+            INSERT INTO event_outbox (id, event_type, payload, idempotency_key, status)
+            VALUES (?, ?, ?, ?, 'pending')
+            ON CONFLICT(idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING;
+            """
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+                throw eventEmitterSQLiteError(db, operation: "prepare outbox insert")
+            }
+            defer { sqlite3_finalize(stmt) }
+            sqlite3_bind_text(stmt, 1, envelope.eventId, -1, SQLITE_TRANSIENT_EMITTER)
+            sqlite3_bind_text(stmt, 2, envelope.eventType, -1, SQLITE_TRANSIENT_EMITTER)
+            sqlite3_bind_text(stmt, 3, payloadString, -1, SQLITE_TRANSIENT_EMITTER)
+            sqlite3_bind_text(stmt, 4, envelope.delivery.idempotencyKey, -1, SQLITE_TRANSIENT_EMITTER)
+            guard sqlite3_step(stmt) == SQLITE_DONE else {
+                throw eventEmitterSQLiteError(db, operation: "insert outbox event")
+            }
+            return sqlite3_changes(db) > 0
+        }
+        if inserted {
+            NotificationCenter.default.post(name: EventOutboxService.eventEnqueued, object: manager)
+        }
+        return inserted ? .inserted : .duplicate
     }
 
     private func iso8601(_ date: Date) -> String {

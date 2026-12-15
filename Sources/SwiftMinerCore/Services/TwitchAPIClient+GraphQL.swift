@@ -1799,11 +1799,16 @@ extension TwitchAPIClient {
         guard
             let responseData = json?["data"] as? [String: Any],
             let user = responseData["user"] as? [String: Any],
-            let stream = user["stream"] as? [String: Any],
-            let broadcastId = stream["id"] as? String,
-            !broadcastId.isEmpty
-        else { return nil }
+            let streamValue = user["stream"],
+            (json?["errors"] as? [Any] ?? []).isEmpty
+        else { throw TwitchMinerError.invalidResponse }
 
+        // Only an explicit null on a valid user proves the channel is offline.
+        if streamValue is NSNull { return nil }
+        guard let stream = streamValue as? [String: Any],
+              let broadcastId = stream["id"] as? String, !broadcastId.isEmpty else {
+            throw TwitchMinerError.invalidResponse
+        }
         return broadcastId
     }
 

@@ -447,11 +447,88 @@ final class MiningReliabilityChaosTests: XCTestCase {
         }
     }
 
+    func testRetryPolicyBoundsAndAttemptBudget() {
+        XCTAssertTrue(TwitchRetryPolicy.canWaitInline(seconds: 30, attempt: 1, maxAttempts: 3))
+        XCTAssertFalse(TwitchRetryPolicy.canWaitInline(seconds: 31, attempt: 1, maxAttempts: 3))
+        XCTAssertFalse(TwitchRetryPolicy.canWaitInline(seconds: 1, attempt: 3, maxAttempts: 3))
+        XCTAssertNil(TwitchRetryPolicy.retryAfterSeconds(from: "inf"))
+        XCTAssertEqual(TwitchRetryPolicy(jitterFactor: { 2 }).retryDelay(for: 8), 36)
+        XCTAssertEqual(TwitchRetryPolicy(jitterFactor: { 0 }).retryDelay(for: 1), 1.6)
+    }
+
     func testRetryAfterParsesHTTPDate() {
         let now = Date(timeIntervalSince1970: 0)
         XCTAssertEqual(
-            TwitchAPIClient.retryAfterSeconds(from: "Thu, 01 Jan 1970 00:00:12 GMT", now: now),
+            TwitchRetryPolicy.retryAfterSeconds(from: "Thu, 01 Jan 1970 00:00:12 GMT", now: now),
             12
         )
+    }
+}
+
+extension MiningReliabilityChaosTests {
+    func testLostClaimReplyConfirmedOnceAcrossBothClaimPaths() async throws {
+        for realtime in [false, true] {
+            let clock = ChaosClock()
+            let client = TwitchAPIClient(
+                authService: authService, clientId: "test-client", session: session,
+                requestCoordinator: TwitchRequestCoordinator(maxRequests: 100, runtimeClock: clock.clock),
+                runtimeClock: clock.clock, retryJitterFactor: { 1 }, persistsCampaignCaches: false
+            )
+            let drops = DropsService(apiClient: client)
+            let account = UUID().uuidString
+            await drops.setAccountId(account)
+            defer { InventoryDiskCache.clear(accountId: account) }
+            let engine = MinerEngine(clientId: "test", tokenStore: InMemoryTokenStore(), runtimeClock: clock.clock)
+            await engine.installClaimFixture(client, drops: drops)
+            let notifications = LockedInt()
+            await engine.setDropClaimedHandler { _ in _ = notifications.increment() }
+            let mutations = LockedInt()
+            let reads = LockedInt()
+            MockURLProtocol.requestHandler = { request in
+                let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+                if request.url?.path == "/integrity" {
+                    return (response, Data(#"{"token":"test","expiration":4102444800000}"#.utf8))
+                }
+                let operation = String(decoding: request.httpBody ?? Data(), as: UTF8.self)
+                if operation.contains("ClaimDropRewards") {
+                    _ = mutations.increment()
+                    throw URLError(.networkConnectionLost)
+                }
+                _ = reads.increment()
+                let claimed = mutations.get() > 0
+                let payload = """
+                {"data":{"currentUser":{"inventory":{"gameEventDrops":[],"dropCampaignsInProgress":[
+                  {"id":"campaign","timeBasedDrops":[{"id":"reward","name":"Reward","requiredMinutesWatched":60,
+                    "self":{"currentMinutesWatched":60,"isClaimed":\(claimed),"dropInstanceID":"instance"}}]}
+                ]}}}}
+                """
+                return (response, Data(payload.utf8))
+            }
+            let event = DropClaimEvent(dropInstanceId: "instance", dropId: "reward", channelId: "42")
+            if realtime {
+                await engine.handleDropClaim(event)
+            } else {
+                let claimed = await engine.claimReadyDrops(forceInventoryRefresh: true)
+                XCTAssertTrue(claimed)
+            }
+            XCTAssertGreaterThan(mutations.get(), 0)
+            XCTAssertGreaterThan(reads.get(), 0)
+            XCTAssertEqual(notifications.get(), 1)
+            let count = mutations.get()
+            await engine.handleDropClaim(event)
+            XCTAssertEqual(mutations.get(), count)
+            XCTAssertEqual(notifications.get(), 1)
+        }
+    }
+}
+
+private extension MinerEngine {
+    func installClaimFixture(_ client: TwitchAPIClient, drops: DropsService) {
+        apiClient = client
+        dropsService = drops
+        claimService = ClaimService(apiClient: client, dropsService: drops, runtimeClock: runtimeClock)
+        allCampaigns = [Campaign(id: "campaign", name: "Week one", game: Game(id: "g", name: "Game"),
+            startDate: Date().addingTimeInterval(-60), endDate: Date().addingTimeInterval(3600),
+            drops: [Drop(id: "reward", name: "Reward", requiredMinutes: 60)], isAccountConnected: true)]
     }
 }

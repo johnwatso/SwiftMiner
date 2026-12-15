@@ -24,15 +24,48 @@ final class WatchSessionManagerTests: XCTestCase {
         await manager.setUserId("12345")
     }
     
-    override func tearDown() {
+    override func tearDown() async throws {
+        await manager.stopWatching()
         MockURLProtocol.stubResponseData = nil
         MockURLProtocol.stubError = nil
         MockURLProtocol.lastRequest = nil
         MockURLProtocol.requestHandler = nil
-        super.tearDown()
+        try await super.tearDown()
     }
 
     // MARK: - Session Management Tests
+
+    func testStopWhileAcquiringPlayback() async throws {
+        let watcher = try XCTUnwrap(manager)
+        let reached = expectation(description: "waiting for playback")
+        let release = DispatchSemaphore(value: 0)
+        let requests = Counter()
+        defer { MockURLProtocol.requestHandler = nil; MockURLProtocol.lastRequest = nil }
+        MockURLProtocol.requestHandler = { request in
+            if requests.next() == 1 {
+                reached.fulfill()
+                let result = release.wait(timeout: .now() + 6)
+                guard result == .success else { throw URLError(.timedOut) }
+            }
+            let body = #"{"data":{"streamPlaybackAccessToken":{"value":"t", "signature":"s"}}}"#
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, Data(body.utf8))
+        }
+        let task = Task {
+            try await watcher.startWatching(channel: Channel(id: "fixture", login: "reviewfixture", displayName: "Fixture"), campaignId: "test")
+        }
+        await fulfillment(of: [reached], timeout: 3)
+        await watcher.stopWatching()
+        let afterStop = await watcher.currentSession
+        XCTAssertNil(afterStop)
+        release.signal()
+        do {
+            _ = try await task.value
+            XCTFail("A stopped watch must not start")
+        } catch is CancellationError {}
+        let late = await watcher.currentSession
+        XCTAssertNil(late?.campaignId, "late completion reactivated watching")
+        await watcher.stopWatching()
+    }
 
     func testReleasingClientDoesNotInvalidateInjectedSession() async throws {
         MockURLProtocol.requestHandler = { request in
@@ -89,6 +122,9 @@ final class WatchSessionManagerTests: XCTestCase {
     }
     
     func testStartWatchingSuccess() async throws {
+        let heartbeat = expectation(description: "First Spade fallback heartbeat")
+        heartbeat.assertForOverFulfill = false
+        await manager.setHeartbeatSentHandler { _ in heartbeat.fulfill() }
         // Mock GQL for playback access token
         let playbackTokenJson = "{\"data\": {\"streamPlaybackAccessToken\": {\"value\": \"test_token\", \"signature\": \"test_sig\"}}}"
         
@@ -122,8 +158,7 @@ final class WatchSessionManagerTests: XCTestCase {
         let isWatching = await manager.isWatching
         XCTAssertEqual(isWatching, true)
         
-        // Wait for at least one heartbeat (interval is 0.1s)
-        try await Task.sleep(nanoseconds: 200_000_000) // 0.2s
+        await fulfillment(of: [heartbeat], timeout: 3)
         
         let watchTime = await manager.totalWatchTime
         XCTAssertGreaterThan(watchTime, 0)
@@ -137,6 +172,9 @@ final class WatchSessionManagerTests: XCTestCase {
     }
 
     func testHeartbeatFallsBackToGQLWhenDirectSpadeFails() async throws {
+        let heartbeat = expectation(description: "First Twitch GQL fallback heartbeat")
+        heartbeat.assertForOverFulfill = false
+        await manager.setHeartbeatSentHandler { _ in heartbeat.fulfill() }
         let playbackTokenJson = #"{"data":{"streamPlaybackAccessToken":{"value":"test_token","signature":"test_sig"}}}"#
 
         MockURLProtocol.requestHandler = { request in
@@ -164,7 +202,7 @@ final class WatchSessionManagerTests: XCTestCase {
         let channel = Channel(id: "ch123", login: "testchannel", displayName: "TestChannel")
         _ = try await manager.startWatching(channel: channel, campaignId: "camp456")
 
-        try await Task.sleep(nanoseconds: 200_000_000)
+        await fulfillment(of: [heartbeat], timeout: 3)
 
         let currentSession = await manager.currentSession
         XCTAssertEqual(currentSession?.lastHeartbeatTransport, "Twitch GQL fallback")
@@ -261,5 +299,123 @@ final class WatchSessionManagerTests: XCTestCase {
         try await manager.resumeWatching()
         let isWatchingResumed = await manager.isWatching
         XCTAssertEqual(isWatchingResumed, true)
+    }
+}
+
+extension WatchSessionManagerTests {
+    func testAuditDeferredPreemptionKeepsWatchingIdentity() async throws {
+        MockURLProtocol.stubResponseData = Data(#"{"data":{"user":{"stream":{"id":"123"}},"channel":{"viewerDropCampaigns":[{"id":"next"}]}}}"#.utf8)
+        let engine = MinerEngine(clientId: "test", tokenStore: InMemoryTokenStore())
+        await engine.auditSetWatchingChannel(apiClient)
+        let candidate = Campaign(id: "next", name: "Next", game: Game(id: "g", name: "Game"),
+            startDate: Date().addingTimeInterval(-60), endDate: Date().addingTimeInterval(86400),
+            drops: [Drop(id: "d", name: "Reward", requiredMinutes: 60)],
+            channels: [Channel(id: "222", login: "auditnext", displayName: "Next")], isAccountConnected: true)
+        let probe = await engine.selectBestChannel(forGameCandidates: [candidate],
+            knownSameGameCampaigns: [candidate], probeOnly: true)
+        let selection = try XCTUnwrap(probe)
+        XCTAssertEqual(selection.channel.id, "222")
+        XCTAssertTrue(MinerEngine.shouldDeferPreemption(remainingMinutesOnActiveDrop: 3, preemptorEndDate: candidate.endDate))
+        let actual = await engine.currentSession?.currentChannelId
+        let displayed = await engine.getStallState().currentChannelId
+        XCTAssertEqual(actual, "111")
+        XCTAssertEqual(displayed, actual)
+    }
+
+    func testAuditExplicitOfflineDoesNotStartWatch() async throws {
+        MockURLProtocol.stubResponseData = Data(#"{"data":{"streamPlaybackAccessToken":{"value":"test","signature":"test"},"user":{"stream":null}}}"#.utf8)
+        let watcher = WatchSessionManager(apiClient: apiClient, urlSession: mockSession, autoClaimPointsEnabled: { false })
+        do {
+            _ = try await watcher.startWatching(channel: Channel(id: "444", login: "auditoffline", displayName: "Offline"),
+                campaignId: "campaign")
+            XCTFail("An offline channel must be rejected")
+        } catch WatchSessionManager.WatchStartError.offline {}
+        let watching = await watcher.isWatching
+        await watcher.stopWatching()
+        XCTAssertFalse(watching, "A successful lookup with stream: null must not publish a watching session")
+    }
+}
+
+private extension MinerEngine {
+    func auditSetWatchingChannel(_ client: TwitchAPIClient) {
+        apiClient = client
+        dropsService = DropsService(apiClient: client)
+        session = MiningSession()
+        session?.currentCampaignId = "active"
+        session?.currentChannelId = "111"
+        currentChannelId = "111"
+        currentChannelName = "Active"
+        currentChannelLogin = "auditactive"
+    }
+}
+
+extension WatchSessionManagerTests {
+    func testAuditWatchingCallbackMatchesSessionUsedByReconciliation() async throws {
+        let campaign = """
+        {"id":"audit-live","name":"Live","startAt":"2020-01-01T00:00:00Z","endAt":"2099-01-01T00:00:00Z",
+         "game":{"id":"111","name":"Live Game"},"self":{"isAccountConnected":true},
+         "timeBasedDrops":[{"id":"live-reward","name":"Pack","requiredMinutesWatched":60}],
+         "allow":{"isEnabled":true,"channels":[{"id":"888","login":"auditlive"}]}}
+        """
+        let body = """
+        {"data":{"currentUser":{"dropCampaigns":[\(campaign)]},
+         "user":{"stream":{"id":"123"},"dropCampaign":\(campaign)},
+         "streamPlaybackAccessToken":{"value":"test","signature":"test"},
+         "channel":{"viewerDropCampaigns":[{"id":"audit-live"}]}}}
+        """
+        MockURLProtocol.stubResponseData = Data(body.utf8)
+        let engine = MinerEngine(clientId: "test", tokenStore: InMemoryTokenStore())
+        let watcher = WatchSessionManager(apiClient: apiClient, urlSession: mockSession, autoClaimPointsEnabled: { false })
+        await engine.auditPrepareLoop(apiClient, watcher: watcher)
+        let ready = expectation(description: "Engine emitted watching")
+        await engine.setStatusChangeHandler { status in
+            if status == .watching { ready.fulfill() }
+        }
+        let loop = Task { await engine.runMiningLoop() }
+        await fulfillment(of: [ready], timeout: 5)
+        let state = await engine.currentSession
+        let watching = await watcher.isWatching
+        loop.cancel()
+        await loop.value
+        await engine.stop()
+        XCTAssertTrue(watching)
+        XCTAssertEqual(state?.currentCampaignId, "audit-live")
+        XCTAssertEqual(state?.status, .watching)
+    }
+}
+
+private extension MinerEngine {
+    func auditPrepareLoop(_ client: TwitchAPIClient, watcher: WatchSessionManager) {
+        apiClient = client
+        dropsService = DropsService(apiClient: client)
+        watchSessionManager = watcher
+        session = MiningSession()
+        isRunning = true
+    }
+}
+
+extension WatchSessionManagerTests {
+    func testOverrideFindsANewCampaignWithoutChangingStreamer() async throws {
+        let engine = MinerEngine(clientId: "test", tokenStore: InMemoryTokenStore())
+        await engine.auditPrepareLoop(apiClient, watcher: manager)
+        await engine.setStreamOverride(login: "fixture")
+        let channel = Channel(id: "888", login: "fixture", displayName: "Fixture")
+        let initial = try await engine.overrideHasEligibleCampaign(on: channel, refresh: false)
+        XCTAssertFalse(initial)
+        let campaign = """
+        {"id":"new-override","name":"New","startAt":"2020-01-01T00:00:00Z","endAt":"2099-01-01T00:00:00Z",
+         "game":{"id":"111","name":"Live Game"},"self":{"isAccountConnected":true},
+         "timeBasedDrops":[{"id":"new-reward","name":"New pack","requiredMinutesWatched":60}]}
+        """
+        let body = """
+        {"data":{"currentUser":{"dropCampaigns":[\(campaign)]},"user":{"dropCampaign":\(campaign)},
+         "channel":{"viewerDropCampaigns":[{"id":"new-override"}]}}}
+        """
+        MockURLProtocol.stubResponseData = Data(body.utf8)
+        let upgraded = try await engine.overrideHasEligibleCampaign(on: channel, refresh: true)
+        let login = await engine.streamOverrideLogin
+        XCTAssertTrue(upgraded)
+        XCTAssertEqual(login, "fixture")
+        await engine.stop()
     }
 }

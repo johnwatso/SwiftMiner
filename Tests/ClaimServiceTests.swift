@@ -382,3 +382,34 @@ private final class ClaimCallbackCounter: @unchecked Sendable {
         return count
     }
 }
+
+extension ClaimServiceTests {
+    func testDelayedClaimConfirmationSurvivesRestartAndRejectsSiblingTier() async {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("claims.json")
+        var history = RepeatClaimGuard(fileURL: file)
+        var later = Progress(id: "later-instance", dropId: "later", dropName: "Pack",
+                             campaignId: "tiers", currentMinutes: 360, requiredMinutes: 360)
+        history.rememberUncertainClaim(later)
+        XCTAssertFalse(history.isSuppressed(later.id))
+        let engine = MinerEngine(clientId: "test", tokenStore: InMemoryTokenStore())
+        await engine._testInstallClaimHistory(file)
+        await engine._testSetClaimCampaign(Campaign(id: "tiers", name: "Tiers", game: Game(id: "g", name: "Game"),
+            startDate: Date().addingTimeInterval(-86400), endDate: Date().addingTimeInterval(86400),
+            drops: [Drop(id: "early", name: "Pack", requiredMinutes: 60, benefitID: "shared"),
+                    Drop(id: "later", name: "Pack", requiredMinutes: 360, benefitID: "shared")]))
+        let counter = ClaimCallbackCounter()
+        await engine.setDropClaimedHandler { _ in counter.increment() }
+        let early = Progress(dropId: "early", campaignId: "tiers", currentMinutes: 60, requiredMinutes: 60, isClaimed: true)
+        await engine._testSyncClaimInventory(InventorySnapshot(accountId: "fixture", benefitIDs: ["shared"],
+            benefitAwardedAt: ["shared": Date()], progress: [early]))
+        XCTAssertEqual(counter.value, 0)
+        later.isClaimed = true
+        let confirmed = InventorySnapshot(accountId: "fixture", benefitIDs: ["shared"], progress: [early, later])
+        await engine._testSyncClaimInventory(confirmed)
+        await engine._testSyncClaimInventory(confirmed)
+        XCTAssertEqual(counter.value, 1)
+        XCTAssertTrue(RepeatClaimGuard(fileURL: file).isSuppressed(later.id))
+    }
+}

@@ -81,6 +81,95 @@ final class EventEmitterServiceTests: XCTestCase {
         XCTAssertEqual(dropArtwork.map { $0["name"] as? String }, ["One", "Two", "Three"])
     }
 
+    private func blockOutboxInserts(_ database: SQLiteManager) async throws {
+        try await database.execute("""
+            CREATE TRIGGER reject_announcement BEFORE INSERT ON event_outbox
+            BEGIN SELECT RAISE(ABORT, 'fixture temporarily rejects writes'); END;
+            """)
+    }
+
+    private func queuedIDs(_ manager: SQLiteManager) async throws -> [String] {
+        try await manager.query { db in
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, "SELECT id FROM event_outbox", -1, &stmt, nil) == SQLITE_OK else {
+                throw CocoaError(.fileReadUnknown)
+            }
+            defer { sqlite3_finalize(stmt) }
+            var ids: [String] = []
+            while sqlite3_step(stmt) == SQLITE_ROW {
+                ids.append(String(cString: sqlite3_column_text(stmt, 0)))
+            }
+            return ids
+        }
+    }
+
+    func testFailedAnnouncementInsertRetriesWithoutANewCampaignSnapshot() async throws {
+        let manager = try await makeOutboxDatabase()
+        try await blockOutboxInserts(manager)
+        let waiting = expectation(description: "Retry scheduled with backoff")
+        let (stream, signal) = AsyncStream<Void>.makeStream()
+        let clock = RuntimeClock(nowNanoseconds: { 0 }, sleepNanoseconds: { delay in
+            XCTAssertEqual(delay, 1_000_000_000)
+            waiting.fulfill()
+            for await _ in stream { break }
+            try Task.checkCancellation()
+        })
+        let emitter = EventEmitterService(manager: manager, clock: clock)
+        let campaign = Campaign(id: "review", name: "Review", game: Game(id: "fake", name: "Test"),
+                                startDate: Date().addingTimeInterval(-100),
+                                endDate: Date().addingTimeInterval(3600), drops: [])
+        let initial = await emitter.emitSwiftMinerCampaignAnnounced(campaign: campaign)
+        XCTAssertEqual(initial, .deferred)
+        await fulfillment(of: [waiting], timeout: 2)
+        let rejected = try await queuedIDs(manager)
+        XCTAssertTrue(rejected.isEmpty)
+        try await manager.execute("DROP TRIGGER reject_announcement;")
+        signal.finish()
+
+        let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+        while try await queuedIDs(manager).isEmpty, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let recovered = try await queuedIDs(manager)
+        XCTAssertEqual(recovered.count, 1)
+        let duplicate = await emitter.emitSwiftMinerCampaignAnnounced(campaign: campaign)
+        XCTAssertEqual(duplicate, .duplicate)
+        let again = try await queuedIDs(manager)
+        XCTAssertEqual(again, recovered)
+    }
+
+    func testDeferredEventSurvivesRelaunchAndReplayAfterSuccessfulInsert() async throws {
+        let manager = try await makeOutboxDatabase()
+        try await blockOutboxInserts(manager)
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let paused = RuntimeClock(nowNanoseconds: { 0 }, sleepNanoseconds: { _ in
+            try await Task.sleep(for: .seconds(60))
+        })
+        do {
+            let emitter = EventEmitterService(manager: manager, pendingFile: file, clock: paused)
+            for _ in 0..<2 {
+                let result = await emitter.emitUserDropClaimed(discordUserId: "fixture", dropId: "one")
+                XCTAssertEqual(result, .deferred)
+            }
+        }
+        let fallback = try Data(contentsOf: file)
+        let events = try JSONDecoder().decode([EventEnvelope].self, from: fallback)
+        XCTAssertEqual(events.count, 1)
+        let id = try XCTUnwrap(events.first?.eventId)
+        try await manager.execute("DROP TRIGGER reject_announcement;")
+        await EventEmitterService(manager: manager, pendingFile: file).resumePendingEvents()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        let recovered = try await queuedIDs(manager)
+        XCTAssertEqual(recovered, [id])
+        // Simulate a crash after commit but before removing the fallback.
+        try fallback.write(to: file)
+        await EventEmitterService(manager: manager, pendingFile: file).resumePendingEvents()
+        let replayed = try await queuedIDs(manager)
+        XCTAssertEqual(replayed, [id])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+    }
+
     func testOutboxPollRecordsQueueDepthAndDeliveryLatency() async throws {
         let databaseURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("SwiftMiner-EventOutboxMetrics-\(UUID().uuidString).sqlite")
@@ -310,6 +399,64 @@ final class EventEmitterServiceTests: XCTestCase {
         XCTAssertEqual(EventOutboxService.retryAfterDelay("Fri, 15 Jan 2027 08:02:00 GMT", now: now), 120)
         XCTAssertNil(EventOutboxService.retryAfterDelay("invalid", now: now))
         XCTAssertNil(EventOutboxService.retryAfterDelay("-1", now: now))
+    }
+
+    func testFailedOutboxClaimPreventsWebhookSend() async throws {
+        let manager = try await makeOutboxDatabase()
+        try await manager.execute("""
+        INSERT INTO event_outbox(id,event_type,payload,status) VALUES('1','system.test','{}','pending');
+        CREATE TRIGGER reject_writes BEFORE UPDATE ON event_outbox BEGIN SELECT RAISE(ABORT, 'write failed'); END;
+        """)
+        let session = makeOutboxSession { _ in
+            XCTFail("No HTTP request should precede a successful claim")
+            throw URLError(.cannotConnectToHost)
+        }
+        let service = makeOutboxService(manager: manager, session: session)
+        await service.pollOnce()
+        try await manager.execute("DROP TRIGGER reject_writes;")
+        await service.pollOnce() // Storage backoff is still active.
+        let snapshot = await PerformanceDiagnostics.shared.snapshot()
+        XCTAssertEqual(snapshot.eventOutbox?.pendingCount, 1)
+    }
+
+    func testLateWebhookCannotFinishANewerDelivery() async throws {
+        let manager = try await makeOutboxDatabase()
+        try await manager.execute("""
+        INSERT INTO event_outbox(id,event_type,payload,status) VALUES('1','system.test','{}','pending');
+        CREATE TRIGGER simulate_reclaim AFTER UPDATE OF status ON event_outbox
+        WHEN NEW.status = 'delivering' BEGIN
+            UPDATE event_outbox SET delivery_id = 'another-attempt' WHERE id = NEW.id;
+        END;
+        """)
+        let session = makeOutboxSession { request in
+            (HTTPURLResponse(url: request.url!, statusCode: 204, httpVersion: nil, headerFields: nil)!, Data())
+        }
+        let service = makeOutboxService(manager: manager, session: session)
+        await service.pollOnce()
+        let snapshot = await PerformanceDiagnostics.shared.snapshot()
+        XCTAssertEqual(snapshot.eventOutbox?.deliveringCount, 1)
+        XCTAssertEqual(snapshot.eventOutbox?.sentCount, 0)
+    }
+
+    func testStoppingAndRestartingOutboxKeepsQueuedEvents() async throws {
+        let manager = try await makeOutboxDatabase()
+        let delivered = expectation(description: "deliver after re-enabling")
+        let session = makeOutboxSession { _ in
+            XCTFail("Delivery must be paused")
+            throw URLError(.cancelled)
+        }
+        let service = makeOutboxService(manager: manager, session: session)
+        await service.start()
+        try await waitForOutboxObservation()
+        await service.stop()
+        await EventEmitterService(manager: manager).emitUserDropClaimed(discordUserId: "user", dropId: "queued")
+        MockURLProtocol.requestHandler = { request in
+            delivered.fulfill()
+            return (HTTPURLResponse(url: request.url!, statusCode: 204, httpVersion: nil, headerFields: nil)!, Data())
+        }
+        await service.start()
+        await fulfillment(of: [delivered], timeout: 3)
+        await service.stop()
     }
 
     private func makeOutboxDatabase() async throws -> SQLiteManager {

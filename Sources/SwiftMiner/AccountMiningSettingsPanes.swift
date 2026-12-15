@@ -197,6 +197,8 @@ struct AccountSettingsAccountRow: View {
     @State private var nickname: String
     @State private var isRemoveHovered = false
     @State private var isConfirmingRemoval = false
+    @State private var removalFailed = false
+    @State private var isRemoving = false
     /// Resolved when the button is pressed, so the dialog cannot change wording mid-display.
     @State private var removalIsIrreplaceable = false
     @State private var isRowHovered = false
@@ -438,6 +440,7 @@ struct AccountSettingsAccountRow: View {
         .buttonStyle(.borderless)
         .foregroundStyle(isRemoveHovered ? .red : .secondary)
         .onHover { isRemoveHovered = $0 }
+        .disabled(isRemoving)
         .help("Remove account")
         .accessibilityLabel("Remove \(miner.username)")
         .alert(
@@ -458,10 +461,20 @@ struct AccountSettingsAccountRow: View {
                 Text("Mining stops and SwiftMiner signs this account out of Twitch. You can add it again later.")
             }
         }
+        .alert("Couldn’t finish removing the account", isPresented: $removalFailed) {
+            Button("Retry") { removeAccount() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Mining stopped, but SwiftMiner couldn’t finish clearing the saved account. Please retry.")
+        }
     }
 
     private func removeAccount() {
-        Task { await navigation.minerManager.removeAccount(minerId: miner.id) }
+        isRemoving = true
+        Task {
+            removalFailed = !(await navigation.minerManager.removeAccount(minerId: miner.id))
+            isRemoving = false
+        }
     }
 
     private func saveNickname() {

@@ -207,52 +207,33 @@ public actor DropsService {
             uniquingKeysWith: Self.preferredProgress
         )
 
-        // Benefit IDs carried by more than one drop. Presence in inventory proves such a
-        // benefit was awarded somewhere; it never proves *this* drop is the one that awarded
-        // it. Counted per drop rather than per campaign because Twitch shares a benefit both
-        // ways: across campaigns (the same charm on each day of an event) and across tiers of
-        // a single campaign (Rainbow Six offering "Esports Pack" at 60, 180 and 360 minutes).
+        // A dated award can identify a missing tier only if exactly one drop could
+        // have received it. Rows still earning cannot be that drop. A confirmed
+        // row remains a possible recipient, even when its siblings are absent.
         var dropsPerBenefit: [String: Set<String>] = [:]
-        for campaign in campaigns {
+        var possibleRecipients: [String: Set<String>] = [:]
+        for campaign in campaigns + snapshot.discoveredCampaigns {
             for drop in campaign.drops {
-                for benefitId in Self.knownBenefitIds(of: drop) {
-                    dropsPerBenefit[benefitId, default: []].insert(drop.id)
+                for benefit in knownBenefitIds(of: drop) where snapshot.benefitIDs.contains(benefit) {
+                    dropsPerBenefit[benefit, default: []].insert(drop.id)
+                    guard let date = snapshot.benefitAwardedAt[benefit],
+                          date >= campaign.startDate, date <= campaign.endDate,
+                          drop.isTimeActive(at: date),
+                          progressByDropId[drop.id]?.isClaimed != false else { continue }
+                    possibleRecipients[benefit, default: []].insert(drop.id)
                 }
             }
         }
-        let ambiguousBenefitIds = Set(dropsPerBenefit.filter { $0.value.count > 1 }.keys)
 
         return campaigns.map { campaign in
             var updated = campaign
             updated.drops = campaign.drops.map { drop in
                 var d = drop
-                // Inventory benefit IDs remain the source of truth for whether a reward was
-                // claimed — the transient `isClaimed` flags in progress dicts are not
-                // trustworthy on their own. What a benefit ID cannot do is say *which*
-                // campaign awarded it, because Twitch reuses one across campaigns: every
-                // match day of an event offering the same charm, every tier of every daily
-                // affiliate campaign. Claiming it once then marked it claimed everywhere, so
-                // each later campaign had nothing left to earn and was dropped from mining
-                // the moment its other reward was claimed. That is how the ALGS Split 2 PL
-                // charm was lost on three consecutive days.
-                //
-                // A shared benefit is therefore resolved per drop instead. Inventory keeps a
-                // record per drop id, and drop ids are unique where benefit IDs are not, so
-                // that record settles it: Rainbow Six's 180- and 360-minute tiers were both
-                // sitting in inventory unclaimed and mid-progress at the moment the
-                // 60-minute tier was claimed. Failing that — Twitch drops a claimed drop from
-                // its in-progress list — the award time identifies the campaign whose window
-                // contains it.
-                //
-                // Anything still unresolved leaves the reward earnable. A redundant claim
-                // attempt is refused harmlessly; a wrong "claimed" forfeits the reward.
-                let knownBenefitIds = Self.knownBenefitIds(of: drop)
-                let claimedFromInventory = knownBenefitIds.contains { benefitId in
-                    guard snapshot.benefitIDs.contains(benefitId) else { return false }
-                    guard ambiguousBenefitIds.contains(benefitId) else { return true }
+                let claimedFromInventory = Self.knownBenefitIds(of: drop).contains { benefit in
+                    guard let drops = dropsPerBenefit[benefit] else { return false }
+                    if drops.count == 1 { return true }
                     if let record = progressByDropId[drop.id] { return record.isClaimed }
-                    guard let awardedAt = snapshot.benefitAwardedAt[benefitId] else { return false }
-                    return awardedAt >= campaign.startDate && awardedAt <= campaign.endDate
+                    return possibleRecipients[benefit] == [drop.id]
                 }
                 d.isClaimed = claimedFromInventory
 

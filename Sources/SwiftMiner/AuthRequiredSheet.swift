@@ -164,6 +164,9 @@ struct AuthRequiredSheet: View {
         .fixedSize(horizontal: false, vertical: true)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: stage)
         .onAppear {
+            loginService.saveSignIn = { [manager = navigation.minerManager, reconnectingMinerId] account in
+                try await manager.saveSignIn(account, reconnectingMinerId: reconnectingMinerId)
+            }
             // SwiftUI may retain the sheet's State from an earlier account flow.
             // Resolve reconnection from the current miner before starting any request.
             if reconnectingMinerId != nil {
@@ -1051,7 +1054,7 @@ struct AuthRequiredSheet: View {
 
         Task {
             do {
-                let savedAccount: Account
+                let login: Account
                 if let reconnectingMinerId {
                     guard let miner = navigation.minerManager.getMiner(id: reconnectingMinerId) else {
                         throw TwitchMinerError.sessionNotStarted
@@ -1068,30 +1071,16 @@ struct AuthRequiredSheet: View {
                         clientId: Settings.shared.resolvedSignInClientId,
                         tokenStore: navigation.minerManager.tokenStore
                     )
-                    if await authService.legacyAndroidSignInIsStillWorking(forUserId: account.id) {
+                    if try await authService.legacyAndroidSignInIsStillWorking(forUserId: account.id) {
                         throw TwitchMinerError.legacySignInProtected(username: account.displayName)
                     }
 
-                    let existing = try await navigation.minerManager.tokenStore.loadAccount(
-                        twitchUserId: account.id
-                    )
-                    savedAccount = Account(
-                        id: account.id,
-                        username: account.username,
-                        nickname: existing?.nickname ?? miner.nickname,
-                        ownerDiscordId: existing?.ownerDiscordId ?? miner.ownerDiscordId,
-                        accessToken: account.accessToken,
-                        refreshToken: account.refreshToken,
-                        tokenExpiry: account.tokenExpiry,
-                        scopes: account.scopes,
-                        isOperator: existing?.isOperator ?? miner.isOperator,
-                        authenticationContext: account.authenticationContext
-                    )
+                    login = account
                 } else {
                     guard !navigation.minerManager.miners.contains(where: { $0.accountId == account.id }) else {
                         throw MinerManager.AccountError.duplicateAccount(username: account.displayName)
                     }
-                    savedAccount = AdditionalAccountSetup.accountForLocalAddition(
+                    login = AdditionalAccountSetup.accountForLocalAddition(
                         account,
                         existingAccountCount: navigation.minerManager.miners.count
                     )
@@ -1100,7 +1089,9 @@ struct AuthRequiredSheet: View {
                 // Browser login differs from device login: the validator deliberately does not
                 // persist anything until both protected Drops queries have succeeded. Save the
                 // complete OAuth + browser context first, then make it visible to the manager.
-                try await navigation.minerManager.tokenStore.save(account: savedAccount)
+                let savedAccount = try await navigation.minerManager.saveSignIn(
+                    login, reconnectingMinerId: reconnectingMinerId
+                )
                 if let clientID = savedAccount.authenticationContext?.clientID {
                     AccountClientRegistry.shared.record(clientID, for: savedAccount.id)
                 }

@@ -276,6 +276,7 @@ final class MinerAttentionTests: XCTestCase {
 
     // MARK: - Dismissal
 
+    #if DEBUG
     /// The banner offers Dismiss only for the two reminders the user is allowed to silence.
     /// Everything else describes a miner that cannot earn until someone acts, so a Dismiss there
     /// would let the reason a miner is idle be hidden — which is what the banner exists to prevent.
@@ -293,6 +294,8 @@ final class MinerAttentionTests: XCTestCase {
             .subscriptionRequired(campaignId: "debug-fake-campaign")
         )
     }
+
+    #endif
 
     func testBlockingStatesOfferNoDismissal() {
         let reAuth = MinerAttentionIssue.resolve(miner: makeMiner(needsAuth: true), events: [])

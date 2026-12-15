@@ -415,26 +415,19 @@ public actor SQLiteAdminLinkingService: AdminLinkingService {
         }
     }
 
-    /// Removes an account row outright.
-    ///
-    /// A silent failure here leaves the account visible to admins and still owned by its Discord
-    /// user after they were told it was gone, so the failure is surfaced in the service log.
-    public func deleteAccountRow(twitchId: String) async {
-        do {
-            try await manager.execute { db in
-                let sql = "DELETE FROM twitch_accounts WHERE twitch_id = ?;"
-                var stmt: OpaquePointer?
-                guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
-                    throw self.dbError(db)
-                }
-                defer { sqlite3_finalize(stmt) }
-                sqlite3_bind_text(stmt, 1, twitchId, -1, SQLITE_TRANSIENT)
-                guard sqlite3_step(stmt) == SQLITE_DONE else {
-                    throw self.dbError(db)
-                }
+    /// Propagate errors so removal can be retried before reporting success.
+    public func deleteAccountRow(twitchId: String) async throws {
+        try await manager.execute { db in
+            let sql = "DELETE FROM twitch_accounts WHERE twitch_id = ?;"
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+                throw self.dbError(db)
             }
-        } catch {
-            print("[SwiftMinerService] Could not delete Twitch account row \(twitchId): \(error.localizedDescription)")
+            defer { sqlite3_finalize(stmt) }
+            sqlite3_bind_text(stmt, 1, twitchId, -1, SQLITE_TRANSIENT)
+            guard sqlite3_step(stmt) == SQLITE_DONE else {
+                throw self.dbError(db)
+            }
         }
     }
 

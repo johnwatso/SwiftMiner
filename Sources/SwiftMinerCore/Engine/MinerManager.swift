@@ -430,9 +430,14 @@ public final class MinerManager {
     /// Data coordinator for multi-miner campaign aggregation
     public let dataCoordinator: MiningDataCoordinator
 
-    /// Whether the manager has been setup (loaded accounts)
-    private var isSetup = false
-    
+    public enum AccountLoadState: Equatable, Sendable {
+        case pending, loading, ready, failed
+    }
+    public private(set) var accountLoadState: AccountLoadState = .pending
+    private var accountLoadTask: Task<Void, Never>?
+    private var startBatchID = UUID()
+    private var staggerDelay: Task<Void, Error>?
+
     /// Track notification preference
     public var showClaimNotifications: Bool = false
     public var avoidDuplicateStreams: Bool = true
@@ -497,7 +502,6 @@ public final class MinerManager {
     static let operationalPresentationInterval: TimeInterval = 1
 
     /// Last start options, used when anti-stall recovery restarts an individual miner.
-    var currentPriorityGames: [String] = []
     var currentExcludedGames: [String] = []
     var currentExcludedGamesByAccount: [String: [String]] = [:]
     var currentStrategy: MiningStrategy = .mineAll
@@ -524,8 +528,19 @@ public final class MinerManager {
     /// identities to storage must not subscribe to `onMinersChanged`, which also carries frequent
     /// health, progress, and log-driven state updates.
     public var onMinerIdentitiesChanged: (@Sendable () -> Void)?
-    /// Fired right after an account has been removed from the manager, with its Twitch ID.
-    public var onAccountRemoved: (@Sendable (String) -> Void)?
+    /// Finish durable cleanup of the mirrored identity before reporting success.
+    public var onAccountRemoved: (@MainActor @Sendable (String) async throws -> Void)?
+    public var onAccountRemovalStarted: (@MainActor (String) -> Void)?
+    public var onAccountRemovalCancelled: (@MainActor (String) -> Void)?
+    private var signInsInProgress: Set<String> = []
+    private var operatorUpdate: Task<Void, Never>?
+    private var startingWorkers: [String: UUID] = [:]
+    private var removalsInProgress: Set<String> = []
+    private var pendingIdentityCleanup: Set<String> = []
+
+    public func isRemovingAccount(minerId: String) -> Bool {
+        removalsInProgress.contains(minerId) || pendingIdentityCleanup.contains(minerId)
+    }
     public var onAggregateProgress: (@Sendable (AggregateProgress) -> Void)?
     public var onLogMessage: (@Sendable (String, String) -> Void)? // (minerId, message)
 
@@ -603,9 +618,7 @@ public final class MinerManager {
 
         for miner in miners {
             let priorityGames = priorityGamesForMiner(miner)
-            if miner.id == miners.first?.id {
-                self.currentPriorityGames = priorityGames
-            }
+            updateMinerStatus(minerId: miner.id, priorityGames: priorityGames)
             let effectiveExcludedGames = excludedGamesForMiner?(miner) ?? excludedGames
             currentExcludedGamesByAccount[miner.accountId] = effectiveExcludedGames
             guard let engine = engines[miner.id] else { continue }
@@ -695,25 +708,33 @@ public final class MinerManager {
     /// Always awaited before `AppModel.setup()` so `miners` is populated when
     /// `isAuthenticated` is first evaluated.
     public func setup() async {
-        guard !isSetup else { return }
-        isSetup = true
-
-        let authService = TwitchAuthService(clientId: clientId, tokenStore: tokenStore)
-        do {
-            let accounts = try await authService.loadAllAccounts()
-            Logger.engine.info("Loading \(accounts.count) saved accounts from store")
-            for account in accounts {
-                do {
-                    try addAccount(account)
-                } catch AccountError.duplicateAccount {
-                    Logger.engine.warning("Skipping duplicate saved account: \(account.username)")
-                } catch {
-                    Logger.engine.error("Failed to add saved account \(account.username): \(error)")
-                }
-            }
-        } catch {
-            Logger.engine.error("Failed to load saved accounts: \(error)")
+        guard accountLoadState != .ready else { return }
+        if let accountLoadTask {
+            await accountLoadTask.value
+            return
         }
+
+        accountLoadState = .loading
+        let load = Task {
+            defer { accountLoadTask = nil }
+            do {
+                let accounts = try await tokenStore.loadAllAccounts()
+                Logger.engine.info("Loading \(accounts.count) saved accounts from store")
+                for account in accounts {
+                    do {
+                        try addAccount(account)
+                    } catch AccountError.duplicateAccount {
+                        continue
+                    }
+                }
+                accountLoadState = .ready
+            } catch {
+                accountLoadState = .failed
+                Logger.engine.error("Failed to load saved accounts: \(error)")
+            }
+        }
+        accountLoadTask = load
+        await load.value
     }
 
     /// Setup and optionally auto-start all miners.
@@ -732,8 +753,8 @@ public final class MinerManager {
         priorityGamesForMiner: ((ManagedMiner) -> [String])? = nil,
         excludedGamesForMiner: ((ManagedMiner) -> [String])? = nil
     ) async {
+        let batch = autoStart ? beginStartBatch() : nil
         await updateIgnoredAccountLinkWarnings(ignoredWarnings)
-        self.currentPriorityGames = priorityGames
         self.currentExcludedGames = excludedGames
         self.currentStrategy = strategy
         self.currentEnableBadgesEmotes = enableBadgesEmotes
@@ -744,39 +765,22 @@ public final class MinerManager {
         self.currentFailoverStreamers = failoverStreamers
         startAntiStallMonitorIfNeeded()
         await setup()
-        if autoStart && !miners.isEmpty {
-            Logger.engine.info("Auto-starting \(miners.count) miner(s) on launch")
-            // Each miner is started in turn, and each start waits on its own token
-            // acquisition and PubSub handshake, so the launch cost is the sum of them.
-            // Timed per miner to show what that sum is made of.
-            let launchStartedAt = Date()
-            // The operator may supply the complete campaign catalogue for TV-session miners.
-            // Start it first so it gets the earliest chance to publish that map before the
-            // other accounts scan, reducing use of the slower live-channel fallback at launch.
-            let launchOrder = miners.filter(\.isOperator) + miners.filter { !$0.isOperator }
-            for miner in launchOrder {
-                let minerStartedAt = Date()
-                try? await startMiner(
-                    minerId: miner.id,
-                    priorityGames: priorityGamesForMiner?(miner) ?? priorityGames,
-                    excludedGames: excludedGamesForMiner?(miner) ?? excludedGames,
-                    strategy: strategy,
-                    enableBadgesEmotes: enableBadgesEmotes,
-                    avoidDuplicateStreams: avoidDuplicateStreams,
-                    antiStallRecoveryEnabled: antiStallRecoveryEnabled,
-                    prioritiseFollowedStreamers: prioritiseFollowedStreamers,
-                    failoverStreamers: failoverStreamers
-                )
-                Logger.engine.info(
-                    "Started \(miner.displayName) in \(MinerEngine.elapsed(since: minerStartedAt))"
-                )
-            }
-            Logger.engine.info(
-                "All \(miners.count) miner(s) started in \(MinerEngine.elapsed(since: launchStartedAt))"
+        guard let batch, accountLoadState == .ready else { return }
+        await runStartBatch(batch, staggered: false) { miner in
+            try await startMiner(
+                minerId: miner.id,
+                priorityGames: priorityGamesForMiner?(miner) ?? priorityGames,
+                excludedGames: excludedGamesForMiner?(miner) ?? excludedGames,
+                strategy: strategy,
+                enableBadgesEmotes: enableBadgesEmotes,
+                avoidDuplicateStreams: avoidDuplicateStreams,
+                antiStallRecoveryEnabled: antiStallRecoveryEnabled,
+                prioritiseFollowedStreamers: prioritiseFollowedStreamers,
+                failoverStreamers: failoverStreamers
             )
         }
     }
-    
+
     // MARK: - Account Management
     
     /// Add a new account to manage
@@ -790,7 +794,7 @@ public final class MinerManager {
         let minerId = UUID().uuidString
         
         // Create engine for this account
-        let engine = MinerEngine(clientId: clientId, autoClaimPointsEnabled: autoClaimPointsEnabled)
+        let engine = MinerEngine(clientId: clientId, tokenStore: tokenStore, autoClaimPointsEnabled: autoClaimPointsEnabled)
         engines[minerId] = engine
         
         let miner = ManagedMiner(
@@ -861,11 +865,31 @@ public final class MinerManager {
         return minerId
     }
 
+    /// Coordinate the final credential write with removal. A reconnect that finished
+    /// after its original miner vanished must not silently add the account back.
+    @discardableResult
+    public func saveSignIn(_ account: Account, reconnectingMinerId: String? = nil) async throws -> Account {
+        if let reconnectingMinerId {
+            guard let miner = getMiner(id: reconnectingMinerId) else { throw TwitchMinerError.sessionNotStarted }
+            guard miner.accountId == account.id else {
+                throw AccountError.reauthenticationAccountMismatch(
+                    expectedUsername: miner.displayName, actualUsername: account.displayName
+                )
+            }
+        }
+        guard !miners.contains(where: { $0.accountId == account.id && isRemovingAccount(minerId: $0.id) }),
+              signInsInProgress.insert(account.id).inserted else { throw TwitchMinerError.sessionNotStarted }
+        defer { signInsInProgress.remove(account.id) }
+        try Task.checkCancellation()
+        let known = miners.contains { $0.accountId == account.id }
+        return try await tokenStore.persistSignIn(account, requiringExisting: known)
+    }
+
     /// Applies freshly-authorised credentials to an existing miner without creating
     /// a duplicate account. The device flow has already persisted the account in
     /// the token store by the time this is called.
     public func replaceAuthentication(for minerId: String, with account: Account) async throws {
-        guard let miner = getMiner(id: minerId), let engine = engines[minerId] else {
+        guard !isRemovingAccount(minerId: minerId), let miner = getMiner(id: minerId), let engine = engines[minerId] else {
             throw TwitchMinerError.sessionNotStarted
         }
         guard miner.accountId == account.id else {
@@ -883,6 +907,7 @@ public final class MinerManager {
             engineSetupTasks.removeValue(forKey: minerId)
         }
 
+        startingWorkers[minerId] = nil
         await engine.stop()
         await supervisor.recordWorkerStop(minerId: minerId)
         await engine.setAccount(account)
@@ -986,28 +1011,62 @@ public final class MinerManager {
         (AccountClientRegistry.shared.clientId(for: accountId) ?? clientId) == TwitchClientIDs.android
     }
 
-    /// Remove an account from management
-    public func removeAccount(minerId: String) async {
-        guard let miner = getMiner(id: minerId) else { return }
-        
-        // Stop the miner if running
+    /// Keep a stopped miner available for retry until both local stores confirm removal.
+    @discardableResult
+    public func removeAccount(minerId: String, revocationSession: URLSession = .shared) async -> Bool {
+        guard let miner = getMiner(id: minerId), !signInsInProgress.contains(miner.accountId),
+              removalsInProgress.insert(minerId).inserted else { return false }
+        defer { removalsInProgress.remove(minerId) }
+
+        if let setup = engineSetupTasks.removeValue(forKey: minerId) {
+            await setup.value
+        }
         await stopMiner(minerId: minerId)
-        
-        // Unregister from data coordinator
-        dataCoordinator.unregisterMiner(minerId: minerId, accountId: miner.accountId)
-        
-        // Remove from persistent store
-        let authService = TwitchAuthService(clientId: clientId, tokenStore: tokenStore)
-        // Best effort: removal must still complete when Twitch is offline, but
-        // revoke the OAuth grant immediately whenever the service is reachable.
-        try? await authService.revokeAccess(for: miner.accountId)
-        try? await authService.logout(accountId: miner.accountId)
-        AccountClientRegistry.shared.remove(accountId: miner.accountId)
-        
-        // Remove from collections. The state store owns a self-perpetuating refresh loop, so
-        // dropping the reference is not enough — an unstopped store keeps polling Twitch for
-        // an account that no longer exists.
-        miner.stateStore?.stop()
+        do {
+            let account: Account?
+            if pendingIdentityCleanup.contains(minerId) {
+                if let replacement = try await tokenStore.loadAccount(twitchUserId: miner.accountId) {
+                    // A new login supersedes the old removal. Rebuild the stopped
+                    // coordinator and state store from the new credentials.
+                    pendingIdentityCleanup.remove(minerId)
+                    onAccountRemovalCancelled?(miner.accountId)
+                    await discardMiner(miner)
+                    try addAccount(replacement)
+                    return false
+                }
+                account = nil
+            } else {
+                account = try await tokenStore.loadAccount(twitchUserId: miner.accountId)
+                onAccountRemovalStarted?(miner.accountId)
+                do {
+                    try await tokenStore.deleteAccount(twitchUserId: miner.accountId)
+                } catch {
+                    onAccountRemovalCancelled?(miner.accountId)
+                    throw error
+                }
+                pendingIdentityCleanup.insert(minerId)
+                getMiner(id: minerId)?.stateStore?.stop()
+                dataCoordinator.unregisterMiner(minerId: minerId, accountId: miner.accountId)
+            }
+            // Begin durable cleanup immediately, even if the revocation request stalls.
+            async let cleanup: Void? = onAccountRemoved?(miner.accountId)
+            if let account {
+                let auth = TwitchAuthService(clientId: clientId, tokenStore: tokenStore, urlSession: revocationSession)
+                try? await auth.revokeAccess(for: account)
+            }
+            AccountClientRegistry.shared.remove(accountId: miner.accountId)
+            _ = try await cleanup
+        } catch {
+            Logger.storage.error("Could not finish removing account \(miner.accountId): \(error.localizedDescription)")
+            return false
+        }
+        pendingIdentityCleanup.remove(minerId)
+        await discardMiner(miner)
+        return true
+    }
+
+    private func discardMiner(_ miner: ManagedMiner) async {
+        let minerId = miner.id
         engines.removeValue(forKey: minerId)
         let removedAccountId = miner.accountId
         currentExcludedGamesByAccount.removeValue(forKey: removedAccountId)
@@ -1018,7 +1077,6 @@ public final class MinerManager {
         onMinersChanged?()
         onMinerCollectionChanged?()
         onMinerIdentitiesChanged?()
-        onAccountRemoved?(removedAccountId)
     }
     
     /// Get a specific miner by ID
@@ -1034,12 +1092,13 @@ public final class MinerManager {
     public func updateMinerNickname(minerId: String, nickname: String?) async {
         guard let index = miners.firstIndex(where: { $0.id == minerId }) else { return }
         let normalized = Account.normalizedNickname(nickname)
+        let accountId = miners[index].accountId
         miners[index].nickname = normalized
 
         do {
-            try await tokenStore.updateNickname(twitchUserId: miners[index].accountId, nickname: normalized)
+            try await tokenStore.updateNickname(twitchUserId: accountId, nickname: normalized)
         } catch {
-            Logger.engine.error("Failed to update nickname for \(miners[index].accountId): \(error)")
+            Logger.engine.error("Failed to update nickname for \(accountId): \(error)")
         }
 
         onMinersChanged?()
@@ -1060,44 +1119,42 @@ public final class MinerManager {
     }
 
     public func updateMinerOperatorStatus(minerId: String, isOperator: Bool) async {
-        guard let index = miners.firstIndex(where: { $0.id == minerId }) else { return }
-        
-        if isOperator {
-            for idx in miners.indices {
-                if miners[idx].id != minerId && miners[idx].isOperator {
-                    miners[idx].isOperator = false
-                    if let engine = engines[miners[idx].id] {
-                        await engine.setSharedCampaignCatalogProvider(false)
-                    }
-                    do {
-                        try await tokenStore.updateOperatorStatus(twitchUserId: miners[idx].accountId, isOperator: false)
-                    } catch {
-                        // The promotion below clears other operators in the store anyway, so this
-                        // rarely diverges — but the row this list is drawn from was already
-                        // changed, and a failure here is the only warning that it did not stick.
-                        Logger.engine.error("Failed to clear operator status for \(miners[idx].accountId): \(error.localizedDescription)")
+        // Serialize Host changes, including the projection back to the engines. Other
+        // actions can add or remove miners at every await, so never retain an array index.
+        let previous = operatorUpdate
+        let task = Task {
+            await previous?.value
+            guard let target = getMiner(id: minerId), !isRemovingAccount(minerId: minerId) else { return }
+            do {
+                try await tokenStore.updateOperatorStatus(twitchUserId: target.accountId, isOperator: isOperator)
+            } catch {
+                Logger.storage.error("Could not save Host selection: \(error.localizedDescription)")
+            }
+            do {
+                let accounts = try await tokenStore.loadAllAccounts()
+                let roles = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0.isOperator) })
+                for miner in miners {
+                    guard let role = roles[miner.accountId], role != miner.isOperator,
+                          !isRemovingAccount(minerId: miner.id),
+                          let index = miners.firstIndex(where: { $0.id == miner.id }) else { continue }
+                    miners[index].isOperator = role
+                    if let engine = engines[miner.id] {
+                        await engine.setSharedCampaignCatalogProvider(role)
+                        if role, getMiner(id: miner.id)?.isRunning == true {
+                            await engine.forceRefresh()
+                        }
                     }
                 }
+                onMinersChanged?()
+                onMinerIdentitiesChanged?()
+            } catch {
+                Logger.storage.error("Could not reload Host selection: \(error.localizedDescription)")
             }
         }
-        
-        miners[index].isOperator = isOperator
-        if let engine = engines[minerId] {
-            await engine.setSharedCampaignCatalogProvider(isOperator)
-            if isOperator, miners[index].isRunning {
-                await engine.forceRefresh()
-            }
-        }
-        do {
-            try await tokenStore.updateOperatorStatus(twitchUserId: miners[index].accountId, isOperator: isOperator)
-        } catch {
-            Logger.engine.error("Failed to update operator status for \(miners[index].accountId): \(error.localizedDescription). The change is shown in the app but was not saved.")
-        }
-        
-        onMinersChanged?()
-        onMinerIdentitiesChanged?()
+        operatorUpdate = task
+        await task.value
     }
-    
+
     /// Get the engine for a specific miner
     public func getEngine(minerId: String) -> MinerEngine? {
         engines[minerId]
@@ -1271,9 +1328,20 @@ public final class MinerManager {
 
     /// Start a specific miner
     public func startMiner(minerId: String, priorityGames: [String], excludedGames: [String], strategy: MiningStrategy, enableBadgesEmotes: Bool = false, showClaimNotifications: Bool = false, avoidDuplicateStreams: Bool = true, antiStallRecoveryEnabled: Bool = true, prioritiseFollowedStreamers: Bool = false, failoverStreamers: [GameFailoverStreamer] = []) async throws {
-        guard let engine = engines[minerId],
+        guard !isRemovingAccount(minerId: minerId), let engine = engines[minerId],
               let miner = getMiner(id: minerId) else {
             throw TwitchMinerError.sessionNotStarted
+        }
+
+        guard startingWorkers[minerId] == nil else { return }
+        let attempt = UUID()
+        startingWorkers[minerId] = attempt
+        defer {
+            if startingWorkers[minerId] == attempt { startingWorkers[minerId] = nil }
+        }
+        func checkAttempt() throws {
+            guard startingWorkers[minerId] == attempt, !isRemovingAccount(minerId: minerId),
+                  engines[minerId] === engine else { throw CancellationError() }
         }
 
         // A start for a miner that is already mining is a no-op, not a failure. The engine
@@ -1284,6 +1352,7 @@ public final class MinerManager {
             return
         }
 
+        try checkAttempt()
         // Surface startup immediately. Engine setup is normally brief, but the UI must
         // never describe a miner waiting here as idle or up to date.
         updateMinerStatus(
@@ -1301,8 +1370,8 @@ public final class MinerManager {
             engineSetupTasks.removeValue(forKey: minerId)
         }
 
+        try checkAttempt()
         // Update notification preference if provided
-        self.currentPriorityGames = priorityGames
         self.currentExcludedGames = excludedGames
         self.currentExcludedGamesByAccount[miner.accountId] = excludedGames
         self.currentStrategy = strategy
@@ -1337,23 +1406,30 @@ public final class MinerManager {
         await dataCoordinator.updateAccountNeedsAuth(accountId: miner.accountId, needsAuth: false)
 
         do {
+            try checkAttempt()
             try await engine.start()
+            try checkAttempt()
             await supervisor.recordWorkerRunning(minerId: minerId)
             await applySupervisorSnapshot(for: minerId)
             await dataCoordinator.updateAccountNeedsAuth(accountId: miner.accountId, needsAuth: false)
-            updateMinerStatus(minerId: minerId, isRunning: true, priorityGames: priorityGames, needsAuth: false)
+            try checkAttempt()
+            updateMinerStatus(minerId: minerId, isRunning: true, needsAuth: false)
         } catch {
+            // Stop or replacement owns the final status of a superseded start.
+            try checkAttempt()
             await supervisor.recordWorkerStop(minerId: minerId, failed: true)
             await applySupervisorSnapshot(for: minerId)
             let needsAuth = Self.requiresManualReauth(for: error)
             await dataCoordinator.updateAccountNeedsAuth(accountId: miner.accountId, needsAuth: needsAuth)
-            updateMinerStatus(minerId: minerId, status: .error, priorityGames: priorityGames, needsAuth: needsAuth)
+            try checkAttempt()
+            updateMinerStatus(minerId: minerId, status: .error, needsAuth: needsAuth)
             throw error
         }
     }
     
     /// Stop a specific miner
     public func stopMiner(minerId: String) async {
+        startingWorkers[minerId] = nil
         guard let engine = engines[minerId],
               let miner = getMiner(id: minerId) else { return }
         
@@ -1365,9 +1441,27 @@ public final class MinerManager {
         updateMinerStatus(minerId: minerId, status: .idle, currentCampaignId: .some(nil), isRunning: false, needsAuth: false)
     }
     
-    /// Start all miners with staggered delays to avoid API rate limiting
-    public func startAll(priorityGames: [String], excludedGames: [String], strategy: MiningStrategy, enableBadgesEmotes: Bool = false, showClaimNotifications: Bool = false, avoidDuplicateStreams: Bool = true, antiStallRecoveryEnabled: Bool = true, prioritiseFollowedStreamers: Bool = false, failoverStreamers: [GameFailoverStreamer] = [], excludedGamesForMiner: ((ManagedMiner) -> [String])? = nil) async {
-        self.currentPriorityGames = priorityGames
+    /// Stagger manual starts. An Overview restart first stops the old workers,
+    /// then starts them sequentially with the same cancellation rules as launch.
+    public func startAll(
+        restart: Bool = false,
+        priorityGames: [String],
+        excludedGames: [String],
+        strategy: MiningStrategy,
+        enableBadgesEmotes: Bool = false,
+        showClaimNotifications: Bool = false,
+        avoidDuplicateStreams: Bool = true,
+        antiStallRecoveryEnabled: Bool = true,
+        prioritiseFollowedStreamers: Bool = false,
+        failoverStreamers: [GameFailoverStreamer] = [],
+        priorityGamesForMiner: ((ManagedMiner) -> [String])? = nil,
+        excludedGamesForMiner: ((ManagedMiner) -> [String])? = nil
+    ) async {
+        let batch = beginStartBatch()
+        if restart {
+            await stopActiveWorkers()
+            guard batch == startBatchID, !Task.isCancelled else { return }
+        }
         self.currentExcludedGames = excludedGames
         self.currentStrategy = strategy
         self.currentEnableBadgesEmotes = enableBadgesEmotes
@@ -1378,24 +1472,10 @@ public final class MinerManager {
         self.failoverStreamers = failoverStreamers
         self.currentFailoverStreamers = failoverStreamers
         startAntiStallMonitorIfNeeded()
-        let notRunning = miners.filter { !$0.isRunning }
-        let notRunningMiners = notRunning.filter(\.isOperator) + notRunning.filter { !$0.isOperator }
-        let totalToStart = notRunningMiners.count
-        
-        for (index, miner) in notRunningMiners.enumerated() {
-            // Stagger starts by 3 seconds between accounts to avoid rate limit bottlenecks
-            if index > 0 {
-                Logger.engine.info("Staggering start for @\(miner.username): waiting 3s to avoid rate limits (\(index)/\(totalToStart))")
-                do {
-                    try await RuntimeClock.continuous.sleep(nanoseconds: 3 * 1_000_000_000)
-                } catch {
-                    return
-                }
-            }
-            
-            try? await startMiner(
-                minerId: miner.id, 
-                priorityGames: priorityGames, 
+        await runStartBatch(batch, staggered: !restart) { miner in
+            try await startMiner(
+                minerId: miner.id,
+                priorityGames: priorityGamesForMiner?(miner) ?? priorityGames,
                 excludedGames: excludedGamesForMiner?(miner) ?? excludedGames,
                 strategy: strategy,
                 enableBadgesEmotes: enableBadgesEmotes,
@@ -1408,9 +1488,54 @@ public final class MinerManager {
         }
     }
     
-    /// Stop all miners
+    /// An individual worker's attempt ID cannot cancel workers that have yet to start.
+    @discardableResult
+    private func beginStartBatch() -> UUID {
+        staggerDelay?.cancel()
+        staggerDelay = nil
+        startBatchID = UUID()
+        return startBatchID
+    }
+
+    private func runStartBatch(
+        _ batch: UUID, staggered: Bool, start: (ManagedMiner) async throws -> Void
+    ) async {
+        // Give the Host the first chance to publish the campaign catalogue.
+        let candidates = miners.filter { !$0.isRunning }
+        let order = candidates.filter(\.isOperator) + candidates.filter { !$0.isOperator }
+        for (index, candidate) in order.enumerated() {
+            guard batch == startBatchID, !Task.isCancelled else { return }
+            if staggered && index > 0 {
+                let delay = Task { try await RuntimeClock.continuous.sleep(nanoseconds: 3_000_000_000) }
+                staggerDelay = delay
+                let result = await withTaskCancellationHandler {
+                    await delay.result
+                } onCancel: {
+                    delay.cancel()
+                }
+                guard batch == startBatchID else { return }
+                staggerDelay = nil
+                guard case .success = result, !Task.isCancelled else { return }
+            }
+            guard let miner = getMiner(id: candidate.id), !miner.isRunning else { continue }
+            let started = Date()
+            do {
+                try await start(miner)
+                Logger.engine.info("Started \(miner.displayName) in \(MinerEngine.elapsed(since: started))")
+            } catch {
+                guard batch == startBatchID, !Task.isCancelled else { return }
+                Logger.engine.error("Failed to start \(miner.displayName): \(error.localizedDescription)")
+            }
+        }
+    }
+
     public func stopAll() async {
-        for miner in miners where miner.isRunning {
+        beginStartBatch()
+        await stopActiveWorkers()
+    }
+
+    private func stopActiveWorkers() async {
+        for miner in miners where miner.isRunning || startingWorkers[miner.id] != nil {
             await stopMiner(minerId: miner.id)
         }
     }

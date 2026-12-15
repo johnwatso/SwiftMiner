@@ -3,17 +3,33 @@
 import Foundation
 
 extension MinerEngine {
+    // Establish the starting point without crediting minutes earned before this watch.
+    func seedWatchProgress(_ campaign: Campaign) {
+        for drop in campaign.earnableDrops {
+            guard let progress = drop.progress else { continue }
+            _ = progressEventTracker.observe(DropProgressObservation(
+                campaignId: campaign.id, dropId: drop.id, dropLabel: drop.name,
+                currentMinutes: progress.currentMinutes, requiredMinutes: drop.requiredMinutes,
+                source: .inventory, observedUptimeNanoseconds: runtimeClock.nowNanoseconds()
+            ))
+        }
+    }
+
     func acknowledgeInventoryProgress(
         _ snapshot: InventorySnapshot,
         campaignId: String,
         context: String,
         publishProgressUpdate: Bool = true
     ) async -> Bool {
+        let generation = watchGeneration
+        guard session == nil || session?.currentCampaignId == campaignId else { return false }
+        let target = allCampaigns.first { $0.id == campaignId }
+        let earnable = Set(target?.earnableDrops.map(\.id) ?? [])
         let mergedCampaigns = DropsService.mergeInventory(snapshot, into: allCampaigns)
         allCampaigns = mergedCampaigns
 
         let currentCampaignProgress = snapshot.progress.filter { progress in
-            progress.campaignId == campaignId && !progress.isClaimed
+            progress.campaignId == campaignId && !progress.isClaimed && earnable.contains(progress.dropId)
         }
 
         var acknowledged = false
@@ -47,13 +63,14 @@ extension MinerEngine {
             noteCampaignProgress(campaignId)
 
             if publishProgressUpdate,
-               let progress = try? await dropsService.getOverallProgress() {
+               let progress = try? await dropsService.getOverallProgress(), generation == watchGeneration {
                 onProgressUpdate?(progress)
             }
         }
 
+        guard generation == watchGeneration else { return false }
         let updatedCandidates = candidateCampaigns(
-            from: mergedCampaigns,
+            from: allCampaigns,
             priorityGames: priorityGames,
             excludedGames: excludedGames,
             strategy: miningStrategy,
@@ -68,10 +85,12 @@ extension MinerEngine {
     /// progress signal advances. Twitch can advance multiple drops in parallel, so updating
     /// only the drop named by PubSub/current-session GQL can leave the rest of the UI stale.
     func refreshCampaignProgress(campaignId: String?, context: String) async {
+        let generation = watchGeneration
         if let campaignId, !campaignId.isEmpty {
             do {
                 let inventoryService = await dropsService.getInventoryService()
                 let snapshot = try await inventoryService.fetchInventory(forceRefresh: true)
+                guard generation == watchGeneration, !Task.isCancelled else { return }
                 onOperationalEvent?(.successfulPoll)
                 onOperationalEvent?(.inventoryRefresh)
                 _ = await acknowledgeInventoryProgress(
@@ -88,7 +107,8 @@ extension MinerEngine {
 
         // Publish once after the merge. This also preserves the prior single-drop update
         // behavior if no campaign ID is available or the forced refresh fails.
-        if let progress = try? await dropsService.getOverallProgress() {
+        if generation == watchGeneration, let progress = try? await dropsService.getOverallProgress(),
+           generation == watchGeneration {
             onProgressUpdate?(progress)
         }
     }
@@ -234,7 +254,9 @@ struct DropProgressUpdateResult: Sendable, Equatable {
 
     var shouldAcknowledgeServerProgress: Bool {
         switch transition {
-        case .progress, .claimable, .claimed:
+        case .progress, .claimable:
+            return reportedEarnedMinutes > 0
+        case .claimed:
             return true
         case .none, .regression:
             return false
@@ -296,13 +318,14 @@ struct DropProgressEventTracker: Sendable {
 
     /// Minutes left on the campaign's most-advanced unclaimed drop, when the
     /// tracker has verified progress and a known requirement for it.
-    func remainingMinutesToNextClaim(campaignId: String) -> Int? {
+    func remainingMinutesToNextClaim(campaignId: String, eligibleIDs: Set<String>? = nil) -> Int? {
         cache.compactMap { key, tracked -> Int? in
             guard key.campaignId == campaignId,
+                  eligibleIDs?.contains(key.dropId) != false,
                   !tracked.isClaimed,
                   tracked.currentMinutes > 0,
-                  let required = tracked.requiredMinutes else { return nil }
-            return max(0, required - tracked.currentMinutes)
+                  let required = tracked.requiredMinutes, required > tracked.currentMinutes else { return nil }
+            return required - tracked.currentMinutes
         }.min()
     }
 

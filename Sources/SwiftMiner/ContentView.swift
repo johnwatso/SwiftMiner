@@ -10,11 +10,27 @@ struct ContentView: View {
 
     var body: some View {
         @Bindable var nav = navigation
-        NavigationSplitView(columnVisibility: $nav.columnVisibility) {
-            SidebarView()
-                .navigationSplitViewColumnWidth(min: 180, ideal: 180, max: 180)
-        } detail: {
-            detailContainer
+        Group {
+            switch navigation.minerManager.accountLoadState {
+            case .pending, .loading:
+                ProgressView("Loading saved accounts…")
+            case .failed:
+                ContentUnavailableView {
+                    Label("Couldn’t load saved accounts", systemImage: "person.crop.circle.badge.exclamationmark")
+                } description: {
+                    Text("Check that your login keychain is unlocked, then try again. Your saved accounts haven’t been removed.")
+                } actions: {
+                    Button("Retry") { Task { await navigation.retryAccountLoad() } }
+                        .keyboardShortcut(.defaultAction)
+                }
+            case .ready:
+                NavigationSplitView(columnVisibility: $nav.columnVisibility) {
+                    SidebarView()
+                        .navigationSplitViewColumnWidth(min: 180, ideal: 180, max: 180)
+                } detail: {
+                    detailContainer
+                }
+            }
         }
         .background(WindowZoomConfigurator())
         .frame(minWidth: 800, minHeight: 600)

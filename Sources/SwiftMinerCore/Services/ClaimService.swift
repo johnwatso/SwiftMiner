@@ -72,6 +72,10 @@ public actor ClaimService {
     /// - Parameter progress: The drop progress to claim
     /// - Returns: ClaimResult with the outcome
     public func claimDrop(_ progress: Progress) async -> ClaimResult {
+        await claimDrop(progress, knownCampaigns: nil)
+    }
+
+    func claimDrop(_ progress: Progress, knownCampaigns: [Campaign]?) async -> ClaimResult {
         // Validate the drop is ready to claim
         guard !progress.isClaimed else {
             return ClaimResult(
@@ -116,7 +120,9 @@ public actor ClaimService {
 
             // Get campaign name for the result
             var campaignName = ""
-            if let dropsService = dropsService {
+            if let knownCampaigns {
+                campaignName = knownCampaigns.first { $0.id == progress.campaignId }?.name ?? ""
+            } else if let dropsService {
                 let campaign = try? await dropsService.getCampaign(id: progress.campaignId)
                 campaignName = campaign?.name ?? ""
             }
@@ -131,7 +137,7 @@ public actor ClaimService {
                 )
             }
 
-            if await confirmClaim(progress) {
+            if await confirmClaim(progress, knownCampaigns: knownCampaigns) {
                 retryStateByDrop[progress.id] = nil
                 return ClaimResult(
                     dropInstanceId: progress.id,
@@ -154,7 +160,7 @@ public actor ClaimService {
             if classification.kind != .authentication,
                classification.kind != .rejected,
                classification.kind != .cancelled,
-               await confirmClaim(progress) {
+               await confirmClaim(progress, knownCampaigns: knownCampaigns) {
                 retryStateByDrop[progress.id] = nil
                 return ClaimResult(
                     dropInstanceId: progress.id,
@@ -259,7 +265,7 @@ public actor ClaimService {
     private static let claimConfirmationAttempts = 3
     private static let claimConfirmationDelayNanoseconds: UInt64 = 2_000_000_000
 
-    private func confirmClaim(_ progress: Progress) async -> Bool {
+    private func confirmClaim(_ progress: Progress, knownCampaigns: [Campaign]?) async -> Bool {
         if let claimConfirmation {
             return await claimConfirmation(progress)
         }
@@ -274,7 +280,7 @@ public actor ClaimService {
                 }
             }
 
-            if await inventoryConfirmsClaim(progress, dropsService: dropsService) {
+            if await inventoryConfirmsClaim(progress, dropsService: dropsService, knownCampaigns: knownCampaigns) {
                 return true
             }
         }
@@ -282,7 +288,7 @@ public actor ClaimService {
         return false
     }
 
-    private func inventoryConfirmsClaim(_ progress: Progress, dropsService: DropsService) async -> Bool {
+    private func inventoryConfirmsClaim(_ progress: Progress, dropsService: DropsService, knownCampaigns: [Campaign]?) async -> Bool {
         do {
             let inventoryService = await dropsService.getInventoryService()
             let result = try await inventoryService.fetchInventoryResult(forceRefresh: true)
@@ -290,18 +296,25 @@ public actor ClaimService {
             if result.snapshot.progress.contains(where: { $0.id == progress.id && $0.isClaimed }) {
                 return true
             }
-
-            guard let campaign = try? await dropsService.getCampaign(id: progress.campaignId),
-                  let drop = campaign.drops.first(where: { $0.id == progress.dropId }) else {
-                return false
-            }
-            let benefitIDs = drop.benefitIds.isEmpty
-                ? (drop.benefitID.isEmpty ? [] : [drop.benefitID])
-                : drop.benefitIds
-            return benefitIDs.contains { result.snapshot.benefitIDs.contains($0) }
+            let campaigns: [Campaign]
+            if let knownCampaigns { campaigns = knownCampaigns }
+            else { campaigns = try await dropsService.fetchCampaigns() }
+            let merged = DropsService.mergeInventory(result.snapshot, into: campaigns, logClaims: false)
+            return Self.confirms(progress, snapshot: result.snapshot, mergedCampaigns: merged)
         } catch {
             return false
         }
+    }
+
+    // Both delayed notifications and immediate retries must use the same tier-aware
+    // inventory verdict. A different instance of the same reward is insufficient.
+    static func confirms(_ progress: Progress, snapshot: InventorySnapshot, mergedCampaigns: [Campaign]) -> Bool {
+        if snapshot.progress.contains(where: { $0.id == progress.id && $0.isClaimed }) { return true }
+        guard !snapshot.progress.contains(where: { $0.dropId == progress.dropId && $0.id != progress.id }) else {
+            return false
+        }
+        return mergedCampaigns.first { $0.id == progress.campaignId }?
+            .drops.contains { $0.id == progress.dropId && $0.isClaimed } == true
     }
 
     /// Claim all claimable drops

@@ -111,6 +111,16 @@ public actor KeychainTokenStore: TokenStore {
         try writeAll(accounts)
     }
 
+    public func persistSignIn(_ login: Account, requiringExisting: Bool) throws -> Account {
+        var accounts = try readAll()
+        let existing = accounts.first { $0.id == login.id }
+        let account = try login.preservingIdentity(of: existing, requiringExisting: requiringExisting)
+        accounts.removeAll { $0.id == login.id }
+        accounts.append(account)
+        try writeAll(accounts)
+        return account
+    }
+
     public func loadAllAccounts() async throws -> [Account] {
         return try readAll()
     }
@@ -119,25 +129,15 @@ public actor KeychainTokenStore: TokenStore {
         return try readAll().first { $0.id == twitchUserId }
     }
 
-    public func updateTokenMaterial(twitchUserId: String, accessToken: String, refreshToken: String?, expiry: Date) async throws {
+    public func updateExistingAccount(twitchUserId: String, change: AccountUpdate) throws -> Account? {
         var accounts = try readAll()
-        guard let index = accounts.firstIndex(where: { $0.id == twitchUserId }) else { return }
-        
-        let existing = accounts[index]
-        let updated = Account(
-            id: existing.id,
-            username: existing.username,
-            nickname: existing.nickname,
-            ownerDiscordId: existing.ownerDiscordId,
-            accessToken: accessToken,
-            refreshToken: refreshToken ?? existing.refreshToken,
-            tokenExpiry: expiry,
-            scopes: existing.scopes,
-            isOperator: existing.isOperator,
-            authenticationContext: existing.authenticationContext
-        )
-        accounts[index] = updated
-        try writeAll(accounts)
+        guard let index = accounts.firstIndex(where: { $0.id == twitchUserId }) else { return nil }
+        let updated = change.applying(to: accounts[index])
+        if updated != accounts[index] {
+            accounts[index] = updated
+            try writeAll(accounts)
+        }
+        return updated
     }
 
     public func updateNickname(twitchUserId: String, nickname: String?) async throws {
@@ -162,6 +162,7 @@ public actor KeychainTokenStore: TokenStore {
 
     public func updateOperatorStatus(twitchUserId: String, isOperator: Bool) async throws {
         var accounts = try readAll()
+        guard let index = accounts.firstIndex(where: { $0.id == twitchUserId }) else { return }
         if isOperator {
             for idx in accounts.indices {
                 if accounts[idx].id != twitchUserId && accounts[idx].isOperator {
@@ -180,10 +181,6 @@ public actor KeychainTokenStore: TokenStore {
                     )
                 }
             }
-        }
-        guard let index = accounts.firstIndex(where: { $0.id == twitchUserId }) else {
-            try writeAll(accounts)
-            return
         }
         let existing = accounts[index]
         accounts[index] = Account(

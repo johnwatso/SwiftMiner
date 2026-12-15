@@ -53,6 +53,16 @@ struct RepeatClaimGuard {
         inFlight.remove(instanceId)
     }
 
+    // A lost reply may be followed by a much later inventory update. Keep it
+    // eligible for confirmation without spending an accepted-claim retry.
+    mutating func rememberUncertainClaim(_ progress: Progress) {
+        guard entries[progress.id]?.progress == nil else { return }
+        var entry = entries[progress.id] ?? Entry()
+        entry.progress = progress
+        entries[progress.id] = entry
+        persist()
+    }
+
     mutating func recordAcceptedClaim(_ instanceId: String, progress: Progress? = nil, accountConnected: Bool? = nil) {
         var entry = entries[instanceId] ?? Entry()
         entry.attempts += 1
@@ -185,26 +195,8 @@ extension MinerEngine {
             }
 
             for progress in claimable {
-                guard repeatClaimGuard.beginClaim(progress.id) else { continue }
-                defer { repeatClaimGuard.endClaim(progress.id) }
-                let result = await claimService.claimDrop(progress)
-                if result.success {
-                    repeatClaimGuard.recordAcceptedClaim(
-                        progress.id,
-                        progress: progress,
-                        accountConnected: allCampaigns.first { $0.id == progress.campaignId }?.isAccountConnected
-                    )
-                    didClaimAnyDrop = true
-                    if result.confirmedByInventory {
-                        await reportConfirmedClaim(progress)
-                    } else {
-                        log("Claim accepted for drop: \(result.dropName); awaiting inventory confirmation")
-                    }
-                } else {
-                    let reason = result.error.map { " (\($0))" } ?? ""
-                    let retry = result.retryAfter.map { " — retry in \(Int($0))s" } ?? ""
-                    log("Warning: Drop claim returned not-success for \(progress.dropName)\(reason)\(retry)")
-                }
+                guard let result = await attemptClaim(progress) else { continue }
+                if result.success { didClaimAnyDrop = true }
 
                 // Small delay between claims
                 do {
@@ -228,6 +220,32 @@ extension MinerEngine {
         return didClaimAnyDrop
     }
 
+    /// One in-flight guard and retry policy for polling and real-time claims.
+    func attemptClaim(_ progress: Progress) async -> ClaimResult? {
+        guard repeatClaimGuard.beginClaim(progress.id) else { return nil }
+        defer { repeatClaimGuard.endClaim(progress.id) }
+        let result = await claimService.claimDrop(progress, knownCampaigns: allCampaigns)
+        if result.success {
+            repeatClaimGuard.recordAcceptedClaim(
+                progress.id, progress: progress,
+                accountConnected: allCampaigns.first { $0.id == progress.campaignId }?.isAccountConnected
+            )
+            if result.confirmedByInventory {
+                await reportConfirmedClaim(progress)
+            } else {
+                log("Claim accepted for drop: \(result.dropName); awaiting inventory confirmation")
+            }
+        } else {
+            if result.failureKind == .transient || result.failureKind == .unknown {
+                repeatClaimGuard.rememberUncertainClaim(progress)
+            }
+            let reason = result.error.map { " (\($0))" } ?? ""
+            let retry = result.retryAfter.map { " — retry in \(Int($0))s" } ?? ""
+            log("Warning: Drop claim returned not-success for \(progress.dropName)\(reason)\(retry)")
+        }
+        return result
+    }
+
     func configureClaimHistory() {
         guard let accountId = currentAccount?.id, repeatClaimGuardAccountId != accountId else { return }
         repeatClaimGuard = RepeatClaimGuard(fileURL: RepeatClaimGuard.fileURL(accountId: accountId))
@@ -237,10 +255,7 @@ extension MinerEngine {
     /// Only pending attempts are counted here, never historical rewards discovered on login.
     func confirmPendingClaims(in snapshot: InventorySnapshot) async {
         for progress in repeatClaimGuard.pendingClaims {
-            let inventoryConfirms = snapshot.progress.contains { $0.id == progress.id && $0.isClaimed }
-            let campaignConfirms = allCampaigns.first { $0.id == progress.campaignId }?
-                .drops.contains { $0.id == progress.dropId && $0.isClaimed } == true
-            if inventoryConfirms || campaignConfirms {
+            if ClaimService.confirms(progress, snapshot: snapshot, mergedCampaigns: allCampaigns) {
                 await reportConfirmedClaim(progress)
             }
         }

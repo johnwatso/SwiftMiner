@@ -29,6 +29,13 @@ public actor KeychainAccountStore: TokenStore {
         try upsert(account)
     }
 
+    public func persistSignIn(_ login: Account, requiringExisting: Bool) throws -> Account {
+        let existing = try read(twitchUserId: login.id)
+        let account = try login.preservingIdentity(of: existing, requiringExisting: requiringExisting)
+        try upsert(account, allowInsert: existing == nil)
+        return account
+    }
+
     public func loadAllAccounts() async throws -> [Account] {
         try readAll()
     }
@@ -37,20 +44,17 @@ public actor KeychainAccountStore: TokenStore {
         try read(twitchUserId: twitchUserId)
     }
 
-    public func updateTokenMaterial(twitchUserId: String, accessToken: String, refreshToken: String?, expiry: Date) async throws {
-        guard let existing = try read(twitchUserId: twitchUserId) else { return }
-        try upsert(Account(
-            id: existing.id,
-            username: existing.username,
-            nickname: existing.nickname,
-            ownerDiscordId: existing.ownerDiscordId,
-            accessToken: accessToken,
-            refreshToken: refreshToken ?? existing.refreshToken,
-            tokenExpiry: expiry,
-            scopes: existing.scopes,
-            isOperator: existing.isOperator,
-            authenticationContext: existing.authenticationContext
-        ))
+    public func updateExistingAccount(twitchUserId: String, change: AccountUpdate) throws -> Account? {
+        guard let existing = try read(twitchUserId: twitchUserId) else { return nil }
+        let updated = change.applying(to: existing)
+        guard updated != existing else { return existing }
+        // Do not fall back to SecItemAdd if a deletion won the race.
+        let data = try encoder.encode(updated)
+        let status = SecItemUpdate(itemQuery(twitchUserId: twitchUserId) as CFDictionary,
+                                   [kSecValueData as String: data] as CFDictionary)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess else { throw keychainError(status, operation: "update") }
+        return updated
     }
 
     public func updateNickname(twitchUserId: String, nickname: String?) async throws {
@@ -70,14 +74,20 @@ public actor KeychainAccountStore: TokenStore {
     }
 
     public func updateOperatorStatus(twitchUserId: String, isOperator: Bool) async throws {
-        // Preserve the single-operator-app-wide invariant: clear any other operator first.
-        if isOperator {
-            for account in try readAll() where account.id != twitchUserId && account.isOperator {
-                try upsert(account.withOperator(false))
+        guard let target = try read(twitchUserId: twitchUserId) else { return }
+        // Keychain has no multi-item transaction. Restore the previous Host if
+        // promotion fails, and let the caller reconcile with the persisted roles.
+        let previous = isOperator ? try readAll().filter { $0.id != twitchUserId && $0.isOperator } : []
+        do {
+            for account in previous { try upsert(account.withOperator(false)) }
+            try upsert(target.withOperator(isOperator))
+        } catch {
+            for account in previous {
+                do { try upsert(account) }
+                catch { Logger.storage.error("Failed to restore previous Host: \(error.localizedDescription)") }
             }
+            throw error
         }
-        guard let existing = try read(twitchUserId: twitchUserId) else { return }
-        try upsert(existing.withOperator(isOperator))
     }
 
     public func deleteAccount(twitchUserId: String) async throws {
@@ -89,7 +99,7 @@ public actor KeychainAccountStore: TokenStore {
 
     // MARK: - Synchronous Keychain helpers
 
-    private func upsert(_ account: Account) throws {
+    private func upsert(_ account: Account, allowInsert: Bool = true) throws {
         let data = try encoder.encode(account)
         let query = itemQuery(twitchUserId: account.id)
 
@@ -99,6 +109,7 @@ public actor KeychainAccountStore: TokenStore {
             throw keychainError(updateStatus, operation: "update")
         }
 
+        guard allowInsert else { throw TwitchMinerError.sessionNotStarted }
         var add = query
         add[kSecValueData as String] = data
         add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
@@ -117,7 +128,7 @@ public actor KeychainAccountStore: TokenStore {
         let status = SecItemCopyMatching(query as CFDictionary, &result)
         if status == errSecItemNotFound { return nil }
         guard status == errSecSuccess else { throw keychainError(status, operation: "load") }
-        guard let data = result as? Data else { return nil }
+        guard let data = result as? Data else { throw keychainError(errSecDecode, operation: "load") }
         return try decoder.decode(Account.self, from: data)
     }
 
@@ -137,8 +148,13 @@ public actor KeychainAccountStore: TokenStore {
         let status = SecItemCopyMatching(query as CFDictionary, &result)
         if status == errSecItemNotFound { return [] }
         guard status == errSecSuccess else { throw keychainError(status, operation: "load") }
-        guard let items = result as? [[String: Any]] else { return [] }
-        return items.compactMap { $0[kSecAttrAccount as String] as? String }
+        guard let items = result as? [[String: Any]] else { throw keychainError(errSecDecode, operation: "load") }
+        return try items.map { item in
+            guard let id = item[kSecAttrAccount as String] as? String else {
+                throw keychainError(errSecDecode, operation: "load")
+            }
+            return id
+        }
     }
 
     private func baseQuery() -> [String: Any] {

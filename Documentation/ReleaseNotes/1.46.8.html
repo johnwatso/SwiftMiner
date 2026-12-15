@@ -26,8 +26,32 @@
 <body>
   <main>
     <h1>SwiftMiner 1.46.8</h1>
-    <p class="meta">Version 1.46.8 &middot; Build 2026121310 &middot; Updated 13 December 2026</p>
+    <p class="meta">Version 1.46.8 &middot; Build 2026121517 &middot; Updated 15 December 2026</p>
     <p class="intro">SwiftMiner 1.46.8 improves automatic stream selection and reward tracking for team events such as Rust Twitch Rivals.</p>
+
+    <section>
+      <h2>Mining and reward tracking</h2>
+      <ul>
+        <li>When several reward tiers share a name and benefit, claiming one keeps the others available. SwiftMiner checks inventory if Twitch loses a claim response.</li>
+        <li>Miners recheck inventory after five quiet minutes. Previously earned time and progress on another campaign no longer hide a stalled watch.</li>
+        <li>Stream selection skips confirmed offline channels and respects your selected games. Switching decisions use rewards you can still earn, and checking another stream keeps the current channel visible.</li>
+        <li>A stream override now picks up new campaigns while you keep watching the same streamer.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>Account reliability</h2>
+      <ul>
+        <li>Interrupted transfers to Keychain resume without replacing newer sign-ins. SwiftMiner checks that every account is present before offering to delete the backup.</li>
+        <li>Changing the Host keeps the selected account even if another account leaves during the change. Retrying removal protects a newer sign-in.</li>
+        <li>If SwiftMiner can’t read your saved accounts at launch, you can retry without reopening the app.</li>
+        <li>Stop All now cancels miners still waiting to start, including during launch and Overview restarts. Delayed playback responses can no longer restart a stopped watch.</li>
+        <li>SwiftMiner retries notifications it couldn’t save and checks each queued webhook before sending. Turning off Discord integration pauses queued deliveries.</li>
+        <li>Reward dates and counts stay available when you reconnect an account.</li>
+        <li>Reconnecting or refreshing a sign-in keeps your latest nickname, Discord link and Host selection.</li>
+        <li>If removing an account fails, SwiftMiner lets you retry. Restarting miners also respects each account’s choice to use or skip shared game priorities.</li>
+      </ul>
+    </section>
 
     <section>
       <h2>🐝 Bug fixes</h2>

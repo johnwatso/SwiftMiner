@@ -267,21 +267,14 @@ final class OperatorSessionRenewalCoordinator {
             cookieExpiresAt: issuance.cookieExpiresAt,
             generation: latestBrowser.generation + 1
         )
-        let updatedAccount = Account(
-            id: latest.id,
-            username: latest.username,
-            nickname: latest.nickname,
-            ownerDiscordId: latest.ownerDiscordId,
-            accessToken: latest.accessToken,
-            refreshToken: latest.refreshToken,
-            tokenExpiry: latest.tokenExpiry,
-            scopes: latest.scopes,
-            isOperator: true,
-            authenticationContext: .browser(renewedBrowser)
-        )
-
         try Task.checkCancellation()
-        try await minerManager.tokenStore.save(account: updatedAccount)
+        guard let updatedAccount = try await minerManager.tokenStore.updateExistingAccount(
+            twitchUserId: latest.id,
+            change: .browserRenewal(accessToken: latest.accessToken, previous: latestBrowser, renewed: renewedBrowser)
+        ), updatedAccount.authenticationContext == .browser(renewedBrowser), updatedAccount.isOperator else {
+            reachedOutcome = true
+            return .superseded
+        }
         if let miner = minerManager.miners.first(where: { $0.accountId == latest.id }),
            let engine = minerManager.getEngine(minerId: miner.id) {
             await engine.setAccount(updatedAccount)

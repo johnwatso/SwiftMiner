@@ -13,63 +13,50 @@ extension MinerEngine {
     // MARK: - Event Handlers
 
     func handleDropProgress(_ event: DropProgressEvent) async {
-        let campaignId = session?.currentCampaignId
-        let observation = DropProgressObservation(
-            campaignId: campaignId,
-            dropId: event.dropId,
-            dropLabel: dropLabel(for: event.dropId, campaignId: campaignId),
-            currentMinutes: event.currentMinutes,
-            requiredMinutes: event.requiredMinutes,
-            source: .pubSub
-        )
-        let result = observeDropProgress(observation)
-        tracePubSub(
-            "drop-progress drop=\(event.dropId) rawCurrent=\(event.currentMinutes) parsedCurrent=\(event.currentMinutes) " +
-            "previous=\(result.previousMinutes.map(String.init) ?? "nil") transition=\(result.transition.traceDescription)"
-        )
-
-        guard result.shouldAcknowledgeServerProgress else {
-            return
-        }
-
-        if let message = formatProgressTransition(result.transition) {
-            log(message)
-        }
-
-        // Reset local estimation only when server progress actually advanced.
-        extraMinutesWatched = 0
-        resetProgressStallClock()
-        noteCampaignProgress(campaignId)
-
-        await refreshCampaignProgress(
-            campaignId: campaignId,
-            context: "PubSub progress"
-        )
+        await applyProgress(dropId: event.dropId, minutes: event.currentMinutes,
+                            required: event.requiredMinutes, source: .pubSub)
     }
 
-    /// Applies a current-session GQL sample on the same ordered consumer as PubSub. The network
-    /// request that obtained it may run concurrently with watching, but the stateful observation
-    /// and campaign-wide refresh must not.
     func handleGQLProgress(_ observation: DropProgressObservation) async {
-        let result = observeDropProgress(observation)
-        traceGQL(
-            "DropCurrentSessionContext drop=\(observation.dropId) parsedCurrent=\(observation.currentMinutes) " +
-            "previous=\(result.previousMinutes.map(String.init) ?? "nil") transition=\(result.transition.traceDescription)"
-        )
+        guard observation.campaignId == session?.currentCampaignId else { return }
+        await applyProgress(dropId: observation.dropId, minutes: observation.currentMinutes,
+                            required: observation.requiredMinutes, source: .gqlPoll)
+    }
 
-        guard result.shouldAcknowledgeServerProgress else { return }
+    // Drop events are user-scoped. A parallel campaign may advance without the
+    // selected drop moving at all. Never credit an ambiguous ID to this watch.
+    func progressOwner(of dropId: String) -> Campaign? {
+        let owners = allCampaigns.filter { $0.drops.contains { $0.id == dropId } }
+        return owners.count == 1 ? owners.first : nil
+    }
 
-        if let message = formatProgressTransition(result.transition) {
-            log(message)
+    private func applyProgress(dropId: String, minutes: Int, required: Int?, source: DropProgressSource) async {
+        guard let target = session?.currentCampaignId, !streamOverrideWatchOnly else { return }
+        guard let owner = progressOwner(of: dropId) else {
+            await refreshCampaignProgress(campaignId: target, context: "unresolved progress event")
+            return
         }
-
+        let observation = DropProgressObservation(
+            campaignId: owner.id, dropId: dropId, dropLabel: dropLabel(for: dropId, campaignId: owner.id),
+            currentMinutes: minutes, requiredMinutes: required, source: source,
+            observedUptimeNanoseconds: runtimeClock.nowNanoseconds()
+        )
+        guard owner.id == target, owner.earnableDrops.contains(where: { $0.id == dropId }) else {
+            // Keep parallel progress separate from the active watch's health and ledger.
+            let parallel = progressEventTracker.observe(observation)
+            if case .claimable = parallel.transition { pendingClaimableDrop = true }
+            return
+        }
+        let result = observeDropProgress(observation)
+        let detail = "drop=\(dropId) parsedCurrent=\(minutes) transition=\(result.transition.traceDescription)"
+        if source == .pubSub { tracePubSub("drop-progress \(detail)") }
+        else { traceGQL("DropCurrentSessionContext \(detail)") }
+        guard result.shouldAcknowledgeServerProgress else { return }
+        if let message = formatProgressTransition(result.transition) { log(message) }
         extraMinutesWatched = 0
         resetProgressStallClock()
-        noteCampaignProgress(observation.campaignId)
-        await refreshCampaignProgress(
-            campaignId: observation.campaignId,
-            context: "current-session progress"
-        )
+        noteCampaignProgress(target)
+        await refreshCampaignProgress(campaignId: target, context: "\(source) progress")
     }
 
     func handleDropClaim(_ event: DropClaimEvent) async {
@@ -83,37 +70,21 @@ extension MinerEngine {
             return
         }
         repeatClaimGuard.allowRetryAfterLinking(event.dropInstanceId, accountConnected: campaign?.isAccountConnected)
-        guard repeatClaimGuard.beginClaim(event.dropInstanceId) else { return }
-        defer { repeatClaimGuard.endClaim(event.dropInstanceId) }
-
+        let drop = campaign?.drops.first { $0.id == event.dropId }
+        let progress = Progress(
+            id: event.dropInstanceId, dropId: event.dropId,
+            dropName: dropLabel(for: event.dropId, campaignId: campaignId),
+            campaignId: campaignId ?? "", currentMinutes: drop?.requiredMinutes ?? 0,
+            requiredMinutes: drop?.requiredMinutes ?? 0
+        )
+        guard let result = await attemptClaim(progress), result.success else { return }
         do {
-            let response = try await apiClient.claimDrop(
-                dropInstanceId: event.dropInstanceId,
-                dropId: event.dropId
-            )
-            if ClaimService.successfulClaimStatuses.contains(response.status.uppercased()) {
-                let drop = campaign?.drops.first { $0.id == event.dropId }
-                let progress = Progress(
-                    id: event.dropInstanceId,
-                    dropId: event.dropId,
-                    dropName: dropLabel(for: event.dropId, campaignId: campaignId),
-                    campaignId: campaignId ?? "",
-                    currentMinutes: drop?.requiredMinutes ?? 0,
-                    requiredMinutes: drop?.requiredMinutes ?? 0
-                )
-                repeatClaimGuard.recordAcceptedClaim(
-                    event.dropInstanceId, progress: progress, accountConnected: campaign?.isAccountConnected
-                )
-                log("Claim accepted from PubSub: \(event.dropInstanceId); awaiting inventory confirmation")
-                let inventoryService = await dropsService.getInventoryService()
-                let snapshot = try await inventoryService.fetchInventory(forceRefresh: true)
-                syncCampaigns(with: snapshot)
-                await confirmPendingClaims(in: snapshot)
-            } else {
-                log("Warning: Drop claim returned status: \(response.status)")
-            }
+            let inventory = await dropsService.getInventoryService()
+            let snapshot = try await inventory.fetchInventory(forceRefresh: true)
+            syncCampaigns(with: snapshot)
+            await confirmPendingClaims(in: snapshot)
         } catch {
-            log("Failed to auto-claim drop: \(error.localizedDescription)")
+            log("Could not refresh inventory after real-time claim: \(error.localizedDescription)")
         }
     }
 
@@ -377,6 +348,7 @@ extension MinerEngine {
     }
 
     func cleanupActiveWatchSession(clearTarget: Bool) async {
+        watchGeneration &+= 1
         let channelId = session?.currentChannelId
 
         await watchSessionManager.stopWatching()

@@ -18,6 +18,12 @@ public actor InMemoryTokenStore: TokenStore {
         accountsByID[account.id] = account
     }
 
+    public func persistSignIn(_ login: Account, requiringExisting: Bool) throws -> Account {
+        let account = try login.preservingIdentity(of: accountsByID[login.id], requiringExisting: requiringExisting)
+        save(account: account)
+        return account
+    }
+
     public func loadAllAccounts() -> [Account] {
         accountsByID.values.sorted { $0.id < $1.id }
     }
@@ -26,19 +32,11 @@ public actor InMemoryTokenStore: TokenStore {
         accountsByID[twitchUserId]
     }
 
-    public func updateTokenMaterial(
-        twitchUserId: String,
-        accessToken: String,
-        refreshToken: String?,
-        expiry: Date
-    ) {
-        guard let existing = accountsByID[twitchUserId] else { return }
-        accountsByID[twitchUserId] = copy(
-            existing,
-            accessToken: accessToken,
-            refreshToken: refreshToken ?? existing.refreshToken,
-            tokenExpiry: expiry
-        )
+    public func updateExistingAccount(twitchUserId: String, change: AccountUpdate) -> Account? {
+        guard let existing = accountsByID[twitchUserId] else { return nil }
+        let updated = change.applying(to: existing)
+        accountsByID[twitchUserId] = updated
+        return updated
     }
 
     public func updateNickname(twitchUserId: String, nickname: String?) {
@@ -75,24 +73,17 @@ public actor InMemoryTokenStore: TokenStore {
         }
     }
 
-    private func copy(
-        _ account: Account,
-        nickname: String? = nil,
-        accessToken: String? = nil,
-        refreshToken: String? = nil,
-        tokenExpiry: Date? = nil,
-        isOperator: Bool? = nil
-    ) -> Account {
+    private func copy(_ account: Account, isOperator: Bool) -> Account {
         Account(
             id: account.id,
             username: account.username,
-            nickname: nickname ?? account.nickname,
+            nickname: account.nickname,
             ownerDiscordId: account.ownerDiscordId,
-            accessToken: accessToken ?? account.accessToken,
-            refreshToken: refreshToken ?? account.refreshToken,
-            tokenExpiry: tokenExpiry ?? account.tokenExpiry,
+            accessToken: account.accessToken,
+            refreshToken: account.refreshToken,
+            tokenExpiry: account.tokenExpiry,
             scopes: account.scopes,
-            isOperator: isOperator ?? account.isOperator,
+            isOperator: isOperator,
             authenticationContext: account.authenticationContext
         )
     }

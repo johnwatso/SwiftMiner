@@ -1,6 +1,7 @@
 import Foundation
 import Security
 import SwiftMinerService
+import SwiftMinerCore
 
 // Optional self-service browser dashboard. Independent of SwiftBot — it only needs a Discord
 // OAuth app (for sign-in) and a public origin. Disabled by default; the in-process HTTP server
@@ -248,6 +249,9 @@ extension Settings {
         Self.read("webDashboardLocalSessionVersion", default: "")
     }
 
+    // Hosted tests reset the default "admin" account before and after each case.
+    // Keep both test configurations out of the app's real credential namespace.
+    private(set) static var testDashboardPasswords: [String: String] = [:]
     private static let webDashboardLocalPasswordService = "com.swiftminer.app.web-dashboard.local-password"
     #if DEBUG
     private static let debugWebDashboardLocalPasswordPrefix = "SwiftMinerDebugWebDashboardLocalPassword."
@@ -333,6 +337,7 @@ extension Settings {
     private static func readWebDashboardLocalPassword(username: String) -> String? {
         let cleanUsername = username.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanUsername.isEmpty else { return nil }
+        if SwiftMinerRuntime.isRunningTests { return testDashboardPasswords[cleanUsername] }
 
         #if DEBUG
         return appStorageStore.string(forKey: debugWebDashboardLocalPasswordKey(username: cleanUsername))
@@ -349,6 +354,10 @@ extension Settings {
     }
 
     private static func writeWebDashboardLocalPassword(_ password: String, username: String) throws {
+        if SwiftMinerRuntime.isRunningTests {
+            testDashboardPasswords[username] = password
+            return
+        }
         #if DEBUG
         appStorageStore.set(password, forKey: debugWebDashboardLocalPasswordKey(username: username))
         #else
@@ -375,6 +384,10 @@ extension Settings {
     private static func deleteWebDashboardLocalPassword(username: String) {
         let cleanUsername = username.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanUsername.isEmpty else { return }
+        if SwiftMinerRuntime.isRunningTests {
+            testDashboardPasswords[cleanUsername] = nil
+            return
+        }
         #if DEBUG
         appStorageStore.removeObject(forKey: debugWebDashboardLocalPasswordKey(username: cleanUsername))
         #else

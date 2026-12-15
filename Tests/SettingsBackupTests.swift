@@ -169,7 +169,17 @@ final class SettingsBackupTests: XCTestCase {
         XCTAssertTrue(settings.webDashboardDiscordOAuthEnabled)
     }
 
+    func testHostedPasswordResetUsesOnlyTheInMemoryStore() throws {
+        XCTAssertTrue(SwiftMinerRuntime.isRunningTests)
+        try settings.saveWebDashboardLocalPassword("fixture", username: "admin")
+        XCTAssertEqual(Settings.testDashboardPasswords["admin"], "fixture")
+        settings.resetToDefaults()
+        XCTAssertNil(Settings.testDashboardPasswords["admin"])
+        XCTAssertNil(settings.webDashboardLocalPassword())
+    }
+
     func testWebDashboardLocalPasswordRoundTripsAndFollowsUsernameChanges() throws {
+        defer { settings.deleteWebDashboardLocalPassword(username: "operator") }
         try settings.saveWebDashboardLocalPassword("first-password", username: "admin")
         XCTAssertEqual(settings.webDashboardLocalPassword(), "first-password")
 

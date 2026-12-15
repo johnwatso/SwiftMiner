@@ -858,3 +858,186 @@ extension MinerEngine {
         noteCampaignProgress(campaignId)
     }
 }
+
+extension MinerSchedulingTests {
+    func testAuditSharedBenefitDoesNotCompleteMissingTier() async {
+        let target = campaign(id: "c", endsInDays: 1, drops: [
+            Drop(id: "early", name: "Pack", requiredMinutes: 60, benefitID: "pack"),
+            Drop(id: "later", name: "Pack", requiredMinutes: 360, benefitID: "pack")
+        ])
+        let snapshot = InventorySnapshot(accountId: "a", benefitIDs: ["pack"],
+            benefitAwardedAt: ["pack": now], progress: [
+                Progress(dropId: "early", campaignId: "c", currentMinutes: 60, requiredMinutes: 60, isClaimed: true)
+            ])
+        let merged = DropsService.mergeInventory(snapshot, into: [target])
+        XCTAssertTrue(merged[0].drops[0].isClaimed)
+        let engine = MinerEngine(clientId: "test", tokenStore: InMemoryTokenStore())
+        let candidates = await engine.candidateCampaigns(from: merged, priorityGames: [], excludedGames: [], strategy: .mineAll)
+        XCTAssertEqual(candidates.flatMap(\.earnableDrops).map(\.id), ["later"])
+    }
+
+    func testAuditUnrelatedProgressDoesNotClearActiveStall() async {
+        let target = campaign(id: "c", endsInDays: 1, drops: [drop(id: "d", required: 60)])
+        let other = campaign(id: "other", endsInDays: 1, drops: [drop(id: "other-d", required: 60)])
+        let clock = StalledSelectionClock()
+        let engine = MinerEngine(clientId: "test", tokenStore: InMemoryTokenStore(), runtimeClock: clock.runtime)
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let client = TwitchAPIClient(authService: TwitchAuthService(clientId: "test", tokenStore: InMemoryTokenStore()),
+            clientId: "test", session: session, persistsCampaignCaches: false)
+        await engine.auditSeed(target, other: other, client: client)
+        clock.advance(seconds: 600)
+        await engine.handleDropProgress(DropProgressEvent(dropId: "other-d", currentMinutes: 1, requiredMinutes: 60))
+        let elapsed = await engine.progressStallElapsedSeconds()
+        let streak = await engine.consecutiveStallsByCampaign["c"]
+        XCTAssertEqual(elapsed, 600)
+        XCTAssertEqual(streak, 2)
+    }
+
+    func testAuditFreshReadOfBankedMinutesDoesNotRestartClock() async {
+        let target = campaign(id: "c", endsInDays: 1, drops: [drop(id: "d", required: 60, current: 42)])
+        let clock = StalledSelectionClock()
+        let engine = MinerEngine(clientId: "test", tokenStore: InMemoryTokenStore(), runtimeClock: clock.runtime)
+        await engine.auditSeed(target)
+        clock.advance(seconds: 900)
+        let snapshot = InventorySnapshot(accountId: "a", benefitIDs: [], progress: [target.drops[0].progress!])
+        let advanced = await engine.acknowledgeInventoryProgress(snapshot, campaignId: "c", context: "stall recovery",
+            publishProgressUpdate: false)
+        XCTAssertFalse(advanced)
+        let elapsed = await engine.progressStallElapsedSeconds()
+        XCTAssertEqual(elapsed, 900)
+    }
+
+    func testAuditMissingGameIDsDoNotBypassSelectedOnly() async {
+        func make(_ name: String) -> Campaign {
+            Campaign(id: name, name: name, game: Game(id: "", name: name),
+                startDate: now.addingTimeInterval(-60), endDate: now.addingTimeInterval(3600),
+                drops: [drop(id: "d-" + name, required: 60)], isAccountConnected: false)
+        }
+        let all = [make("Chosen"), make("Other")]
+        let engine = MinerEngine(clientId: "test", tokenStore: InMemoryTokenStore())
+        let selected = await engine.candidateCampaigns(from: all, priorityGames: ["Chosen"], excludedGames: [],
+            strategy: .onlyPriority)
+        XCTAssertEqual(selected.map(\.id), ["Chosen"])
+        let expanded = MinerEngine.sameGameVerificationCandidates(primaryCandidates: selected, allCampaigns: all,
+            priorityGames: ["Chosen"], excludedGames: [], strategy: .onlyPriority, includesBadgeAndEmoteCampaigns: true)
+        XCTAssertEqual(expanded.map(\.id), ["Chosen"])
+    }
+
+    func testAuditClaimableTierDoesNotBlockPreemption() {
+        var tracker = DropProgressEventTracker()
+        for (id, current) in [("ready", 60), ("active", 20)] {
+            _ = tracker.observe(DropProgressObservation(campaignId: "c", dropId: id, dropLabel: id,
+                currentMinutes: current, requiredMinutes: 60, source: .inventory))
+        }
+        let remaining = tracker.remainingMinutesToNextClaim(campaignId: "c")
+        XCTAssertEqual(remaining, 40)
+        XCTAssertFalse(MinerEngine.shouldDeferPreemption(remainingMinutesOnActiveDrop: remaining,
+            preemptorEndDate: now.addingTimeInterval(86400), now: now))
+    }
+
+    func testAuditExpiredDropDoesNotWinRanking() {
+        var expired = drop(id: "expired", required: 60, current: 59)
+        expired.dropEndDate = now.addingTimeInterval(-60)
+        let far = campaign(id: "far", endsInDays: 1, drops: [expired, drop(id: "long", required: 60, current: 5)])
+        let near = campaign(id: "near", endsInDays: 1, drops: [drop(id: "short", required: 60, current: 56)])
+        let ranked = MinerEngine.rankCandidates([far, near], priorityKeys: [], strategy: .mineAll, emptyGameKeys: [])
+        XCTAssertEqual(ranked.first?.id, "near")
+    }
+}
+
+private extension MinerEngine {
+    func auditSeed(_ target: Campaign, other: Campaign? = nil, client: TwitchAPIClient? = nil) {
+        session = MiningSession()
+        session?.currentCampaignId = target.id
+        session?.currentChannelId = "42"
+        allCampaigns = [target] + [other].compactMap { $0 }
+        consecutiveStallsByCampaign[target.id] = 2
+        if let client { dropsService = DropsService(apiClient: client) }
+    }
+}
+
+extension MinerSchedulingTests {
+    func testOverlappingCampaignsCannotBothReceiveASharedAward() {
+        let campaigns = ["one", "two"].map { id in
+            campaign(id: id, endsInDays: 1, drops: [
+                Drop(id: id, name: "Pack", requiredMinutes: 60, benefitID: "shared")
+            ])
+        }
+        let snapshot = InventorySnapshot(accountId: "a", benefitIDs: ["shared"],
+            benefitAwardedAt: ["shared": now], progress: [])
+        let merged = DropsService.mergeInventory(snapshot, into: campaigns)
+        XCTAssertEqual(merged.flatMap(\.earnableDrops).count, 2)
+    }
+
+    func testOnlyNewTargetMinutesResetAWatchAndQueuedOldProgressIsIgnored() async {
+        let clock = StalledSelectionClock()
+        let target = campaign(id: "c", endsInDays: 1, drops: [drop(id: "d", required: 60, current: 42)])
+        let engine = MinerEngine(clientId: "test", tokenStore: InMemoryTokenStore(), runtimeClock: clock.runtime)
+        await engine.auditSeed(target)
+        await engine.seedWatchProgress(target)
+        clock.advance(seconds: 300)
+        let old = DropProgressObservation(campaignId: "c", dropId: "d", dropLabel: "d", currentMinutes: 43,
+            requiredMinutes: 60, source: .gqlPoll)
+        await engine.handle(.gqlProgress(old, generation: UInt64.max))
+        let elapsed = await engine.progressStallElapsedSeconds()
+        XCTAssertEqual(elapsed, 300)
+        let snapshot = InventorySnapshot(accountId: "a", benefitIDs: [], progress: [
+            Progress(dropId: "d", campaignId: "c", currentMinutes: 43, requiredMinutes: 60)
+        ])
+        let advanced = await engine.acknowledgeInventoryProgress(snapshot, campaignId: "c", context: "test",
+            publishProgressUpdate: false)
+        XCTAssertTrue(advanced)
+        let reset = await engine.progressStallElapsedSeconds()
+        XCTAssertEqual(reset, 0)
+    }
+}
+
+extension MinerSchedulingTests {
+    func testQuietWatchReconcilesOnlyWhenDueAndRunning() async {
+        let clock = StalledSelectionClock()
+        let engine = MinerEngine(clientId: "test", tokenStore: InMemoryTokenStore(), runtimeClock: clock.runtime)
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: config)
+        let account = UUID().uuidString
+        defer {
+            session.invalidateAndCancel()
+            MockURLProtocol.requestHandler = nil
+            InventoryDiskCache.clear(accountId: account)
+        }
+        let reads = Counter()
+        MockURLProtocol.requestHandler = { request in
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            if String(decoding: request.httpBody ?? Data(), as: UTF8.self).contains("Inventory") {
+                _ = reads.next()
+            }
+            return (response, Data(#"{"data":{"currentUser":{"inventory":{"gameEventDrops":[],"dropCampaignsInProgress":[]},"dropCampaigns":[]}}}"#.utf8))
+        }
+        let client = TwitchAPIClient(authService: TwitchAuthService(clientId: "test", tokenStore: TestTokenStore()),
+            clientId: "test", session: session, persistsCampaignCaches: false)
+        let target = campaign(id: "c", endsInDays: 1, drops: [drop(id: "d", required: 60)])
+        await engine.auditSeed(target, client: client)
+        await engine.beginQuietWatch(account)
+        clock.advance(seconds: 299)
+        await engine.handle(.reconcileTick)
+        XCTAssertEqual(reads.value, 0)
+        clock.advance(seconds: 1)
+        await engine.handle(.reconcileTick)
+        XCTAssertEqual(reads.value, 1)
+        await engine.stop()
+        clock.advance(seconds: 300)
+        await engine.handle(.reconcileTick)
+        XCTAssertEqual(reads.value, 1)
+    }
+}
+
+private extension MinerEngine {
+    func beginQuietWatch(_ account: String) async {
+        await dropsService.setAccountId(account)
+        isRunning = true
+        transition(to: .watching)
+    }
+}

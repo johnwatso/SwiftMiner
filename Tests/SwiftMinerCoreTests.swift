@@ -259,6 +259,38 @@ final class SwiftMinerCoreTests: XCTestCase {
         }
     }
 
+    func testSQLiteBrowserReconnectReplacesLoginContextAndPreservesHostAndClearedFields() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).sqlite")
+        let database = SQLiteManager(databaseURL: url)
+        try await database.open()
+        addTeardownBlock {
+            await database.close()
+            try? FileManager.default.removeItem(at: url)
+        }
+        let store = SQLiteTokenStore(manager: database)
+        let original = Account(id: "one", username: "original", accessToken: "old", refreshToken: "grant",
+                               tokenExpiry: .distantFuture, scopes: [], authenticationContext: .device(clientID: "device"))
+        try await store.save(account: original)
+        try await store.updateOperatorStatus(twitchUserId: "one", isOperator: true)
+        let browser = TwitchAuthenticationContext.browser(.init(
+            clientID: "browser", origin: "https://example.invalid", userAgent: "fixture",
+            integrityToken: "test", capturedAt: Date(timeIntervalSince1970: 100), expiresAt: .distantFuture,
+            sdkCookieValue: "fake", cookieExpiresAt: .distantFuture, generation: 1
+        ))
+        let incoming = Account(id: "one", username: "renamed", nickname: "stale", ownerDiscordId: "former",
+                               accessToken: "new", refreshToken: "", tokenExpiry: .distantFuture,
+                               scopes: ["new"], authenticationContext: browser)
+        let saved = try await store.persistSignIn(incoming, requiringExisting: true)
+        let read = try await store.loadAccount(twitchUserId: "one")
+        XCTAssertEqual(read, saved)
+        XCTAssertEqual(saved.username, "renamed")
+        XCTAssertEqual(saved.authenticationContext, browser)
+        XCTAssertTrue(saved.isOperator)
+        XCTAssertNil(saved.nickname)
+        XCTAssertNil(saved.ownerDiscordId)
+        XCTAssertEqual(saved.refreshToken, "")
+    }
+
     func testSQLiteTokenStoreOperatorExclusivity() async throws {
         let databaseURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("SwiftMinerTests-\(UUID().uuidString).sqlite")
@@ -308,6 +340,21 @@ final class SwiftMinerCoreTests: XCTestCase {
 
 actor TestTokenStore: TokenStore {
     private var accounts: [String: Account] = [:]
+    private(set) var loadCount = 0
+    private var readHook: (@Sendable () async -> Void)?
+
+    func onNextAccountRead(_ hook: @escaping @Sendable () async -> Void) {
+        readHook = hook
+    }
+
+    private var rejectSecondSave = false
+    private var rejectDeletes = false
+
+    func simulateFailures(secondSave: Bool = false, deletes: Bool = false) {
+        rejectSecondSave = secondSave
+        rejectDeletes = deletes
+    }
+
     private var saveFailure: (any Error)?
     private var loadFailure: (any Error)?
 
@@ -324,11 +371,23 @@ actor TestTokenStore: TokenStore {
     }
 
     func save(account: Account) async throws {
+        if rejectSecondSave && accounts.count == 1 { throw CocoaError(.fileWriteOutOfSpace) }
         if let saveFailure { throw saveFailure }
         accounts[account.id] = account
     }
 
+    func persistSignIn(_ login: Account, requiringExisting: Bool) async throws -> Account {
+        if let loadFailure { throw loadFailure }
+        let saved = try login.preservingIdentity(of: accounts[login.id], requiringExisting: requiringExisting)
+        try await save(account: saved)
+        return saved
+    }
+
     func loadAllAccounts() async throws -> [Account] {
+        loadCount += 1
+        let hook = readHook
+        readHook = nil
+        await hook?()
         if let loadFailure { throw loadFailure }
         return Array(accounts.values)
     }
@@ -338,20 +397,12 @@ actor TestTokenStore: TokenStore {
         return accounts[twitchUserId]
     }
 
-    func updateTokenMaterial(twitchUserId: String, accessToken: String, refreshToken: String?, expiry: Date) async throws {
-        guard let existing = accounts[twitchUserId] else { return }
-        accounts[twitchUserId] = Account(
-            id: existing.id,
-            username: existing.username,
-            nickname: existing.nickname,
-            ownerDiscordId: existing.ownerDiscordId,
-            accessToken: accessToken,
-            refreshToken: refreshToken ?? existing.refreshToken,
-            tokenExpiry: expiry,
-            scopes: existing.scopes,
-            isOperator: existing.isOperator,
-            authenticationContext: existing.authenticationContext
-        )
+    func updateExistingAccount(twitchUserId: String, change: AccountUpdate) throws -> Account? {
+        if let saveFailure { throw saveFailure }
+        guard let existing = accounts[twitchUserId] else { return nil }
+        let updated = change.applying(to: existing)
+        accounts[twitchUserId] = updated
+        return updated
     }
 
     func updateNickname(twitchUserId: String, nickname: String?) async throws {
@@ -370,7 +421,17 @@ actor TestTokenStore: TokenStore {
         )
     }
 
+    private var operatorHook: (@MainActor @Sendable () async throws -> Void)?
+
+    func onNextOperatorWrite(_ action: @escaping @MainActor @Sendable () async throws -> Void) {
+        operatorHook = action
+    }
+
     func updateOperatorStatus(twitchUserId: String, isOperator: Bool) async throws {
+        let action = operatorHook
+        operatorHook = nil
+        try await action?()
+        guard accounts[twitchUserId] != nil else { return }
         if isOperator {
             for (id, acc) in accounts {
                 if id != twitchUserId && acc.isOperator {
@@ -405,6 +466,7 @@ actor TestTokenStore: TokenStore {
     }
 
     func deleteAccount(twitchUserId: String) async throws {
+        if rejectDeletes { throw CocoaError(.fileWriteNoPermission) }
         accounts.removeValue(forKey: twitchUserId)
     }
 }

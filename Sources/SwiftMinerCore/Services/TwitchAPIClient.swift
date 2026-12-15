@@ -223,7 +223,7 @@ public actor TwitchAPIClient {
     private let requestCoordinator: TwitchRequestCoordinator
     private let requestCoordinatorClientID = UUID().uuidString
     private let runtimeClock: RuntimeClock
-    private let retryJitterFactor: @Sendable () -> Double
+    private let retryPolicy: TwitchRetryPolicy
     private let queryHashStore: TwitchQueryHashStore
     private var hlsPlaybackTokens: [String: (value: String, signature: String, expiresAt: Date)] = [:]
 
@@ -596,7 +596,7 @@ public actor TwitchAPIClient {
         self.accessToken = "" // Will be updated from auth service
         self.requestCoordinator = requestCoordinator
         self.runtimeClock = runtimeClock
-        self.retryJitterFactor = retryJitterFactor
+        self.retryPolicy = TwitchRetryPolicy(jitterFactor: retryJitterFactor)
         self.queryHashStore = queryHashStore
         self.persistsCampaignCaches = persistsCampaignCaches
 
@@ -1611,13 +1611,6 @@ public actor TwitchAPIClient {
         return refreshedToken
     }
 
-    /// Longest 429 Retry-After the client will absorb by sleeping inside the
-    /// request loop; longer waits are thrown so callers can reschedule instead.
-    private static let maxInlineRetryAfterSeconds: TimeInterval = 30
-
-    /// Twitch sometimes reports an upstream timeout as an HTTP 200 GraphQL response.
-    /// These messages describe temporary service conditions rather than a bad query,
-    /// so they belong in the same bounded backoff loop as transient HTTP failures.
     /// Posted when Twitch refuses a request's integrity token. `userInfo["accountId"]` names
     /// the account, so the app can renew that account's browser session immediately.
     public static let integrityRejectedNotification = Notification.Name(
@@ -1662,34 +1655,6 @@ public actor TwitchAPIClient {
         integrityTokenExpiry = .distantPast
     }
 
-    private static let retryableGraphQLErrorMessages: Set<String> = [
-        "service timeout",
-        "request cancelled",
-        "service unavailable",
-        "context deadline exceeded",
-    ]
-
-    static func retryAfterSeconds(from value: String?, now: Date = Date()) -> TimeInterval? {
-        guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else {
-            return nil
-        }
-        if let seconds = TimeInterval(value), seconds >= 0 {
-            return seconds
-        }
-
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
-        formatter.dateFormat = "EEE',' dd MMM yyyy HH':'mm':'ss zzz"
-        guard let date = formatter.date(from: value) else { return nil }
-        return max(0, date.timeIntervalSince(now))
-    }
-
-    private func retryDelay(for attempt: Int) -> TimeInterval {
-        let base = min(pow(2, Double(max(0, attempt - 1))) * 2, 30)
-        return base * min(1.2, max(0.8, retryJitterFactor()))
-    }
-
     private func sleepBeforeRetry(_ delay: TimeInterval) async throws {
         try await runtimeClock.sleep(nanoseconds: RuntimeClock.nanoseconds(delay))
     }
@@ -1730,7 +1695,7 @@ public actor TwitchAPIClient {
                                     persistedQueryMissing = true
                                 } else if Self.isIntegrityRejection(msg) {
                                     integrityRejected = true
-                                } else if Self.retryableGraphQLErrorMessages.contains(msg) {
+                                } else if TwitchRetryPolicy.retryableGraphQLErrorMessages.contains(msg) {
                                     retryableGraphQLError = msg
                                 } else {
                                     if otherErrors[msg] == nil { otherOrder.append(msg) }
@@ -1783,7 +1748,7 @@ public actor TwitchAPIClient {
                             throw compatibility
                         }
 
-                        let delay = retryDelay(for: attempt)
+                        let delay = retryPolicy.retryDelay(for: attempt)
                         Logger.api.warning("[GQL] PersistedQueryNotFound for \(operationName) (attempt \(attempt)/\(maxAttempts)); retrying in \(String(format: "%.1f", delay))s")
                         try await sleepBeforeRetry(delay)
                         lastError = compatibility
@@ -1799,7 +1764,7 @@ public actor TwitchAPIClient {
                             throw transient
                         }
 
-                        let delay = retryDelay(for: attempt)
+                        let delay = retryPolicy.retryDelay(for: attempt)
                         Logger.api.warning("[GQL] Transient error \"\(retryableGraphQLError)\" for \(operationName) (attempt \(attempt)/\(maxAttempts)); retrying in \(String(format: "%.1f", delay))s")
                         try await sleepBeforeRetry(delay)
                         lastError = transient
@@ -1818,17 +1783,17 @@ public actor TwitchAPIClient {
                     throw TwitchMinerError.authenticationFailed("Forbidden")
                 case 429:
                     let retryAfterHeader = httpResponse.value(forHTTPHeaderField: "Retry-After")
-                    let retryAfter = Self.retryAfterSeconds(from: retryAfterHeader) ?? 60
+                    let retryAfter = TwitchRetryPolicy.retryAfterSeconds(from: retryAfterHeader) ?? 60
                     await requestCoordinator.deferRequests(for: retryAfter)
                     // Honor short Retry-After waits inline; anything longer (or an
                     // unparseable/absent header) surfaces to the caller so engine
                     // loops aren't stalled behind a long sleep.
-                    if attempt < maxAttempts, retryAfter <= Self.maxInlineRetryAfterSeconds {
+                    if TwitchRetryPolicy.canWaitInline(seconds: retryAfter, attempt: attempt, maxAttempts: maxAttempts) {
                         Logger.api.warning("Rate limited on \(operationName); honoring Retry-After of \(retryAfter)s (attempt \(attempt)/\(maxAttempts))")
                         continue
                     }
                     throw TwitchMinerError.rateLimited(retryAfter: retryAfter)
-                case 408, 425, 500...599:
+                case let status where TwitchRetryPolicy.isTransientHTTPStatus(status):
                     let errorMessage = (data.isEmpty ? nil : String(data: data, encoding: .utf8))
                         .map { TwitchMinerError.condensedErrorBody($0) } ?? "Transient Twitch failure"
                     let transient = TwitchMinerError.apiError(
@@ -1836,7 +1801,7 @@ public actor TwitchAPIClient {
                         message: errorMessage
                     )
                     guard attempt < maxAttempts else { throw transient }
-                    let delay = retryDelay(for: attempt)
+                    let delay = retryPolicy.retryDelay(for: attempt)
                     Logger.api.warning("Transient HTTP \(httpResponse.statusCode) on \(operationName) (attempt \(attempt)/\(maxAttempts)); retrying in \(String(format: "%.1f", delay))s")
                     try await sleepBeforeRetry(delay)
                     lastError = transient
@@ -1858,7 +1823,7 @@ public actor TwitchAPIClient {
                 }
                 lastError = error
                 if attempt < maxAttempts {
-                    let delay = retryDelay(for: attempt)
+                    let delay = retryPolicy.retryDelay(for: attempt)
                     Logger.api.warning("Network error on attempt \(attempt) for \(operationName): \(error.localizedDescription). Retrying in \(String(format: "%.1f", delay))s...")
                     try await sleepBeforeRetry(delay)
                     continue

@@ -41,7 +41,9 @@ Each Twitch account gets its own `MinerEngine`, API client, auth service, drops 
 
 The manager also coordinates cross-account behavior such as:
 
-- starting and stopping one miner or all miners
+- starting and stopping one miner or all miners. Launch, Start All and Overview
+  restart each own a batch ID. Stop All invalidates that ID before stopping active
+  workers so a later credential response or stagger timer cannot start another miner
 - avoiding duplicate streams when possible
 - applying priority and excluded game settings
 - mapping engine `SessionStatus` values into user-facing `MinerStatus`
@@ -73,7 +75,21 @@ SwiftMiner uses local application support storage under `~/Library/Application S
 
 - `SQLiteManager` stores app/service data such as linked admin metadata and event outbox records.
 - `TokenStore` abstracts account token persistence.
-- `KeychainTokenStore` is the default token store used by the app and preserves the legacy encrypted-file token format.
+- Release uses the macOS Keychain through KeychainAccountStore. Debug uses the encrypted legacy file through KeychainTokenStore. Hosted tests default to memory.
+- Account loading distinguishes pending, loading, ready and failed states. Concurrent
+  callers share one read. Retry repeats account setup without reopening the database
+  or registering duplicate observers.
+- A sign-in applies Twitch login fields to the latest account inside the store actor
+  or SQLite transaction. Reconnect requires an existing record. Only the local
+  editing paths change the nickname, Discord owner or Host during a reconnect.
+- Account management, sign-in and mining share a store. Disconnect removes credentials and the dashboard identity. The reward ledger retains historical claims by Twitch account ID so reconnecting restores dates and counts.
+- If the initial outbox write fails, the app keeps the original notification envelope
+  in memory and writes a fallback file named `miner.db.pending-events.json` next to
+  the database. It contains the pending event payloads, which can include Discord and
+  Twitch IDs. One retry loop backs off from one second to one minute. Startup replays
+  the file after database migration. An insert or a matching idempotency key clears
+  the pending entry. If both writes fail, only the in-memory retry survives.
+- Webhook delivery requires a successful SQLite claim. A per-attempt identifier protects the final write, while the event ID stays stable across retries.
 - `SQLiteTokenStore` exists for services that need token persistence through the local database.
 
 ## Campaign Data

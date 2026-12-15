@@ -146,7 +146,10 @@ public actor TwitchAuthService {
     }
 
     /// Polls for token after user authorizes the device code
-    public func pollForToken(deviceCode: String, interval: Int) async throws -> Account {
+    public func pollForToken(
+        deviceCode: String, interval: Int,
+        saveSignIn: (@Sendable (Account) async throws -> Account)? = nil
+    ) async throws -> Account {
         let intervalDuration = UInt64(interval) * 1_000_000_000 // Convert to nanoseconds
         Logger.auth.info("Starting token polling, interval: \(interval)s")
 
@@ -161,12 +164,17 @@ public actor TwitchAuthService {
                 // web dashboard — lands here, so this is where an irreplaceable Android session
                 // is protected from being overwritten by a new client's token.
                 if issued.clientId != TwitchClientIDs.android,
-                   await legacyAndroidSignInIsStillWorking(forUserId: issued.account.id) {
+                   try await legacyAndroidSignInIsStillWorking(forUserId: issued.account.id) {
                     Logger.auth.warning("Kept \(issued.account.username)'s working Android sign-in instead of replacing it")
                     throw TwitchMinerError.legacySignInProtected(username: issued.account.username)
                 }
-                let account = await mergingStoredIdentity(into: issued.account)
-                try await tokenStore.save(account: account)
+                try Task.checkCancellation()
+                let account: Account
+                if let saveSignIn {
+                    account = try await saveSignIn(issued.account)
+                } else {
+                    account = try await tokenStore.persistSignIn(issued.account, requiringExisting: false)
+                }
                 // Only switch the account's client after its matching token is durable. If the
                 // Keychain write fails, the old token and its old client remain a working pair.
                 AccountClientRegistry.shared.record(issued.clientId, for: account.id)
@@ -330,28 +338,29 @@ public actor TwitchAuthService {
 
         let tokenResponse = try JSONDecoder().decode(TokenResponse.self, from: data)
 
-        let refreshedAccount = Account(
-            id: account.id,
-            username: account.username,
-            nickname: account.nickname,
-            ownerDiscordId: account.ownerDiscordId,
-            accessToken: tokenResponse.accessToken,
+        let change = AccountUpdate.credentials(
+            replacing: account.accessToken, accessToken: tokenResponse.accessToken,
             refreshToken: tokenResponse.refreshToken,
-            tokenExpiry: Date().addingTimeInterval(TimeInterval(tokenResponse.expiresIn)),
-            scopes: tokenResponse.scope,
-            isOperator: account.isOperator,
-            authenticationContext: account.authenticationContext ?? .device(clientID: issuedClientID)
+            expiry: Date().addingTimeInterval(TimeInterval(tokenResponse.expiresIn)),
+            scopes: tokenResponse.scope, context: account.authenticationContext ?? .device(clientID: issuedClientID)
         )
+        let refreshed = try await applyCredentialChange(change, to: account)
+        onTokenRefresh?(refreshed.accessToken)
+        return refreshed.accessToken
+    }
 
-        try await tokenStore.save(account: refreshedAccount)
-        if account.authenticationContext == nil {
-            AccountClientRegistry.shared.record(issuedClientID, for: account.id)
+    /// No upsert here. A service can also be using a temporary, unsaved account.
+    private func applyCredentialChange(_ change: AccountUpdate, to account: Account) async throws -> Account {
+        let stored = try await tokenStore.updateExistingAccount(twitchUserId: account.id, change: change)
+        guard currentAccount?.id == account.id, currentAccount?.accessToken == account.accessToken else {
+            throw CancellationError()
         }
-        self.currentAccount = refreshedAccount
-        
-        onTokenRefresh?(refreshedAccount.accessToken)
-
-        return refreshedAccount.accessToken
+        if let clientID = stored?.authenticationContext?.clientID, account.authenticationContext == nil {
+            AccountClientRegistry.shared.record(clientID, for: account.id)
+        }
+        let updated = stored ?? change.applying(to: account)
+        currentAccount = updated
+        return updated
     }
 
     /// Re-establishes the real lifetime of a token that has no refresh grant.
@@ -371,7 +380,7 @@ public actor TwitchAuthService {
                 // an otherwise working account to sign in. Keep the token, re-arm a short window,
                 // and let a real GraphQL rejection request a new login.
                 Logger.auth.warning("Token for \(account.username) was rejected by /validate, which is not authoritative for every legacy token; keeping it and letting GraphQL decide")
-                return await rearmingWindow(
+                return try await rearmingWindow(
                     for: account,
                     lifetime: Self.unverifiedTokenRecheckInterval
                 )
@@ -386,7 +395,7 @@ public actor TwitchAuthService {
         // expires_in = 0 means Twitch advertises no expiry for this token. Re-arm the local
         // window so the account does not fall back into this path on every single request.
         let remaining = info.expiresIn > 0 ? TimeInterval(info.expiresIn) : Self.assumedTokenLifetime
-        let renewed = await rearmingWindow(
+        let renewed = try await rearmingWindow(
             for: account,
             lifetime: remaining,
             scopes: info.scopes.isEmpty ? account.scopes : info.scopes
@@ -401,35 +410,29 @@ public actor TwitchAuthService {
         for account: Account,
         lifetime: TimeInterval,
         scopes: [String]? = nil
-    ) async -> String {
+    ) async throws -> String {
         let issuedClientID = issuingClientId(for: account)
-        let renewed = Account(
-            id: account.id,
-            username: account.username,
-            nickname: account.nickname,
-            ownerDiscordId: account.ownerDiscordId,
-            accessToken: account.accessToken,
-            refreshToken: account.refreshToken,
-            tokenExpiry: Date().addingTimeInterval(lifetime),
-            scopes: scopes ?? account.scopes,
-            isOperator: account.isOperator,
-            authenticationContext: account.authenticationContext ?? .device(clientID: issuedClientID)
+        let change = AccountUpdate.credentials(
+            replacing: account.accessToken, accessToken: account.accessToken,
+            refreshToken: nil, expiry: Date().addingTimeInterval(lifetime),
+            scopes: scopes, context: account.authenticationContext ?? .device(clientID: issuedClientID)
         )
-
         do {
-            try await tokenStore.save(account: renewed)
-            if account.authenticationContext == nil {
-                AccountClientRegistry.shared.record(issuedClientID, for: account.id)
-            }
+            return try await applyCredentialChange(change, to: account).accessToken
+        } catch is CancellationError {
+            throw CancellationError()
         } catch {
+            guard currentAccount?.id == account.id, currentAccount?.accessToken == account.accessToken else {
+                throw CancellationError()
+            }
             // The token itself is fine, so the caller must still get it — failing the request
             // here would take a working account offline over a storage fault. But the re-arm only
             // lived in memory, so the next launch walks straight back into the refresh path that
             // this window exists to break. Say so loudly enough to be found in `log show`.
             Logger.storage.error("Could not persist the re-armed token window for \(account.username): \(error.localizedDescription). The account keeps working this session but will re-enter the refresh path after a restart.")
         }
-        self.currentAccount = renewed
-        return renewed.accessToken
+        currentAccount = change.applying(to: account)
+        return account.accessToken
     }
 
     /// What a refresh-grant response status means for the account.
@@ -468,32 +471,6 @@ public actor TwitchAuthService {
         return (userId: response.userId, login: response.login)
     }
 
-    /// Carries the fields SwiftMiner owns onto a freshly authenticated account.
-    ///
-    /// A sign-in only knows what Twitch returned, so saving it as-is overwrites
-    /// the stored record's nickname, Discord owner, and operator flag with
-    /// nothing. Re-authenticating an existing account then silently unlinks it
-    /// from its Discord user — the app stops resolving that user's profile
-    /// picture and greys out the Discord picture source, while the SQLite copy
-    /// of the link (which the web dashboard reads) still shows it as linked.
-    func mergingStoredIdentity(into account: Account) async -> Account {
-        guard let existing = try? await tokenStore.loadAccount(twitchUserId: account.id) else {
-            return account
-        }
-        return Account(
-            id: account.id,
-            username: account.username,
-            nickname: existing.nickname,
-            ownerDiscordId: existing.ownerDiscordId,
-            accessToken: account.accessToken,
-            refreshToken: account.refreshToken,
-            tokenExpiry: account.tokenExpiry,
-            scopes: account.scopes,
-            isOperator: existing.isOperator,
-            authenticationContext: account.authenticationContext ?? existing.authenticationContext
-        )
-    }
-
     // MARK: - Legacy Android sign-ins
 
     /// Whether this user already holds a working token issued to Twitch's Android app.
@@ -505,8 +482,8 @@ public actor TwitchAuthService {
     /// session was revoked, not that it lapsed. Anything short of that proof — including
     /// Twitch being unreachable — keeps it. The token is only inspected, never refreshed here:
     /// spending its refresh grant would strand the running miner on a used one.
-    public func legacyAndroidSignInIsStillWorking(forUserId userId: String) async -> Bool {
-        guard let existing = try? await tokenStore.loadAccount(twitchUserId: userId) else {
+    public func legacyAndroidSignInIsStillWorking(forUserId userId: String) async throws -> Bool {
+        guard let existing = try await tokenStore.loadAccount(twitchUserId: userId) else {
             return false
         }
         // Records saved before issuing clients were tracked were all Android sign-ins.
@@ -586,6 +563,12 @@ public actor TwitchAuthService {
     /// account if the device is offline or Twitch is temporarily unavailable.
     public func revokeAccess(for accountId: String) async throws {
         guard let account = try await tokenStore.loadAccount(twitchUserId: accountId) else { return }
+        try await revokeAccess(for: account)
+    }
+
+    /// Removal captures the grant before deletion so a failed local deletion
+    /// never revokes an irreplaceable sign-in.
+    func revokeAccess(for account: Account) async throws {
         var form = URLComponents()
         form.queryItems = [
             URLQueryItem(name: "client_id", value: issuingClientId(for: account)),

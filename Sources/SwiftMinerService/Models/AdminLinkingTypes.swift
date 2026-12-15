@@ -94,7 +94,7 @@ public protocol AdminLinkingService: Sendable {
 
     /// Delete a Twitch account row entirely from the DB. Used when the user removes
     /// the account locally so re-adding starts with a clean slate.
-    func deleteAccountRow(twitchId: String) async
+    func deleteAccountRow(twitchId: String) async throws
 }
 
 // MARK: - Event Payloads

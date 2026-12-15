@@ -51,6 +51,34 @@ final class KeychainAccountStoreTests: XCTestCase {
         XCTAssertEqual(all.count, 1)
     }
 
+    func testCredentialChangesKeepEditsAndCannotReplaceANewerSignInOrRecreateAnAccount() async throws {
+        let store = KeychainAccountStore(service: service)
+        let account = makeAccount(id: "edited", isOperator: true)
+        try await store.save(account: account)
+        try await store.updateNickname(twitchUserId: account.id, nickname: "Studio")
+        _ = try await store.updateExistingAccount(twitchUserId: account.id, change: .discordOwner("owner"))
+
+        func refresh(_ token: String) -> AccountUpdate {
+            .credentials(replacing: account.accessToken, accessToken: token, refreshToken: "new-grant",
+                         expiry: Date().addingTimeInterval(3600), scopes: ["new"], context: nil)
+        }
+        _ = try await store.updateExistingAccount(twitchUserId: account.id, change: refresh("fresh"))
+        _ = try await store.updateExistingAccount(twitchUserId: account.id, change: refresh("late"))
+        let saved = try await store.loadAccount(twitchUserId: account.id)
+        XCTAssertEqual(saved?.accessToken, "fresh")
+        XCTAssertEqual(saved?.nickname, "Studio")
+        XCTAssertEqual(saved?.ownerDiscordId, "owner")
+        XCTAssertEqual(saved?.isOperator, true)
+        XCTAssertEqual(saved?.scopes, ["new"])
+        XCTAssertEqual(saved?.authenticationContext, account.authenticationContext)
+
+        try await store.deleteAccount(twitchUserId: account.id)
+        let result = try await store.updateExistingAccount(twitchUserId: account.id, change: refresh("late"))
+        let remaining = try await store.loadAllAccounts()
+        XCTAssertNil(result)
+        XCTAssertTrue(remaining.isEmpty)
+    }
+
     func testSaveUpsertsByID() async throws {
         let store = KeychainAccountStore(service: service)
         try await store.save(account: makeAccount(id: "twitch-1"))

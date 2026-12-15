@@ -265,7 +265,7 @@ final class WebInvitationCoordinator: WebInvitationProvider {
 extension WebInvitationCoordinator.Dependencies {
     static func live(model: NavigationModel) -> Self {
         Self(
-            startDeviceFlow: {
+            startDeviceFlow: { [manager = model.minerManager] in
                 let authService = TwitchAuthService(
                     clientId: Settings.shared.resolvedSignInClientId,
                     tokenStore: TokenStoreFactory.makeDefault()
@@ -275,7 +275,9 @@ extension WebInvitationCoordinator.Dependencies {
                     userCode: response.userCode,
                     expiresIn: TimeInterval(response.expiresIn),
                     waitForAccount: {
-                        try await authService.pollForToken(deviceCode: response.deviceCode, interval: response.interval)
+                        try await authService.pollForToken(deviceCode: response.deviceCode, interval: response.interval) {
+                            try await manager.saveSignIn($0)
+                        }
                     }
                 )
             },

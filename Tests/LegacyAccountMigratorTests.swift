@@ -34,6 +34,41 @@ final class LegacyAccountMigratorTests: XCTestCase {
         XCTAssertNotNil(defaults.object(forKey: LegacyAccountMigrator.migratedAtKey))
     }
 
+    func testInterruptedImportResumesWithoutOverwritingNewerAccountEdits() async throws {
+        let defaults = makeDefaults()
+        let source = InMemoryTokenStore(accounts: [makeAccount("1"), makeAccount("2")])
+        let target = TestTokenStore()
+        await target.simulateFailures(secondSave: true)
+        do {
+            try await LegacyAccountMigrator.migrate(from: source, into: target, defaults: defaults)
+            XCTFail("Expected the second import to fail")
+        } catch let error as CocoaError {
+            XCTAssertEqual(error.code, .fileWriteOutOfSpace)
+        }
+        XCTAssertNil(defaults.object(forKey: LegacyAccountMigrator.migratedAtKey))
+        await target.simulateFailures()
+        try await target.updateNickname(twitchUserId: "1", nickname: "New name")
+        // A count-only check would accept this unrelated record in place of account 2.
+        try await target.save(account: makeAccount("3"))
+        let verified = try await LegacyAccountMigrator.migrate(from: source, into: target, defaults: defaults)
+        let imported = try await target.loadAllAccounts()
+        XCTAssertTrue(verified)
+        XCTAssertEqual(Set(imported.map(\.id)), ["1", "2", "3"])
+        XCTAssertEqual(imported.first { $0.id == "1" }?.nickname, "New name")
+        XCTAssertNotNil(defaults.object(forKey: LegacyAccountMigrator.migratedAtKey))
+    }
+
+    func testOldCompletionMarkerAloneCannotAuthorizeBackupDeletion() async throws {
+        let defaults = makeDefaults()
+        defaults.set(Date(), forKey: LegacyAccountMigrator.migratedAtKey)
+        let source = InMemoryTokenStore(accounts: [makeAccount("1"), makeAccount("2")])
+        let target = InMemoryTokenStore(accounts: [makeAccount("1"), makeAccount("3")])
+        let verified = try await LegacyAccountMigrator.migrate(from: source, into: target, defaults: defaults)
+        XCTAssertFalse(verified)
+        let missing = await target.loadAccount(twitchUserId: "2")
+        XCTAssertNil(missing, "An old backup must not automatically resurrect a deleted account")
+    }
+
     func testNoOpWhenAlreadyMigrated() async throws {
         let source = TestTokenStore()
         try await source.save(account: makeAccount("1"))

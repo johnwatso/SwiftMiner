@@ -13,56 +13,67 @@ public enum LegacyAccountMigrator {
     /// same suite (`.standard`) that the app's `Settings.appStorageStore` uses.
     public static let migratedAtKey = "legacyAccountsMigratedAt"
 
-    /// Production entry point. Safe to call on every launch; it self-guards.
-    public static func migrateIfNeeded(defaults: UserDefaults = .standard) async {
-        #if !DEBUG
+    private static let pendingIDsKey = "legacyAccountsPendingIDs"
+
+    /// Only a verified backup may be offered for deletion on this launch. Older builds
+    /// recorded a completed check even when the destination contained a partial import.
+    public static func migrateIfNeeded(defaults: UserDefaults = .standard) async -> Bool {
+        #if DEBUG
+        return false
+        #else
+        if defaults.object(forKey: migratedAtKey) != nil && !legacyBackupExists { return false }
         do {
-            try await migrate(from: KeychainTokenStore(), into: KeychainAccountStore(), defaults: defaults)
+            return try await migrate(from: KeychainTokenStore(), into: TokenStoreFactory.makeDefault(), defaults: defaults)
         } catch {
-            // Leave the flag unset so the migration is retried on the next launch.
-            Logger.storage.error("Migration failed (will retry next launch): \(error.localizedDescription)")
+            Logger.storage.error("Account migration verification failed: \(error.localizedDescription)")
+            return false
         }
         #endif
     }
 
-    /// Testable core. Imports legacy accounts into `target` exactly once.
-    ///
-    /// Guards:
-    /// - **Idempotent:** if the check has already run (flag set), returns immediately so it can
-    ///   never re-import — protecting against resurrecting accounts the user later deletes.
-    /// - **Non-clobbering:** imports only when the target Keychain is empty, so fresh tokens
-    ///   already in the Keychain are never overwritten by a stale file.
-    /// - **Verified:** reads the target back and confirms the count before marking success; on
-    ///   mismatch it throws and leaves the flag unset to retry.
-    /// - **Fail-closed:** a legacy store that exists but cannot be read throws rather than
-    ///   reporting zero accounts, so a bad read can never be recorded as a completed migration.
-    static func migrate(from source: any TokenStore, into target: any TokenStore, defaults: UserDefaults) async throws {
-        if defaults.object(forKey: migratedAtKey) != nil { return }
-
-        // A legacy read that *fails* is not the same as a legacy store that is *empty*. Only an
-        // absent file means "nothing to recover"; an unreadable or undecryptable one throws, so
-        // the flag stays unset, the migration is retried next launch, and — critically — the
-        // app never offers to delete the backup that still holds the user's only credentials.
+    /// The completion marker prevents future imports, including after an intentional
+    /// removal. It is never sufficient evidence that a backup can be deleted.
+    @discardableResult
+    static func migrate(from source: any TokenStore, into target: any TokenStore, defaults: UserDefaults) async throws -> Bool {
         let legacy = try await source.loadAllAccounts()
-        let current = try await target.loadAllAccounts()
+        let expected = Set(legacy.map(\.id))
+        var stored = Set(try await target.loadAllAccounts().map(\.id))
 
-        if !legacy.isEmpty && current.isEmpty {
-            for account in legacy {
-                try await target.save(account: account)
+        if defaults.object(forKey: migratedAtKey) == nil {
+            var pending = defaults.stringArray(forKey: pendingIDsKey).map(Set.init)
+            if pending == nil && stored.isEmpty && !expected.isEmpty {
+                // Record intent before the first write. An unrelated nonempty Keychain
+                // must never be populated from an old backup.
+                pending = expected
+                defaults.set(expected.sorted(), forKey: pendingIDsKey)
             }
-            let imported = try await target.loadAllAccounts()
-            guard imported.count >= legacy.count else {
-                throw NSError(
-                    domain: "SwiftMiner.LegacyAccountMigrator",
-                    code: 1,
-                    userInfo: [NSLocalizedDescriptionKey: "Keychain verification mismatch: expected \(legacy.count), found \(imported.count)"]
-                )
+            if var remaining = pending {
+                guard remaining.isSubset(of: expected) else {
+                    throw MigrationError.incompleteBackup
+                }
+                for account in legacy where remaining.contains(account.id) {
+                    if !stored.contains(account.id) {
+                        try await target.save(account: account)
+                        guard try await target.loadAccount(twitchUserId: account.id)?.id == account.id else {
+                            throw MigrationError.incompleteImport
+                        }
+                    }
+                    // Never restore an already imported account deleted before a retry.
+                    remaining.remove(account.id)
+                    defaults.set(remaining.sorted(), forKey: pendingIDsKey)
+                }
+                stored = Set(try await target.loadAllAccounts().map(\.id))
+                guard expected.isSubset(of: stored) else { throw MigrationError.incompleteImport }
             }
-            Logger.storage.info("Migrated \(imported.count) account(s) into the Keychain")
+            defaults.set(Date(), forKey: migratedAtKey)
+            defaults.removeObject(forKey: pendingIDsKey)
         }
 
-        // Mark the check as done so we never re-import, even when nothing moved.
-        defaults.set(Date(), forKey: migratedAtKey)
+        return !expected.isEmpty && expected.isSubset(of: stored)
+    }
+
+    private enum MigrationError: Error {
+        case incompleteBackup, incompleteImport
     }
 
     // MARK: - Legacy backup file

@@ -6,6 +6,25 @@ import SwiftMinerCore
 
 @MainActor
 final class AdditionalAccountSetupTests: XCTestCase {
+    func testRetryAfterAccountLoadFailureRestoresAccountsWithoutRerunningLaunch() async throws {
+        let store = TestTokenStore()
+        try await store.save(account: Account(
+            id: "recovered", username: "fixture", accessToken: "fake", refreshToken: "",
+            tokenExpiry: .distantFuture, scopes: []
+        ))
+        let manager = MinerManager(clientId: "test", tokenStore: store)
+        let navigation = NavigationModel(clientId: "test", minerManager: manager)
+        await store.failLoads(with: CocoaError(.fileReadNoPermission))
+        await navigation.setup()
+        XCTAssertEqual(manager.accountLoadState, .failed)
+        XCTAssertTrue(manager.miners.isEmpty)
+        await store.failLoads(with: nil)
+        await navigation.retryAccountLoad()
+        await navigation.retryAccountLoad()
+        XCTAssertEqual(manager.accountLoadState, .ready)
+        XCTAssertEqual(manager.miners.map(\.accountId), ["recovered"])
+    }
+
     func testFirstAccountUsesOperatorBrowserBootstrap() {
         XCTAssertTrue(AdditionalAccountSetup.requiresOperatorBrowser(
             existingAccountCount: 0,
@@ -445,5 +464,42 @@ private actor RecordingFriendInvitationService: SwiftBotConnectionService {
     func sendEventDM(to discordUserId: String, request: SwiftBotDMRequest) async -> Bool {
         lastRequest = request
         return true
+    }
+}
+
+@MainActor
+final class AccountRemovalCleanupTests: XCTestCase {
+    func testRelaunchRetriesOnlyMissingAccountsAfterStorageRecovers() async throws {
+        let suite = "com.swiftminer.tests.removal.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let unavailable = AccountRemovalCleanup(defaults: defaults) { _ in
+            throw CocoaError(.fileWriteNoPermission)
+        }
+        for id in ["deleted", "readded"] {
+            do {
+                try await unavailable.finish(id)
+                XCTFail("Database failure must reach the caller")
+            } catch let error as CocoaError {
+                XCTAssertEqual(error.code, .fileWriteNoPermission)
+            }
+        }
+
+        let store = TestTokenStore()
+        try await store.save(account: Account(
+            id: "readded", username: "fern", accessToken: "new", refreshToken: "",
+            tokenExpiry: Date().addingTimeInterval(3600), scopes: []
+        ))
+        var removed: [String] = []
+        let relaunched = AccountRemovalCleanup(defaults: defaults) { removed.append($0) }
+        await store.failLoads(with: CocoaError(.fileReadNoPermission))
+        await relaunched.resume(using: store)
+        XCTAssertTrue(removed.isEmpty)
+        await store.failLoads(with: nil)
+        await relaunched.resume(using: store)
+        XCTAssertEqual(removed, ["deleted"])
+        try await store.deleteAccount(twitchUserId: "readded")
+        await relaunched.resume(using: store)
+        XCTAssertEqual(removed, ["deleted"], "Both pending IDs should have been cleared")
     }
 }

@@ -20,6 +20,7 @@ public actor EventOutboxService {
     private var runID: UUID?
     private var wakeRevision: UInt64 = 0
     private var endpointRetryAt: Date?
+    private var storageRetryAt: Date?
     private var consecutiveEndpointFailures = 0
     private var isDelivering = false
 
@@ -80,8 +81,9 @@ public actor EventOutboxService {
         }
     }
 
-    public func stop() {
-        pollingTask?.cancel()
+    public func stop() async {
+        let previous = pollingTask
+        previous?.cancel()
         pollingTask = nil
         runID = nil
         sleepTask?.cancel()
@@ -90,6 +92,7 @@ public actor EventOutboxService {
             NotificationCenter.default.removeObserver(enqueueObserver)
             self.enqueueObserver = nil
         }
+        await previous?.value
     }
 
     /// Sends a one-off test event to the webhook URL.
@@ -125,7 +128,7 @@ public actor EventOutboxService {
             guard revision == wakeRevision else { continue }
             let delay = Self.nextPollDelay(
                 now: Date(), nextDueAt: nextDueAt,
-                endpointRetryAt: endpointRetryAt, isConfigured: webhookURL != nil
+                endpointRetryAt: [endpointRetryAt, storageRetryAt].compactMap { $0 }.max(), isConfigured: webhookURL != nil
             )
             let sleeper = Task<Void, Never> {
                 do { try await Task.sleep(for: .seconds(delay)) } catch { }
@@ -152,13 +155,19 @@ public actor EventOutboxService {
         guard let webhookURL else {
             return await recordQueueObservation()
         }
+        if storageRetryAt.map({ $0 > Date() }) == true { return storageRetryAt }
         if endpointRetryAt.map({ $0 > Date() }) != true {
             let events = await fetchDeliverableEvents()
             for event in events {
                 guard !Task.isCancelled else { return nil }
                 // Configuration can change while an HTTP request is in flight.
                 guard self.webhookURL == webhookURL else { break }
-                await deliver(event: event, to: webhookURL)
+                do {
+                    try await deliver(event: event, to: webhookURL)
+                } catch {
+                    backOffStorage(error)
+                    break
+                }
                 if endpointRetryAt.map({ $0 > Date() }) == true { break }
             }
         }
@@ -253,7 +262,7 @@ public actor EventOutboxService {
                 return rows
             }
         } catch {
-            Logger.storage.error("Failed to read the event outbox: \(error.localizedDescription)")
+            backOffStorage(error)
             return []
         }
     }
@@ -318,7 +327,7 @@ public actor EventOutboxService {
                 return observation
             }
         } catch {
-            Logger.storage.error("Failed to inspect the event outbox: \(error.localizedDescription)")
+            backOffStorage(error)
             return nil
         }
     }
@@ -338,13 +347,27 @@ public actor EventOutboxService {
 
     // MARK: - Delivery
 
-    private func deliver(event: OutboxRow, to webhookURL: URL) async {
-        await updateStatus(id: event.id, status: "delivering")
+    private func backOffStorage(_ error: Error) {
+        storageRetryAt = Date().addingTimeInterval(5)
+        Logger.storage.error("Outbox storage error, delaying delivery: \(error.localizedDescription)")
+    }
+
+    private func deliver(event: OutboxRow, to webhookURL: URL) async throws {
+        let attempt = UUID().uuidString
+        guard try await claim(event, attempt: attempt) else { return }
+        guard !Task.isCancelled, self.webhookURL == webhookURL else {
+            try await finish(event, attempt: attempt, status: "pending")
+            return
+        }
 
         let deliveryStartedAt = Date()
         let configurationSecret = hmacSecret
         let outcome = await attemptDelivery(event: event, to: webhookURL)
         let deliveryFinishedAt = Date()
+        if Task.isCancelled, case .retryable = outcome {
+            try await finish(event, attempt: attempt, status: "pending")
+            return
+        }
         let newRetryCount = event.retryCount + 1
         let diagnosticOutcome: PerformanceDiagnostics.EventOutboxDeliveryOutcome = switch outcome {
         case .success: .succeeded
@@ -377,12 +400,12 @@ public actor EventOutboxService {
 
         switch outcome {
         case .success:
-            await updateStatus(id: event.id, status: "sent")
+            try await finish(event, attempt: attempt, status: "sent")
         case .retryable:
             let nextStatus = newRetryCount >= Self.maxRetries ? "failed_terminal" : "failed_retryable"
-            await updateStatus(id: event.id, status: nextStatus, retryCount: newRetryCount)
+            try await finish(event, attempt: attempt, status: nextStatus, retryCount: newRetryCount)
         case .terminal:
-            await updateStatus(id: event.id, status: "failed_terminal", retryCount: newRetryCount)
+            try await finish(event, attempt: attempt, status: "failed_terminal", retryCount: newRetryCount)
         }
     }
 
@@ -471,42 +494,51 @@ public actor EventOutboxService {
 
     // MARK: - State updates
 
-    private func updateStatus(id: String, status: String, retryCount: Int? = nil) async {
-        do {
-            try await manager.execute { db in
-                let sql: String
-                if retryCount != nil {
-                    sql = """
-                    UPDATE event_outbox
-                    SET status = ?, retry_count = ?, last_attempt = CURRENT_TIMESTAMP
-                    WHERE id = ?;
-                    """
-                } else {
-                    sql = """
-                    UPDATE event_outbox
-                    SET status = ?, last_attempt = CURRENT_TIMESTAMP
-                    WHERE id = ?;
-                    """
-                }
-                var stmt: OpaquePointer?
-                guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
-                    throw eventOutboxSQLiteError(db, operation: "prepare status update")
-                }
-                defer { sqlite3_finalize(stmt) }
-                if let retryCount {
-                    sqlite3_bind_text(stmt, 1, status, -1, SQLITE_TRANSIENT_LOCAL)
-                    sqlite3_bind_int(stmt, 2, Int32(retryCount))
-                    sqlite3_bind_text(stmt, 3, id, -1, SQLITE_TRANSIENT_LOCAL)
-                } else {
-                    sqlite3_bind_text(stmt, 1, status, -1, SQLITE_TRANSIENT_LOCAL)
-                    sqlite3_bind_text(stmt, 2, id, -1, SQLITE_TRANSIENT_LOCAL)
-                }
-                guard sqlite3_step(stmt) == SQLITE_DONE else {
-                    throw eventOutboxSQLiteError(db, operation: "update event status")
-                }
+    // A fetch is only a candidate list. Competing pollers must win this conditional
+    // write before touching the network, including when reclaiming a stale attempt.
+    private func claim(_ event: OutboxRow, attempt: String) async throws -> Bool {
+        try await manager.execute { db in
+            let sql = """
+            UPDATE event_outbox SET status = 'delivering', delivery_id = ?1, last_attempt = CURRENT_TIMESTAMP
+            WHERE id = ?2 AND retry_count = ?3 AND (
+                status = 'pending'
+                OR (status = 'failed_retryable' AND \(Self.retryDueSQL) <= unixepoch('now'))
+                OR (status = 'delivering' AND (last_attempt IS NULL OR last_attempt <= datetime('now', '-5 minutes')))
+            );
+            """
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+                throw eventOutboxSQLiteError(db, operation: "prepare delivery claim")
             }
-        } catch {
-            Logger.storage.error("Failed to mark outbox event \(id) as \(status): \(error.localizedDescription)")
+            defer { sqlite3_finalize(stmt) }
+            sqlite3_bind_text(stmt, 1, attempt, -1, SQLITE_TRANSIENT_LOCAL)
+            sqlite3_bind_text(stmt, 2, event.id, -1, SQLITE_TRANSIENT_LOCAL)
+            sqlite3_bind_int64(stmt, 3, Int64(event.retryCount))
+            guard sqlite3_step(stmt) == SQLITE_DONE else {
+                throw eventOutboxSQLiteError(db, operation: "claim event")
+            }
+            return sqlite3_changes(db) == 1
+        }
+    }
+
+    private func finish(_ event: OutboxRow, attempt: String, status: String, retryCount: Int? = nil) async throws {
+        try await manager.execute { db in
+            let sql = """
+            UPDATE event_outbox SET status = ?, retry_count = ?, last_attempt = CURRENT_TIMESTAMP, delivery_id = NULL
+            WHERE id = ? AND status = 'delivering' AND delivery_id = ?;
+            """
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+                throw eventOutboxSQLiteError(db, operation: "prepare delivery result")
+            }
+            defer { sqlite3_finalize(stmt) }
+            sqlite3_bind_text(stmt, 1, status, -1, SQLITE_TRANSIENT_LOCAL)
+            sqlite3_bind_int64(stmt, 2, Int64(retryCount ?? event.retryCount))
+            sqlite3_bind_text(stmt, 3, event.id, -1, SQLITE_TRANSIENT_LOCAL)
+            sqlite3_bind_text(stmt, 4, attempt, -1, SQLITE_TRANSIENT_LOCAL)
+            guard sqlite3_step(stmt) == SQLITE_DONE else {
+                throw eventOutboxSQLiteError(db, operation: "record delivery result")
+            }
         }
     }
 }

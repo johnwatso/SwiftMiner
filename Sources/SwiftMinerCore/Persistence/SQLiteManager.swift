@@ -20,8 +20,16 @@ public actor SQLiteManager {
             throw NSError(domain: "SQLiteManager", code: 1, userInfo: [NSLocalizedDescriptionKey: "Failed to open DB: \(error)"])
         }
         restrictDatabaseFilePermissions()
-        try createSchema()
-        try applyMigrations()
+        do {
+            try execute("BEGIN IMMEDIATE;")
+            try createSchema()
+            try applyMigrations()
+            try execute("COMMIT;")
+        } catch {
+            try? execute("ROLLBACK;")
+            close()
+            throw error
+        }
         restrictDatabaseFilePermissions()
     }
 
@@ -75,13 +83,12 @@ public actor SQLiteManager {
             FOREIGN KEY(discord_id) REFERENCES miner_users(discord_id) ON DELETE CASCADE
         );
 
-        -- 4. reward_ledger
+        -- 4. Historical claims survive disconnect and can predate identity sync.
         CREATE TABLE IF NOT EXISTS reward_ledger (
             twitch_id TEXT,
             benefit_id TEXT PRIMARY KEY,
             reward_name TEXT,
-            claimed_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-            FOREIGN KEY(twitch_id) REFERENCES twitch_accounts(twitch_id) ON DELETE CASCADE
+            claimed_at DATETIME DEFAULT CURRENT_TIMESTAMP
         );
 
         -- 5. oauth_link_sessions
@@ -233,17 +240,17 @@ public actor SQLiteManager {
         );
         """)
 
-        if !columnExists("action_type", in: "admin_audit_log") {
+        if try !columnExists("action_type", in: "admin_audit_log") {
             try migration1_recreateAdminAuditLog()
         }
         try createAdminAuditIndexes()
 
-        if !isMigrationApplied(1) {
+        if try !isMigrationApplied(1) {
             try execute("INSERT OR IGNORE INTO _schema_migrations (version) VALUES (1);")
         }
 
-        if !isMigrationApplied(2) {
-            if !columnExists("idempotency_key", in: "event_outbox") {
+        if try !isMigrationApplied(2) {
+            if try !columnExists("idempotency_key", in: "event_outbox") {
                 try execute("ALTER TABLE event_outbox ADD COLUMN idempotency_key TEXT;")
             }
             try execute("""
@@ -255,7 +262,7 @@ public actor SQLiteManager {
             try execute("INSERT OR IGNORE INTO _schema_migrations (version) VALUES (2);")
         }
 
-        if !isMigrationApplied(3) {
+        if try !isMigrationApplied(3) {
             try execute("""
             CREATE TABLE IF NOT EXISTS user_campaign_decisions (
                 discord_id TEXT,
@@ -270,7 +277,7 @@ public actor SQLiteManager {
             try execute("INSERT OR IGNORE INTO _schema_migrations (version) VALUES (3);")
         }
 
-        if !isMigrationApplied(4) {
+        if try !isMigrationApplied(4) {
             try execute("""
             DELETE FROM event_outbox
             WHERE idempotency_key IS NOT NULL
@@ -287,24 +294,24 @@ public actor SQLiteManager {
             try execute("INSERT OR IGNORE INTO _schema_migrations (version) VALUES (4);")
         }
 
-        if !isMigrationApplied(5) {
-            if !columnExists("nickname", in: "twitch_accounts") {
+        if try !isMigrationApplied(5) {
+            if try !columnExists("nickname", in: "twitch_accounts") {
                 try execute("ALTER TABLE twitch_accounts ADD COLUMN nickname TEXT;")
             }
             try execute("INSERT OR IGNORE INTO _schema_migrations (version) VALUES (5);")
         }
 
-        if !isMigrationApplied(6) {
-            if !columnExists("has_received_welcome_message", in: "miner_users") {
+        if try !isMigrationApplied(6) {
+            if try !columnExists("has_received_welcome_message", in: "miner_users") {
                 try execute("ALTER TABLE miner_users ADD COLUMN has_received_welcome_message INTEGER NOT NULL DEFAULT 0;")
             }
-            if !columnExists("has_completed_initial_dm_flow", in: "miner_users") {
+            if try !columnExists("has_completed_initial_dm_flow", in: "miner_users") {
                 try execute("ALTER TABLE miner_users ADD COLUMN has_completed_initial_dm_flow INTEGER NOT NULL DEFAULT 0;")
             }
             try execute("INSERT OR IGNORE INTO _schema_migrations (version) VALUES (6);")
         }
 
-        if !isMigrationApplied(7) {
+        if try !isMigrationApplied(7) {
             try execute("""
             CREATE TABLE IF NOT EXISTS dm_log (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -317,11 +324,11 @@ public actor SQLiteManager {
             try execute("INSERT OR IGNORE INTO _schema_migrations (version) VALUES (7);")
         }
 
-        if !isMigrationApplied(8) {
-            if !columnExists("payload_json", in: "dm_log") {
+        if try !isMigrationApplied(8) {
+            if try !columnExists("payload_json", in: "dm_log") {
                 try execute("ALTER TABLE dm_log ADD COLUMN payload_json TEXT;")
             }
-            if !columnExists("debug", in: "dm_log") {
+            if try !columnExists("debug", in: "dm_log") {
                 try execute("ALTER TABLE dm_log ADD COLUMN debug INTEGER NOT NULL DEFAULT 0;")
             }
             try execute("INSERT OR IGNORE INTO _schema_migrations (version) VALUES (8);")
@@ -329,7 +336,7 @@ public actor SQLiteManager {
 
         // Web dashboard sessions + OAuth state. Only ever written when the
         // optional web dashboard feature is configured; inert otherwise.
-        if !isMigrationApplied(9) {
+        if try !isMigrationApplied(9) {
             try execute("""
             CREATE TABLE IF NOT EXISTS web_sessions (
                 id TEXT PRIMARY KEY,
@@ -357,7 +364,7 @@ public actor SQLiteManager {
         // sessions can be dropped rather than migrated. `principal_id` holds a
         // discord_id or a twitch_id depending on `principal_type` — so there is
         // no longer a foreign key to miner_users (Twitch principals have none).
-        if !isMigrationApplied(10) {
+        if try !isMigrationApplied(10) {
             try execute("""
             DROP TABLE IF EXISTS web_sessions;
             CREATE TABLE web_sessions (
@@ -372,13 +379,13 @@ public actor SQLiteManager {
             CREATE INDEX idx_web_sessions_principal ON web_sessions(principal_type, principal_id);
             """)
             // Bind each OAuth state to the provider that minted it.
-            if !columnExists("provider", in: "web_oauth_states") {
+            if try !columnExists("provider", in: "web_oauth_states") {
                 try execute("ALTER TABLE web_oauth_states ADD COLUMN provider TEXT NOT NULL DEFAULT 'discord';")
             }
             try execute("INSERT OR IGNORE INTO _schema_migrations (version) VALUES (10);")
         }
 
-        if !isMigrationApplied(11) {
+        if try !isMigrationApplied(11) {
             try execute("""
             CREATE TABLE IF NOT EXISTS activity_log_entries (
                 id TEXT PRIMARY KEY,
@@ -396,8 +403,8 @@ public actor SQLiteManager {
             try execute("INSERT OR IGNORE INTO _schema_migrations (version) VALUES (11);")
         }
 
-        if !isMigrationApplied(12) {
-            if !columnExists("is_operator", in: "twitch_accounts") {
+        if try !isMigrationApplied(12) {
+            if try !columnExists("is_operator", in: "twitch_accounts") {
                 try execute("ALTER TABLE twitch_accounts ADD COLUMN is_operator INTEGER DEFAULT 0;")
             }
             try execute("INSERT OR IGNORE INTO _schema_migrations (version) VALUES (12);")
@@ -410,23 +417,23 @@ public actor SQLiteManager {
         // schema even when this migration is already recorded: an earlier build
         // could leave the migration marker behind without adding the column.
         try ensureActivityLogCategorySchema()
-        if !isMigrationApplied(13) {
+        if try !isMigrationApplied(13) {
             try execute("INSERT OR IGNORE INTO _schema_migrations (version) VALUES (13);")
         }
 
         // Keep the complete issuing-client/browser context beside its OAuth token. This check is
         // intentionally outside the migration-marker guard so a database left half-upgraded by
         // an interrupted build repairs itself on the next launch.
-        if !columnExists("auth_context_json", in: "twitch_accounts") {
+        if try !columnExists("auth_context_json", in: "twitch_accounts") {
             try execute("ALTER TABLE twitch_accounts ADD COLUMN auth_context_json TEXT;")
         }
-        if !isMigrationApplied(14) {
+        if try !isMigrationApplied(14) {
             try execute("INSERT OR IGNORE INTO _schema_migrations (version) VALUES (14);")
         }
-        if !columnExists("local_credential_fingerprint", in: "web_sessions") {
+        if try !columnExists("local_credential_fingerprint", in: "web_sessions") {
             try execute("ALTER TABLE web_sessions ADD COLUMN local_credential_fingerprint TEXT;")
         }
-        if !isMigrationApplied(15) {
+        if try !isMigrationApplied(15) {
             // Sessions minted before credential binding cannot retain operator access.
             try execute("DELETE FROM web_sessions WHERE principal_type = 'local';")
             try execute("INSERT OR IGNORE INTO _schema_migrations (version) VALUES (15);")
@@ -440,8 +447,33 @@ public actor SQLiteManager {
             DELETE FROM web_sessions WHERE principal_type = 'twitch' AND principal_id = OLD.twitch_id;
         END;
         """)
-        if !isMigrationApplied(16) {
+        if try !isMigrationApplied(16) {
             try execute("INSERT OR IGNORE INTO _schema_migrations (version) VALUES (16);")
+        }
+        if try !isMigrationApplied(17) {
+            // Preserve every claim, including accounts already disconnected before upgrade.
+            if try schemaContains("SELECT 1 FROM pragma_foreign_key_list('reward_ledger')") {
+                try execute("""
+                CREATE TABLE reward_ledger_history (
+                    twitch_id TEXT, benefit_id TEXT PRIMARY KEY, reward_name TEXT,
+                    claimed_at DATETIME DEFAULT CURRENT_TIMESTAMP
+                );
+                INSERT INTO reward_ledger_history (twitch_id, benefit_id, reward_name, claimed_at)
+                    SELECT twitch_id, benefit_id, reward_name, claimed_at FROM reward_ledger;
+                DROP TABLE reward_ledger;
+                ALTER TABLE reward_ledger_history RENAME TO reward_ledger;
+                """)
+            }
+            try execute("""
+            CREATE INDEX IF NOT EXISTS idx_reward_account_date ON reward_ledger(twitch_id, claimed_at);
+            INSERT INTO _schema_migrations (version) VALUES (17);
+            """)
+        }
+        if try !columnExists("delivery_id", in: "event_outbox") {
+            try execute("ALTER TABLE event_outbox ADD COLUMN delivery_id TEXT;")
+        }
+        if try !isMigrationApplied(18) {
+            try execute("INSERT INTO _schema_migrations (version) VALUES (18);")
         }
     }
 
@@ -449,7 +481,7 @@ public actor SQLiteManager {
     /// This is deliberately idempotent because databases created by an interrupted
     /// upgrade may have a migration record without the matching table column.
     private func ensureActivityLogCategorySchema() throws {
-        if !columnExists("category", in: "activity_log_entries") {
+        if try !columnExists("category", in: "activity_log_entries") {
             try execute("ALTER TABLE activity_log_entries ADD COLUMN category TEXT;")
         }
         // Backfill the one category identifiable from the stored text alone, so
@@ -466,24 +498,24 @@ public actor SQLiteManager {
         """)
     }
 
-    private func isMigrationApplied(_ version: Int) -> Bool {
-        guard let db else { return false }
-        let sql = "SELECT COUNT(*) FROM _schema_migrations WHERE version = \(version);"
+    private func schemaContains(_ sql: String) throws -> Bool {
+        guard let db else { throw SQLiteWebError.notOpen }
         var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return false }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw SQLiteWebError.prepareFailed }
         defer { sqlite3_finalize(stmt) }
-        guard sqlite3_step(stmt) == SQLITE_ROW else { return false }
-        return sqlite3_column_int(stmt, 0) > 0
+        switch sqlite3_step(stmt) {
+        case SQLITE_ROW: return true
+        case SQLITE_DONE: return false
+        default: throw SQLiteWebError.stepFailed
+        }
     }
 
-    private func columnExists(_ column: String, in table: String) -> Bool {
-        guard let db else { return false }
-        let sql = "SELECT COUNT(*) FROM pragma_table_info('\(table)') WHERE name = '\(column)';"
-        var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return false }
-        defer { sqlite3_finalize(stmt) }
-        guard sqlite3_step(stmt) == SQLITE_ROW else { return false }
-        return sqlite3_column_int(stmt, 0) > 0
+    private func isMigrationApplied(_ version: Int) throws -> Bool {
+        try schemaContains("SELECT 1 FROM _schema_migrations WHERE version = \(version);")
+    }
+
+    private func columnExists(_ column: String, in table: String) throws -> Bool {
+        try schemaContains("SELECT 1 FROM pragma_table_info('\(table)') WHERE name = '\(column)';")
     }
 
     private func migration1_recreateAdminAuditLog() throws {
@@ -784,12 +816,12 @@ public actor SQLiteManager {
                 VALUES (?, ?, ?);
                 """
                 var stmt: OpaquePointer?
-                guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return }
+                guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw SQLiteWebError.prepareFailed }
                 defer { sqlite3_finalize(stmt) }
                 sqlite3_bind_text(stmt, 1, twitchId, -1, SQLITE_TRANSIENT)
                 sqlite3_bind_text(stmt, 2, benefitId, -1, SQLITE_TRANSIENT)
                 sqlite3_bind_text(stmt, 3, rewardName, -1, SQLITE_TRANSIENT)
-                _ = sqlite3_step(stmt)
+                guard sqlite3_step(stmt) == SQLITE_DONE else { throw SQLiteWebError.stepFailed }
             }
         } catch {
             Logger.storage.error("[SQLiteManager] recordClaimedReward failed: \(error)")

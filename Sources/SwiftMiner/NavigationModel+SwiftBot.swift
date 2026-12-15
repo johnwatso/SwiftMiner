@@ -32,8 +32,25 @@ extension NavigationModel {
         await checkSwiftBotConnection()
     }
 
+    /// Monitor the setting even when the integration pane is closed, for example
+    /// when a backup is restored or preferences are reset.
+    func observeSwiftBotEnabled() {
+        _ = withObservationTracking {
+            Settings.shared.swiftBotEnabled
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                self?.observeSwiftBotEnabled()
+                await self?.updateSwiftBotWebhookConfig()
+            }
+        }
+    }
+
     /// Refresh webhook delivery settings after the user edits the SwiftBot callback URL or HMAC secret.
     public func updateSwiftBotWebhookConfig() async {
+        guard Settings.shared.swiftBotEnabled else {
+            await eventOutboxService.stop()
+            return
+        }
         await eventOutboxService.updateConfig(
             webhookURL: URL(string: Settings.shared.swiftBotWebhookURL),
             hmacSecret: Settings.shared.swiftBotHmacSecret

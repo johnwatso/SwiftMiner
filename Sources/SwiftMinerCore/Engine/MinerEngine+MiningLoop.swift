@@ -7,6 +7,29 @@ import Foundation
 // Split out of MinerEngine.swift, which had grown past the point where one file could be read.
 
 extension MinerEngine {
+    private static let campaignReevaluationInterval: TimeInterval = 300
+
+    // Revisit the catalogue even if the override began with no campaigns. In between
+    // refreshes use the current account's latest inventory and preferences.
+    func overrideHasEligibleCampaign(on channel: Channel, refresh: Bool) async throws -> Bool {
+        let generation = watchGeneration
+        if refresh {
+            let fetched = try await dropsService.fetchCampaigns()
+            let awaiting = await apiClient.campaignIDsAwaitingLinkState()
+            guard generation == watchGeneration, !Task.isCancelled else { return false }
+            allCampaigns = fetched
+            campaignsAwaitingLinkState = awaiting
+            onOperationalEvent?(.successfulPoll)
+            onOperationalEvent?(.campaignRefresh)
+        }
+        let candidates = candidateCampaigns(from: allCampaigns, priorityGames: priorityGames,
+            excludedGames: excludedGames, strategy: miningStrategy, logSummary: false)
+        if refresh { onCampaignUpdate?(candidates) }
+        guard !candidates.isEmpty else { return false }
+        let active = try await fetchAvailableDrops(for: channel)
+        return candidates.contains { active.contains($0.id) }
+    }
+
     func runMiningLoop() async {
         while isRunning && !Task.isCancelled {
             do {
@@ -42,7 +65,7 @@ extension MinerEngine {
                     log(Self.performanceCycleSummary(timing))
                 }
 
-                onStatusChange?(.fetchingCampaigns)
+                transition(to: .fetchingCampaigns)
                 log("Fetching active campaigns...")
 
                 // What this miner was working before the refresh, so a campaign that stops
@@ -161,7 +184,7 @@ extension MinerEngine {
                         strategy: miningStrategy,
                         includesBadgeAndEmoteCampaigns: enableBadgesEmotes
                     )
-                    onStatusChange?(emptyState)
+                    transition(to: emptyState)
                     await finishPerformanceCycle(outcome: "no-candidates")
                     // Wait up to campaignCheckInterval in 10s ticks, breaking early on triggerRescan()
                     let waitInterval = Self.noCandidateBackoffInterval(for: consecutiveNoCandidateCycles)
@@ -229,16 +252,13 @@ extension MinerEngine {
                     // Group candidates by game so a single live-channel fetch and GQL probe per
                     // channel can be matched against every candidate for that game. Preserves the
                     // order established by `candidateCampaigns` so priority games are tried first.
-                    var gameOrder: [String] = []
-                    var candidatesByGame: [String: [Campaign]] = [:]
-                    for candidate in candidates {
-                        let key = normalizedGameKey(candidate.gameName)
-                        if candidatesByGame[key] == nil { gameOrder.append(key) }
-                        candidatesByGame[key, default: []].append(candidate)
-                    }
-
-                    for gameKey in gameOrder {
-                        guard let gameCandidates = candidatesByGame[gameKey], !gameCandidates.isEmpty else { continue }
+                    var grouped = Set<String>()
+                    for primary in candidates where !grouped.contains(primary.id) {
+                        let gameKey = normalizedGameKey(primary.gameName)
+                        let gameCandidates = candidates.filter {
+                            !grouped.contains($0.id) && ($0.id == primary.id || Self.sameGame(primary, $0))
+                        }
+                        grouped.formUnion(gameCandidates.map(\.id))
                         let verificationCandidates = Self.sameGameVerificationCandidates(
                             primaryCandidates: gameCandidates,
                             allCampaigns: allEnriched,
@@ -293,7 +313,7 @@ extension MinerEngine {
                 guard let campaign = selectedCampaign, let channel = selectedChannel else {
                     log("No eligible channels available for \(candidates.count) account-eligible campaign(s)")
                     await cleanupActiveWatchSession(clearTarget: true)
-                    onStatusChange?(.waitingForStream)
+                    transition(to: .waitingForStream)
                     await finishPerformanceCycle(outcome: "no-channel")
                     shouldRescanCampaigns = false
 
@@ -312,10 +332,15 @@ extension MinerEngine {
                 // Channel confirmed — commit campaign as active target
                 let previousChannelId = session?.currentChannelId
                 let previousCampaignId = session?.currentCampaignId
+                try Task.checkCancellation()
+                watchGeneration &+= 1
                 session?.currentCampaignId = campaign.id
                 log("Selected channel: \(channel.displayName)")
                 session?.currentChannelId = channel.id
                 currentChannelLogin = channel.login
+                currentChannelName = channel.displayName
+                currentChannelId = channel.id
+                seedWatchProgress(campaign)
                 shouldSwitchChannel = false
 
                 // Idle monitoring survives ordinary rescans. Once a target is chosen, release
@@ -363,10 +388,19 @@ extension MinerEngine {
                         gameName: campaign.game.name,
                         gameId: campaign.game.id
                     )
+                    try Task.checkCancellation()
                     beginActiveWatchActivity(for: channel)
                     perfWatchStartupSeconds += Date().timeIntervalSince(perfStartedAt)
-                    onStatusChange?(.watching)
+                    transition(to: .watching)
                     await finishPerformanceCycle(outcome: "watching", campaign: campaign, channel: channel)
+                } catch WatchSessionManager.WatchStartError.offline {
+                    log("\(channel.displayName) went offline during startup. Selecting another channel.")
+                    recentRestrictedStreamUpUntil[channel.id] = nil
+                    await noteChannelOffline(login: channel.login)
+                    if streamOverrideLogin == Self.normalizedStreamOverrideLogin(channel.login) { clearStreamOverrideAfterOffline() }
+                    await cleanupActiveWatchSession(clearTarget: true)
+                    await finishPerformanceCycle(outcome: "offline", campaign: campaign, channel: channel)
+                    continue
                 } catch {
                     perfWatchStartupSeconds += Date().timeIntervalSince(perfStartedAt)
                     await finishPerformanceCycle(outcome: "watch-start-failed", campaign: campaign, channel: channel)
@@ -377,6 +411,7 @@ extension MinerEngine {
                 // Wait for watch session while periodically checking progress.
                 // The loop wakes every `watchLoopTickInterval` (10s) and runs each
                 // check on its own cadence via the timestamps below.
+                let generation = watchGeneration
                 var lastGqlPoll = runtimeClock.nowNanoseconds()
                 var lastCampaignReevaluation = runtimeClock.nowNanoseconds()
                 var lastOverrideLiveCheck = runtimeClock.nowNanoseconds()
@@ -392,7 +427,7 @@ extension MinerEngine {
                     } catch {
                         break
                     }
-                    if Task.isCancelled || shouldSwitchChannel { break }
+                    if Task.isCancelled || shouldSwitchChannel || generation != watchGeneration { break }
 
                     if let overrideLogin = streamOverrideLogin,
                        runtimeClock.elapsedSeconds(since: lastOverrideLiveCheck) >= 60 {
@@ -406,11 +441,10 @@ extension MinerEngine {
                                 shouldSwitchChannel = true
                                 break
                             } else if streamOverrideWatchOnly {
-                                // Watching with no mineable drop — re-check whether an eligible
-                                // campaign has since gone live on this channel so we can upgrade
-                                // from watch-only to actually mining a drop.
-                                let activeCampaignIds = (try? await fetchAvailableDrops(for: channel)) ?? []
-                                if candidates.contains(where: { activeCampaignIds.contains($0.id) }) {
+                                let refreshDue = runtimeClock.elapsedSeconds(since: lastCampaignReevaluation) >= Self.campaignReevaluationInterval
+                                if refreshDue { lastCampaignReevaluation = runtimeClock.nowNanoseconds() }
+                                if try await overrideHasEligibleCampaign(on: channel, refresh: refreshDue),
+                                   generation == watchGeneration, streamOverrideLogin == overrideLogin {
                                     log("Stream override @\(overrideLogin) now has a mineable drop — switching to mine it.")
                                     shouldSwitchChannel = true
                                     break
@@ -474,6 +508,7 @@ extension MinerEngine {
                                 // A current-session result can be stale or belong to another team.
                                 let inventory = await dropsService.getInventoryService()
                                 let snapshot = try await inventory.fetchInventory(forceRefresh: true)
+                                guard generation == watchGeneration else { break }
                                 onOperationalEvent?(.successfulPoll)
                                 onOperationalEvent?(.inventoryRefresh)
                                 if pending.advanced(in: snapshot) {
@@ -486,7 +521,10 @@ extension MinerEngine {
                                 _ = await acknowledgeInventoryProgress(
                                     snapshot, campaignId: campaign.id, context: "approved channel trial"
                                 )
-                            } else if let current = try await apiClient.fetchCurrentDrop(channelId: channel.id) {
+                            } else if let current = try await apiClient.fetchCurrentDrop(channelId: channel.id),
+                                      let owner = progressOwner(of: current.dropId), owner.id == campaign.id,
+                                      owner.earnableDrops.contains(where: { $0.id == current.dropId }) {
+                                guard generation == watchGeneration else { break }
                                 emptyCurrentDropPolls = 0
                                 let reading = (dropId: current.dropId, minutes: current.currentMinutes)
                                 flatProgressPolls = Self.flatProgressPolls(
@@ -505,10 +543,11 @@ extension MinerEngine {
                                     requiredMinutes: requiredMinutes(for: current.dropId, campaignId: campaignId),
                                     source: .gqlPoll
                                 )
-                                enqueueMiningEvent(.gqlProgress(observation))
+                                enqueueMiningEvent(.gqlProgress(observation, generation: generation))
                             } else {
                                 let inventoryService = await dropsService.getInventoryService()
                                 let snapshot = try await inventoryService.fetchInventory(forceRefresh: true)
+                                guard generation == watchGeneration else { break }
                                 onOperationalEvent?(.successfulPoll)
                                 onOperationalEvent?(.inventoryRefresh)
                                 let acknowledged = await acknowledgeInventoryProgress(
@@ -579,6 +618,7 @@ extension MinerEngine {
                             // Force fresh inventory snapshot fetch (includes benefitIDs)
                             let inventoryService = await dropsService.getInventoryService()
                             let inventoryResult = try await inventoryService.fetchInventoryResult(forceRefresh: true)
+                            guard generation == watchGeneration else { break }
                             let freshInventory = inventoryResult.snapshot
                             onOperationalEvent?(.successfulPoll)
                             onOperationalEvent?(.inventoryRefresh)
@@ -682,9 +722,8 @@ extension MinerEngine {
 
                     // Periodic campaign re-evaluation: detect if a better campaign becomes available
                     // mid-session (e.g. a priority campaign goes live after we started watching).
-                    let campaignReevalInterval: TimeInterval = 300 // Align with outer campaign loop (5 min)
                     if streamOverrideLogin == nil,
-                       runtimeClock.elapsedSeconds(since: lastCampaignReevaluation) >= campaignReevalInterval {
+                       runtimeClock.elapsedSeconds(since: lastCampaignReevaluation) >= Self.campaignReevaluationInterval {
                         lastCampaignReevaluation = runtimeClock.nowNanoseconds()
                         if let fetched = try? await dropsService.fetchCampaigns() {
                             onOperationalEvent?(.successfulPoll)
@@ -729,10 +768,12 @@ extension MinerEngine {
                                 if await selectBestChannel(
                                     forGameCandidates: [bestCampaign],
                                     knownSameGameCampaigns: sameGameCampaigns,
-                                    allowUnverified: false
+                                    probeOnly: true
                                 ) != nil {
-                                    let remainingOnActiveDrop = progressEventTracker
-                                        .remainingMinutesToNextClaim(campaignId: campaign.id)
+                                    let eligibleIDs = fetched.first { $0.id == campaign.id }?.earnableDrops.map(\.id) ?? []
+                                    let remainingOnActiveDrop = progressEventTracker.remainingMinutesToNextClaim(
+                                        campaignId: campaign.id, eligibleIDs: Set(eligibleIDs)
+                                    )
                                     if Self.shouldDeferPreemption(
                                         remainingMinutesOnActiveDrop: remainingOnActiveDrop,
                                         preemptorEndDate: bestCampaign.endDate

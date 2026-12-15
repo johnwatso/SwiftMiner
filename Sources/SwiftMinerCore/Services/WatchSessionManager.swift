@@ -101,6 +101,7 @@ private let heartbeatInterval: TimeInterval
 
 /// Session identifier generator
 private var sessionCounter: UInt64 = 0
+private var watchGeneration: UInt64 = 0
 
 /// The authenticated user ID — required for the Spade beacon payload
 public var userId: String = ""
@@ -166,6 +167,8 @@ init(
     self.runtimeClock = runtimeClock
 }
 
+    enum WatchStartError: Error { case offline }
+
     /// Start watching a channel for a specific campaign
     /// - Parameters:
     ///   - channel: The channel to watch
@@ -177,13 +180,8 @@ init(
         gameName: String = "",
         gameId: String = ""
     ) async throws -> WatchSession {
-        // A rescan can reach this boundary just as a previous watch is winding
-        // down. Replace that residual session instead of turning a recoverable
-        // ordering race into a failed miner worker.
-        if activeSession != nil {
-            Logger.engine.info("Replacing residual watch session before starting a new one")
-            await stopWatching()
-        }
+        let generation = await prepareForStart()
+        try checkStart(generation)
 
         // Validate channel
         guard !channel.id.isEmpty else {
@@ -193,11 +191,27 @@ init(
         // TDM PARITY: Fetch Playback Access Token to verify session stability
         // If this fails, the channel might be restricted or user ghost-banned from earning.
         let playback = try await apiClient.fetchPlaybackAccessToken(channelLogin: channel.login)
+        try checkStart(generation)
         await apiClient.cacheHLSPlaybackToken(channelLogin: channel.login, value: playback.value, signature: playback.signature)
         Logger.engine.debug("Playback access token verified for \(channel.login)")
 
+        try checkStart(generation)
         // Fetch broadcast ID for accurate Spade beacons
-        let broadcastId = try? await apiClient.fetchBroadcastId(channelLogin: channel.login)
+        let broadcastId: String?
+        do {
+            let result = try await apiClient.fetchBroadcastId(channelLogin: channel.login)
+            try checkStart(generation)
+            guard let result else { throw WatchStartError.offline }
+            broadcastId = result
+        } catch let error as WatchStartError {
+            throw error
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            // An inconclusive overlay query must not retire a stream with valid playback.
+            broadcastId = nil
+        }
+        try checkStart(generation)
         if broadcastId != nil {
             onStatusChange?(.connecting)
         }
@@ -224,17 +238,36 @@ init(
         // Start community points auto-claim
         await communityPointsService.startAutoClaim(channelLogin: channel.login, channelId: channel.id)
 
+        try checkStart(generation)
         return session
     }
 
-    /// Stop the current watch session
+    // Reserve a generation before any suspension, including replacement teardown.
+    private func prepareForStart() async -> UInt64 {
+        watchGeneration &+= 1
+        let generation = watchGeneration
+        if activeSession != nil { await clearWatch() }
+        return generation
+    }
+
+    private func checkStart(_ generation: UInt64) throws {
+        guard generation == watchGeneration else { throw CancellationError() }
+        try Task.checkCancellation()
+    }
+
     public func stopWatching() async {
-        heartbeatTask?.cancel()
+        watchGeneration &+= 1
+        await clearWatch()
+    }
+
+    private func clearWatch() async {
+        let previous = heartbeatTask
+        previous?.cancel()
         heartbeatTask = nil
-        await communityPointsService.stopAutoClaim()
-        activeSession?.state = .completed
-        onStatusChange?(.completed)
         activeSession = nil
+        onStatusChange?(.completed)
+        await communityPointsService.stopAutoClaim()
+        await previous?.value
     }
 
     /// Pause the current watch session
@@ -278,10 +311,8 @@ init(
 
     /// Start watching a channel for a specific campaign and drop
     public func startWatching(campaign: Campaign, channel: Channel, drop: Drop) async {
-        // Check if session is already active
-        if activeSession != nil {
-            await stopWatching()
-        }
+        let generation = await prepareForStart()
+        guard generation == watchGeneration, !Task.isCancelled else { return }
 
         // Create session
         sessionCounter += 1
@@ -307,6 +338,7 @@ init(
         // Start community points auto-claim
         await communityPointsService.startAutoClaim(channelLogin: channel.login, channelId: channel.id)
 
+        guard generation == watchGeneration, !Task.isCancelled else { return }
         // Notify watching status
         onStatusChange?(.watching(channel, drop, 0.0))
     }
@@ -334,7 +366,7 @@ init(
     }
 
     private func sendHeartbeat() async {
-        guard var session = activeSession, session.state == .watching else {
+        guard !Task.isCancelled, var session = activeSession, session.state == .watching else {
             return
         }
 
@@ -343,6 +375,7 @@ init(
                 let segmentCount = try await apiClient.sendHLSWatchHeartbeat(channelLogin: session.channelName)
                 session.lastHeartbeatTransport = "HLS playlist (\(segmentCount) segments)"
             } catch {
+                guard !Task.isCancelled, activeSession?.id == session.id else { return }
                 // Twitch has stopped crediting Spade reliably. Keep both old transports as
                 // a compatibility fallback, but name them explicitly so a 204 is not mistaken
                 // for proof that HLS watch requests worked.
@@ -358,6 +391,7 @@ init(
                     )
                     session.lastHeartbeatTransport = "Spade fallback"
                 } catch {
+                    guard !Task.isCancelled, activeSession?.id == session.id else { return }
                     try await apiClient.sendSpadeEvents(
                         channelLogin: session.channelName,
                         channelId: session.channelId,
@@ -370,6 +404,7 @@ init(
                 }
             }
 
+            guard !Task.isCancelled, activeSession?.id == session.id else { return }
             // Update session stats
             session.lastHeartbeatAt = Date()
             session.totalWatchTimeSeconds += heartbeatInterval
@@ -382,7 +417,7 @@ init(
             // It must not count toward the heartbeat failure budget.
             return
         } catch {
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, activeSession?.id == session.id else { return }
             session.consecutiveHeartbeatFailures += 1
             activeSession = session
 
@@ -394,6 +429,7 @@ init(
                 session.state = .error(failure.localizedDescription)
                 activeSession = session
                 await communityPointsService.stopAutoClaim()
+                guard !Task.isCancelled, activeSession?.id == session.id else { return }
                 onStatusChange?(.error(failure))
                 onError?(failure)
             } else {

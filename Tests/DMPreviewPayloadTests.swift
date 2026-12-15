@@ -1,3 +1,4 @@
+#if DEBUG
 import XCTest
 @testable import SwiftMiner
 import SwiftMinerService
@@ -70,3 +71,4 @@ final class DMPreviewPayloadTests: XCTestCase {
         }
     }
 }
+#endif

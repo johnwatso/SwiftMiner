@@ -2,6 +2,43 @@ import SwiftUI
 import SwiftMinerCore
 import SwiftMinerService
 
+/// A deleted credential cannot supply a miner for a retry after relaunch. Keep only
+/// the affected IDs until the dashboard and local preferences have been cleaned up.
+@MainActor
+struct AccountRemovalCleanup {
+    let defaults: UserDefaults
+    let deleteIdentity: @MainActor (String) async throws -> Void
+
+    private var pending: Set<String> {
+        get { Set(defaults.stringArray(forKey: "pendingAccountCleanupIDs") ?? []) }
+        nonmutating set { defaults.set(newValue.sorted(), forKey: "pendingAccountCleanupIDs") }
+    }
+
+    func begin(_ accountID: String) { pending.insert(accountID) }
+    func cancel(_ accountID: String) { pending.remove(accountID) }
+
+    func finish(_ accountID: String) async throws {
+        pending.insert(accountID)
+        try await deleteIdentity(accountID)
+        pending.remove(accountID)
+    }
+
+    func resume(using store: any TokenStore) async {
+        for id in pending {
+            do {
+                if try await store.loadAccount(twitchUserId: id) == nil {
+                    try await finish(id)
+                } else {
+                    // The account was added again. Its current identity must survive.
+                    pending.remove(id)
+                }
+            } catch {
+                Logger.storage.error("Account cleanup for \(id) is still pending: \(error.localizedDescription)")
+            }
+        }
+    }
+}
+
 /// Navigation model for the multi-miner dashboard
 /// Manages sidebar selection and view routing
 @MainActor
@@ -199,7 +236,8 @@ public final class NavigationModel {
             projectionBuilder: projectionBuilder,
             apiKey: apiKey,
             adminLinkingService: adminLinkingService,
-            authService: authService
+            authService: authService,
+            saveSignIn: { [minerManager] in try await minerManager.saveSignIn($0) }
         )
         await routes.setOnAccountActivated { [weak self] account, discordUserId in
             guard let self else { return }
@@ -237,8 +275,7 @@ public final class NavigationModel {
             guard let miner = await MainActor.run(body: { manager.miners.first(where: { $0.accountId == accountId }) }) else {
                 return false
             }
-            await manager.removeAccount(minerId: miner.id)
-            return true
+            return await manager.removeAccount(minerId: miner.id)
         }
         await routes.setOnSetExcludedGamesByAccount { [weak self] accountId, games in
             guard let self else { return nil }
@@ -731,6 +768,8 @@ public final class NavigationModel {
     /// Only touches twitch_id and username — never overwrites owner_discord_id or tokens.
     func syncMinersToSQLite() async {
         for miner in minerManager.miners {
+            guard minerManager.getMiner(id: miner.id) != nil,
+                  !minerManager.isRemovingAccount(minerId: miner.id) else { continue }
             await adminLinkingService.upsertAccountIdentity(
                 twitchId: miner.accountId,
                 username: miner.username,
@@ -834,7 +873,9 @@ public final class NavigationModel {
                 : folderURL.appendingPathComponent("Activity Logs", isDirectory: true)
         )
         self.adminLinkingService = SQLiteAdminLinkingService(manager: manager)
-        self.eventEmitter = EventEmitterService(manager: manager)
+        self.eventEmitter = EventEmitterService(
+            manager: manager, pendingFile: dbURL.appendingPathExtension("pending-events.json")
+        )
         let dmLogStore = DMLogStore(manager: manager)
         self.dmLogStore = dmLogStore
         
@@ -862,9 +903,21 @@ public final class NavigationModel {
     /// Wire MinerManager callbacks and load saved accounts.
     /// Must be awaited before `AppModel.setup()` so `miners` is populated.
     public func setup() async {
+        let cleanup = AccountRemovalCleanup(defaults: Settings.appStorageStore) { [adminLinkingService] id in
+            try await adminLinkingService.deleteAccountRow(twitchId: id)
+            Settings.shared.removeAvatarSource(forAccountId: id)
+            Settings.shared.removeExcludedGames(forAccountId: id)
+            Settings.shared.removeNotificationSettings(forAccountId: id)
+        }
+        minerManager.onAccountRemovalStarted = { cleanup.begin($0) }
+        minerManager.onAccountRemovalCancelled = { cleanup.cancel($0) }
+        minerManager.onAccountRemoved = { id in try await cleanup.finish(id) }
+
         // Phase 1: Open DB before any service calls
         do {
             try await sqliteManager.open()
+            await eventEmitter.resumePendingEvents()
+            await cleanup.resume(using: minerManager.tokenStore)
             await loadPersistentEvents()
             recordInstalledVersionTransition()
         } catch {
@@ -873,13 +926,10 @@ public final class NavigationModel {
 
         await wireDMActivityLogging()
 
+        if !SwiftMinerRuntime.isRunningTests { observeSwiftBotEnabled() }
         if !SwiftMinerRuntime.isRunningTests, Settings.shared.swiftBotEnabled {
             await checkSwiftBotConnection()
-            await eventOutboxService.updateConfig(
-                webhookURL: URL(string: Settings.shared.swiftBotWebhookURL),
-                hmacSecret: Settings.shared.swiftBotHmacSecret
-            )
-            await eventOutboxService.start()
+            await updateSwiftBotWebhookConfig()
         }
         if !SwiftMinerRuntime.isRunningTests {
             startSwiftBotStateSync()
@@ -1066,15 +1116,19 @@ public final class NavigationModel {
                 await self?.syncMinersToSQLite()
             }
         }
-        minerManager.onAccountRemoved = { [weak self] twitchAccountId in
-            Task { @MainActor [weak self] in
-                Settings.shared.removeAvatarSource(forAccountId: twitchAccountId)
-                Settings.shared.removeExcludedGames(forAccountId: twitchAccountId)
-                Settings.shared.removeNotificationSettings(forAccountId: twitchAccountId)
-                await self?.adminLinkingService.deleteAccountRow(twitchId: twitchAccountId)
-            }
-        }
 
+        await loadAccountsAndStartServices()
+    }
+
+    /// Retry only the account-dependent part of launch. Keep the existing database,
+    /// event handlers and observation tasks.
+    func retryAccountLoad() async {
+        guard minerManager.accountLoadState == .failed else { return }
+        await loadAccountsAndStartServices()
+    }
+
+    private func loadAccountsAndStartServices() async {
+        let settings = Settings.shared
         await minerManager.setup(
             autoStart: !SwiftMinerRuntime.isRunningTests,
             priorityGames: settings.priorityGames,
@@ -1093,6 +1147,8 @@ public final class NavigationModel {
                 settings.excludedGames(forAccountId: miner.accountId)
             }
         )
+
+        guard minerManager.accountLoadState == .ready else { return }
 
         // Re-adopt Discord owners that an older build's re-auth dropped from the
         // stored accounts, before anything reads `ownerDiscordId`.
@@ -1613,21 +1669,20 @@ public final class NavigationModel {
             return
         }
 
-        await minerManager.stopAll()
-        for miner in minerManager.miners {
-            try? await minerManager.startMiner(
-                minerId: miner.id,
-                priorityGames: priorityGames(for: miner),
-                excludedGames: settings.excludedGames(forAccountId: miner.accountId),
-                strategy: settings.miningStrategy,
-                enableBadgesEmotes: settings.enableBadgesEmotes,
-                showClaimNotifications: settings.showClaimNotifications,
-                avoidDuplicateStreams: settings.avoidDuplicateStreams,
-                antiStallRecoveryEnabled: settings.antiStallRecoveryEnabled,
-                prioritiseFollowedStreamers: settings.prioritiseFollowedStreamers,
-                failoverStreamers: settings.gameFailoverStreamers
-            )
-        }
+        await minerManager.startAll(
+            restart: true,
+            priorityGames: settings.priorityGames,
+            excludedGames: settings.excludedGames,
+            strategy: settings.miningStrategy,
+            enableBadgesEmotes: settings.enableBadgesEmotes,
+            showClaimNotifications: settings.showClaimNotifications,
+            avoidDuplicateStreams: settings.avoidDuplicateStreams,
+            antiStallRecoveryEnabled: settings.antiStallRecoveryEnabled,
+            prioritiseFollowedStreamers: settings.prioritiseFollowedStreamers,
+            failoverStreamers: settings.gameFailoverStreamers,
+            priorityGamesForMiner: { self.priorityGames(for: $0) },
+            excludedGamesForMiner: { settings.excludedGames(forAccountId: $0.accountId) }
+        )
         // `startMiner` already begins with a fresh campaign scan. Forcing a
         // second one immediately afterwards can interrupt its first watch
         // session before setup has completed.

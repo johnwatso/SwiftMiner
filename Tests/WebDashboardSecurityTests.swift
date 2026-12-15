@@ -2171,6 +2171,17 @@ final class WebDashboardSecurityTests: XCTestCase {
         XCTAssertNil(context.exception)
     }
 
+    func testServedDashboardIncludesTheTestedRouter() async throws {
+        let manager = try await openTempManager()
+        let router = try await configuredWebRouter(manager: manager)
+        let response = await router.handle(HTTPRequest(
+            method: "GET", path: "/app/app.js",
+            headers: ["host": "swiftminer.example.com"], body: Data()
+        ))
+        XCTAssertEqual(response.statusCode, 200)
+        XCTAssertEqual(response.body, Data(WebDashboardAssets.appJS.utf8))
+    }
+
     func testCompletedDropsRoutesRetainMinerContext() throws {
         let context = try XCTUnwrap(JSContext())
         let script = WebDashboardAssets.appJS
@@ -2178,6 +2189,7 @@ final class WebDashboardSecurityTests: XCTestCase {
         let end = try XCTUnwrap(script.range(of: "function routeKey(r)"))
         context.evaluateScript("var location = { hash: '#/miner/account-2/drops' };")
         context.evaluateScript(String(script[start.lowerBound..<end.lowerBound]))
+        XCTAssertEqual(context.evaluateScript("parseRouteHash('#/miner/a%20b').id")?.toString(), "a b")
         XCTAssertEqual(context.evaluateScript("parseRoute().name")?.toString(), "drops")
         XCTAssertEqual(context.evaluateScript("parseRoute().id")?.toString(), "account-2")
         context.evaluateScript("location.hash = '#/drops'")

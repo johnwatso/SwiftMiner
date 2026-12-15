@@ -492,6 +492,70 @@ final class TwitchAuthServiceTests: XCTestCase {
         XCTAssertEqual(refreshedToken.value, "refreshed-token")
     }
 
+    func testRefreshPreservesEditsMadeAfterSignIn() async throws {
+        let account = makeAccount(id: "edited", expiresIn: -1)
+        defer { AccountClientRegistry.shared.remove(accountId: account.id) }
+        try await tokenStore.save(account: account)
+        await service.setCurrentAccount(account)
+        try await tokenStore.updateNickname(twitchUserId: account.id, nickname: "New name")
+        try await tokenStore.updateOperatorStatus(twitchUserId: account.id, isOperator: true)
+        _ = try await tokenStore.updateExistingAccount(twitchUserId: account.id, change: .discordOwner("owner"))
+        MockURLProtocol.requestHandler = { request in
+            let body = #"{"access_token":"fresh","refresh_token":"new-grant","expires_in":3600,"scope":["new"],"token_type":"bearer"}"#
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, Data(body.utf8))
+        }
+        _ = try await service.refreshTokenIfNeeded()
+        let saved = try await tokenStore.loadAccount(twitchUserId: account.id)
+        XCTAssertEqual(saved?.accessToken, "fresh")
+        XCTAssertEqual(saved?.refreshToken, "new-grant")
+        XCTAssertEqual(saved?.scopes, ["new"])
+        XCTAssertEqual(saved?.nickname, "New name")
+        XCTAssertEqual(saved?.ownerDiscordId, "owner")
+        XCTAssertEqual(saved?.isOperator, true)
+    }
+
+    func testDeletionDuringRefreshCannotRecreateTheSavedAccount() async throws {
+        let account = makeAccount(id: "removed-during-refresh", expiresIn: -1)
+        defer { AccountClientRegistry.shared.remove(accountId: account.id) }
+        try await tokenStore.save(account: account)
+        await service.setCurrentAccount(account)
+        let requested = expectation(description: "Refresh request reached Twitch")
+        let reply = DispatchSemaphore(value: 0)
+        MockURLProtocol.requestHandler = { request in
+            requested.fulfill()
+            guard reply.wait(timeout: .now() + 5) == .success else { throw URLError(.timedOut) }
+            let body = #"{"access_token":"late","refresh_token":"grant","expires_in":3600,"scope":[],"token_type":"bearer"}"#
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, Data(body.utf8))
+        }
+        let refresh = Task { try await self.service.refreshTokenIfNeeded() }
+        await fulfillment(of: [requested], timeout: 3)
+        try await tokenStore.deleteAccount(twitchUserId: account.id)
+        reply.signal()
+        _ = try await refresh.value
+        let saved = try await tokenStore.loadAccount(twitchUserId: account.id)
+        XCTAssertNil(saved)
+    }
+
+    func testRevalidationKeepsNewerMetadataAndDoesNotRecreateRemovedAccount() async throws {
+        let account = makeAccount(id: "revalidate", refreshToken: "", expiresIn: -1)
+        defer { AccountClientRegistry.shared.remove(accountId: account.id) }
+        try await tokenStore.save(account: account)
+        await service.setCurrentAccount(account)
+        try await tokenStore.updateNickname(twitchUserId: account.id, nickname: "New name")
+        MockURLProtocol.requestHandler = { request in
+            let body = #"{"client_id":"test_client_id","login":"testuser","scopes":["new"],"user_id":"revalidate","expires_in":3600}"#
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, Data(body.utf8))
+        }
+        _ = try await service.refreshTokenIfNeeded()
+        let saved = try await tokenStore.loadAccount(twitchUserId: account.id)
+        XCTAssertEqual(saved?.nickname, "New name")
+        XCTAssertEqual(saved?.scopes, ["new"])
+        try await tokenStore.deleteAccount(twitchUserId: account.id)
+        _ = try await service.forceRefreshToken()
+        let removed = try await tokenStore.loadAccount(twitchUserId: account.id)
+        XCTAssertNil(removed)
+    }
+
     // MARK: - Re-authentication
 
     /// Signing in again must not cost the account its Discord owner: the app
@@ -511,14 +575,13 @@ final class TwitchAuthServiceTests: XCTestCase {
             isOperator: true,
             authenticationContext: .device(clientID: "stored-client")
         ))
-        let service = TwitchAuthService(clientId: "test_client_id", tokenStore: store)
 
         // What a fresh sign-in produces: only what Twitch returned.
-        let merged = await service.mergingStoredIdentity(into: makeAccount(
+        let merged = try await store.persistSignIn(makeAccount(
             accessToken: "new_token",
             refreshToken: "new_refresh",
             expiresIn: 3600
-        ))
+        ), requiringExisting: true)
 
         XCTAssertEqual(merged.ownerDiscordId, "412378964087275541")
         XCTAssertEqual(merged.nickname, "Ruff")
@@ -529,11 +592,10 @@ final class TwitchAuthServiceTests: XCTestCase {
     }
 
     /// A first-time sign-in has nothing stored to merge with.
-    func testFirstSignInKeepsTheAccountAsAuthenticated() async {
-        let service = TwitchAuthService(clientId: "test_client_id", tokenStore: TestTokenStore())
+    func testFirstSignInKeepsTheAccountAsAuthenticated() async throws {
+        let store = TestTokenStore()
         let fresh = makeAccount(expiresIn: 3600)
-
-        let merged = await service.mergingStoredIdentity(into: fresh)
+        let merged = try await store.persistSignIn(fresh, requiringExisting: false)
 
         XCTAssertNil(merged.ownerDiscordId)
         XCTAssertNil(merged.nickname)

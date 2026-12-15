@@ -52,6 +52,7 @@ public final class MinerLoginService {
 
     // MARK: - Private
 
+    var saveSignIn: (@Sendable (Account) async throws -> Account)?
     private var authorizationTask: Task<Void, Never>?
     private var pollingTask: Task<Void, Never>?
 
@@ -149,7 +150,8 @@ public final class MinerLoginService {
             do {
                 let account = try await authService.pollForToken(
                     deviceCode: deviceCode,
-                    interval: interval
+                    interval: interval,
+                    saveSignIn: saveSignIn
                 )
                 guard !Task.isCancelled else { return }
                 state = .succeeded(account: account)

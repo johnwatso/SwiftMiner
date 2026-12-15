@@ -249,6 +249,7 @@ public actor DiscordAPIRoutes {
     private let adminLinkingService: any AdminLinkingService
     private let apiKey: String
     private let authService: TwitchAuthService?
+    private let saveSignIn: (@Sendable (Account) async throws -> Account)?
     /// Notified after a successful Twitch auth so the host app can register the new
     /// account with MinerManager and refresh the UI.
     public var onAccountActivated: (@Sendable (Account, String) async -> Void)?
@@ -286,13 +287,15 @@ public actor DiscordAPIRoutes {
         projectionBuilder: DiscordProjectionBuilder,
         apiKey: String,
         adminLinkingService: (any AdminLinkingService)? = nil,
-        authService: TwitchAuthService? = nil
+        authService: TwitchAuthService? = nil,
+        saveSignIn: (@Sendable (Account) async throws -> Account)? = nil
     ) {
         self.manager = manager
         self.projectionBuilder = projectionBuilder
         self.adminLinkingService = adminLinkingService ?? SQLiteAdminLinkingService(manager: manager)
         self.apiKey = apiKey
         self.authService = authService
+        self.saveSignIn = saveSignIn
     }
 
     public func setOnAccountActivated(_ handler: @escaping @Sendable (Account, String) async -> Void) {
@@ -682,9 +685,11 @@ public actor DiscordAPIRoutes {
 
     private func startPolling(sessionId: String, deviceCode: String, interval: Int, discordUserId: String) {
         guard let authService else { return }
-        let task = Task { [weak self] in
+        let task = Task { [weak self, saveSignIn] in
             do {
-                let account = try await authService.pollForToken(deviceCode: deviceCode, interval: interval)
+                let account = try await authService.pollForToken(
+                    deviceCode: deviceCode, interval: interval, saveSignIn: saveSignIn
+                )
                 await self?.handleActivationSuccess(sessionId: sessionId, account: account, discordUserId: discordUserId)
             } catch {
                 await self?.handleActivationFailure(sessionId: sessionId, reason: error.localizedDescription)
