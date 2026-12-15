@@ -32,6 +32,7 @@ extension MinerEngine {
 
     func runMiningLoop() async {
         while isRunning && !Task.isCancelled {
+            let browserGeneration = appliedBrowserGeneration
             do {
                 let perfCycleStartedAt = Date()
                 var perfCampaignFetchSeconds: TimeInterval = 0
@@ -852,6 +853,10 @@ extension MinerEngine {
                     await pauseForManualReauthentication()
                     return
                 }
+                if case .integrityRejected = error, browserGeneration != nil {
+                    await waitForIntegrityRetry(generation: browserGeneration)
+                    continue
+                }
                 do {
                     try await runtimeClock.sleep(nanoseconds: campaignCheckInterval)
                 } catch {
@@ -871,6 +876,30 @@ extension MinerEngine {
                     break
                 }
             }
+        }
+    }
+
+    /// Keep the normal retry deadline if renewal fails. Cancelling just the delay
+    /// lets the same worker retry immediately, while stopping cancels both.
+    private func waitForIntegrityRetry(generation: Int?) async {
+        // The session may already have changed during the request or watch cleanup.
+        guard generation == appliedBrowserGeneration, !Task.isCancelled else { return }
+        let delay = Task<Void, Never> { [runtimeClock, campaignCheckInterval] in
+            try? await runtimeClock.sleep(nanoseconds: campaignCheckInterval)
+        }
+        integrityRetryDelay = delay
+        let deadline = Date().addingTimeInterval(TimeInterval(campaignCheckInterval) / 1_000_000_000)
+        onOperationalEvent?(.integrityRetryAt(deadline))
+        defer {
+            if integrityRetryDelay == delay {
+                integrityRetryDelay = nil
+                onOperationalEvent?(.integrityRetryAt(nil))
+            }
+        }
+        await withTaskCancellationHandler {
+            await delay.value
+        } onCancel: {
+            delay.cancel()
         }
     }
 }

@@ -150,6 +150,10 @@ extension MinerManager {
                     await self.supervisor.recordCampaignRefresh(minerId: minerId)
                 case .idleUntil(let deadline):
                     self.updateNextCampaignCheck(minerId: minerId, at: deadline)
+                case .integrityRetryAt(let deadline):
+                    if let index = self.miners.firstIndex(where: { $0.id == minerId }) {
+                        self.miners[index].integrityRetryAt = deadline
+                    }
                 case .authRefreshed:
                     await self.supervisor.recordStateUpdate(minerId: minerId, workerState: .running)
                 case .heartbeat, .stateUpdate:

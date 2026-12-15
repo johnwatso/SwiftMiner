@@ -1008,13 +1008,14 @@ struct MinerSourceListRow: View {
 
     var body: some View {
         let snapshot = resolvedSnapshot
+        let recovering = MinerAttention.isRecoveringHost(miner)
 
         return HStack(spacing: 9) {
             CachedAvatarImage(url: avatarURL) {
-                StatusSymbolImage(statusSymbol(for: snapshot))
+                StatusSymbolImage(recovering ? "person.fill" : statusSymbol(for: snapshot))
                     .font(.system(size: 12, weight: .semibold))
                     .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(snapshot.statusColor)
+                    .foregroundStyle(recovering ? .blue : snapshot.statusColor)
             }
             .frame(width: 28, height: 28)
             .background(.quaternary, in: Circle())
@@ -1048,7 +1049,7 @@ struct MinerSourceListRow: View {
                     }
 
                 if !compact {
-                    Text(activityLabel(for: snapshot))
+                    Text(recovering ? "Recovering Twitch session" : snapshot.sourceListActivityLabel)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -1057,7 +1058,10 @@ struct MinerSourceListRow: View {
 
             Spacer(minLength: 6)
 
-            if MinerAttention.hasPendingAttention(for: miner, settings: settings) {
+            if recovering {
+                AnimatedStatusIcon(symbol: HostSessionRenewalStatus.shared.state.recoverySymbol, color: .blue, size: 13)
+                    .accessibilityHidden(true)
+            } else if MinerAttention.hasPendingAttention(for: miner, settings: settings) {
                 Circle()
                     .fill(Color.orange)
                     .frame(width: 7, height: 7)
@@ -1077,10 +1081,6 @@ struct MinerSourceListRow: View {
         .contentShape(RoundedRectangle(cornerRadius: TahoeMetrics.row, style: .continuous))
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
-    }
-
-    private func activityLabel(for snapshot: MinerActivitySnapshot) -> String {
-        snapshot.sourceListActivityLabel
     }
 
 }

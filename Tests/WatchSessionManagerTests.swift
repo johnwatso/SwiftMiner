@@ -395,6 +395,76 @@ private extension MinerEngine {
 }
 
 extension WatchSessionManagerTests {
+    private func browserHost(generation: Int) -> Account {
+        Account(id: "test-host", username: "host", accessToken: "test", refreshToken: "",
+            tokenExpiry: .distantFuture, scopes: [], isOperator: true,
+            authenticationContext: .browser(.init(
+                clientID: TwitchClientIDs.web, origin: TwitchClientIDs.webOrigin, userAgent: "Test",
+                integrityToken: "proof-\(generation)", capturedAt: Date(), expiresAt: .distantFuture,
+                sdkCookieValue: "fixture", cookieExpiresAt: .distantFuture, generation: generation
+            )))
+    }
+
+    func testBrowserRenewalWakesRejectedCampaignScan() async {
+        let waiting = expectation(description: "Rejected dashboard entered retry delay")
+        let recovered = expectation(description: "Poll succeeded with renewed session")
+        let clock = RuntimeClock(nowNanoseconds: { DispatchTime.now().uptimeNanoseconds }) { delay in
+            if delay == 300_000_000_000 { waiting.fulfill() }
+            try await Task.sleep(nanoseconds: delay)
+        }
+        let engine = MinerEngine(clientId: "test", tokenStore: InMemoryTokenStore(), runtimeClock: clock)
+        await engine.auditPrepareLoop(apiClient, watcher: manager)
+        MockURLProtocol.requestHandler = { request in
+            let renewed = request.value(forHTTPHeaderField: "Client-Integrity") == "proof-2"
+            let body = renewed
+                ? #"{"data":{"currentUser":{"dropCampaigns":[]}}}"#
+                : #"{"errors":[{"message":"failed integrity check"}],"data":null}"#
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, Data(body.utf8))
+        }
+        await engine.setAccount(browserHost(generation: 1))
+        let cleared = expectation(description: "Retry deadline cleared before rescan")
+        await engine.setErrorHandler { _ in XCTFail("A rejection must not report a stopped worker") }
+        await engine.setOperationalEventHandler { event in
+            if event == .integrityRetryAt(nil) { cleared.fulfill() }
+            if event == .successfulPoll { recovered.fulfill() }
+        }
+        let loop = Task { await engine.runMiningLoop() }
+        await fulfillment(of: [waiting], timeout: 3)
+        await engine.setAccount(browserHost(generation: 2))
+        await fulfillment(of: [cleared, recovered], timeout: 3, enforceOrder: true)
+        loop.cancel()
+        await loop.value
+        await engine.stop()
+    }
+
+    func testCancellingRejectedScanClearsDeadlineWithoutRestartingWorker() async {
+        let engine = MinerEngine(clientId: "test", tokenStore: InMemoryTokenStore())
+        await engine.auditPrepareLoop(apiClient, watcher: manager)
+        await engine.setAccount(browserHost(generation: 1))
+        MockURLProtocol.stubResponseData = Data(#"{"errors":[{"message":"failed integrity check"}]}"#.utf8)
+        let waiting = expectation(description: "Published retry deadline")
+        let cleared = expectation(description: "Cancelled retry")
+        await engine.setOperationalEventHandler { event in
+            if case .integrityRetryAt(let deadline) = event {
+                if let deadline {
+                    XCTAssertEqual(deadline.timeIntervalSinceNow, 300, accuracy: 2)
+                    waiting.fulfill()
+                } else {
+                    cleared.fulfill()
+                }
+            }
+        }
+        let loop = Task { await engine.runMiningLoop() }
+        await fulfillment(of: [waiting], timeout: 3)
+        loop.cancel()
+        await fulfillment(of: [cleared], timeout: 3)
+        await engine.setAccount(browserHost(generation: 2))
+        await loop.value
+        let status = await engine.currentSession?.status
+        XCTAssertEqual(status, .error)
+        await engine.stop()
+    }
+
     func testOverrideFindsANewCampaignWithoutChangingStreamer() async throws {
         let engine = MinerEngine(clientId: "test", tokenStore: InMemoryTokenStore())
         await engine.auditPrepareLoop(apiClient, watcher: manager)

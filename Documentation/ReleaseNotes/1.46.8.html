@@ -26,7 +26,7 @@
 <body>
   <main>
     <h1>SwiftMiner 1.46.8</h1>
-    <p class="meta">Version 1.46.8 &middot; Build 2026121518 &middot; Updated 15 December 2026</p>
+    <p class="meta">Version 1.46.8 &middot; Build 2026121523 &middot; Updated 15 December 2026</p>
     <p class="intro">SwiftMiner 1.46.8 makes miners easier to manage in smaller windows and improves stream selection and reward tracking for team events such as Rust Twitch Rivals.</p>
 
     <section>
@@ -53,6 +53,7 @@
     <section>
       <h2>Account reliability</h2>
       <ul>
+        <li>When Twitch renews the Host’s security check, the miner retries immediately. Miners shows how long the check has been running or when the next attempt is due.</li>
         <li>Interrupted transfers to Keychain resume without replacing newer sign-ins. SwiftMiner checks that every account is present before offering to delete the backup.</li>
         <li>Changing the Host keeps the selected account even if another account leaves during the change. Retrying removal protects a newer sign-in.</li>
         <li>If SwiftMiner can’t read your saved accounts at launch, you can retry without reopening the app.</li>

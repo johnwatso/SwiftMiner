@@ -160,6 +160,10 @@ struct MinerOperatorPresentation {
 struct MinerOperatorHeader: View {
     let miner: MinerManager.ManagedMiner
     let health: MinerHealthSnapshot
+    let recoveringSession: Bool
+    private var displayedHealth: MinerHealthSnapshot.Health {
+        recoveringSession ? .recovering : health.health
+    }
     /// Profile picture for this miner, resolved from its account-specific source.
     /// Falls back to the initial when neither service has one — an unlinked miner
     /// whose Twitch picture hasn't been fetched yet, say.
@@ -241,7 +245,7 @@ struct MinerOperatorHeader: View {
     /// which describes current mining activity ("Watching <game>") and belongs
     /// to the sequence card, not here.
     private var healthTitle: String {
-        switch health.health {
+        switch displayedHealth {
         case .mining: return "Healthy"
         case .idle: return "Idle"
         case .recovering: return "Recovering"
@@ -253,7 +257,7 @@ struct MinerOperatorHeader: View {
     }
 
     private var healthSymbol: String {
-        switch health.health {
+        switch displayedHealth {
         case .mining: return "checkmark.circle.fill"
         case .idle: return "pause.circle.fill"
         case .recovering: return "arrow.triangle.2.circlepath.circle.fill"
@@ -268,7 +272,7 @@ struct MinerOperatorHeader: View {
         if !miner.isRunning { return "Stopped" }
         if miner.needsAuth { return "Needs authentication" }
         if miner.isStalled { return "Unresponsive" }
-        switch health.health {
+        switch displayedHealth {
         case .attention:
             if miner.showsNotEarningAttention { return "Not earning drops" }
             if miner.showsNoRecentActivityAttention { return "No recent activity" }
@@ -285,7 +289,7 @@ struct MinerOperatorHeader: View {
     }
 
     private var connectionSymbol: String {
-        switch health.health {
+        switch displayedHealth {
         case .mining, .idle:
             return "checkmark.circle.fill"
         case .recovering:
@@ -296,7 +300,7 @@ struct MinerOperatorHeader: View {
     }
 
     private var connectionTint: Color {
-        switch health.health {
+        switch displayedHealth {
         case .mining, .idle:
             return .green
         case .recovering:
@@ -307,7 +311,7 @@ struct MinerOperatorHeader: View {
     }
 
     private var healthTint: Color {
-        switch health.health {
+        switch displayedHealth {
         case .mining: return .green
         case .recovering: return .blue
         case .attention: return .orange

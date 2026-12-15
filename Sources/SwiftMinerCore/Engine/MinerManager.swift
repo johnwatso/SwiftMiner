@@ -66,6 +66,8 @@ public final class MinerManager {
         /// publishes nothing for minutes at a time, so this is what lets the UI say the miner
         /// is waiting rather than leaving a frozen row the user has to poke to trust.
         public var nextCampaignCheckAt: Date?
+        /// Fallback scan while waiting for a rejected Twitch security check to renew.
+        public var integrityRetryAt: Date?
         /// When the current worker started. Survives the routine status churn of mining.
         public var workerStartedAt: Date?
         /// When the miner last left a status with nothing to watch (see

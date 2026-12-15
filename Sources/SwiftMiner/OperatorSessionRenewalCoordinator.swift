@@ -277,12 +277,8 @@ final class OperatorSessionRenewalCoordinator {
         }
         if let miner = minerManager.miners.first(where: { $0.accountId == latest.id }),
            let engine = minerManager.getEngine(minerId: miner.id) {
+            // Applying the new generation wakes any pending integrity retry.
             await engine.setAccount(updatedAccount)
-            // A miner blocked by the rejected token would otherwise wait for its next
-            // scheduled scan, minutes away, before noticing the session works again.
-            if miner.status == .error || miner.workerState == .failed {
-                await engine.forceRefresh()
-            }
         }
         Logger.auth.info(
             "Rotated Operator browser integrity seed to generation \(renewedBrowser.generation); next integrity expiry is \(renewedBrowser.expiresAt)"

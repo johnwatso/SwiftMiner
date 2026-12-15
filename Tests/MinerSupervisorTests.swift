@@ -214,5 +214,10 @@ final class MinerSupervisorTests: XCTestCase {
         miner.nextCampaignCheckAt = nil
         snapshots = await supervisor.refreshHealth(for: [miner], now: now)
         XCTAssertEqual(snapshots[miner.id]?.isHealthy, false, "without a scheduled wait, 4m43s of silence is not healthy")
+
+        miner.status = .error
+        miner.integrityRetryAt = now.addingTimeInterval(17)
+        snapshots = await supervisor.refreshHealth(for: [miner], now: now)
+        XCTAssertEqual(snapshots[miner.id]?.isHealthy, true, "a scheduled security retry is still a live worker")
     }
 }

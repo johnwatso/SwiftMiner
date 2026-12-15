@@ -326,7 +326,7 @@ public actor MinerSupervisor {
             // outlasts the activity window (3m) — so it read as unhealthy for the tail of every
             // wait. Silence before the deadline is the schedule, not a symptom; the window
             // applies again once the deadline passes without a cycle starting.
-            let isWithinScheduledWait = miner.nextCampaignCheckAt.map {
+            let isWithinScheduledWait = (miner.integrityRetryAt ?? miner.nextCampaignCheckAt).map {
                 now.timeIntervalSince($0) < configuration.noRecentActivityWindow
             } ?? false
             let hasRecentActivity = age < configuration.noRecentActivityWindow || isWithinScheduledWait

@@ -71,6 +71,8 @@ public actor MinerEngine {
         /// has nothing to show that the miner is still alive — it reads as frozen, and the
         /// only way to find out otherwise was to click it. `nil` when a cycle starts.
         case idleUntil(Date?)
+        /// A rejected browser check is waiting for renewal or this fallback scan.
+        case integrityRetryAt(Date?)
     }
 
     static func classifyIssue(_ error: Error) -> (IssueCategory, String) {
@@ -117,7 +119,7 @@ public actor MinerEngine {
 
     static func shouldReportFatalError(_ error: TwitchMinerError) -> Bool {
         switch error {
-        case .networkError, .rateLimited:
+        case .networkError, .rateLimited, .integrityRejected:
             return false
         case .apiError(let statusCode, _):
             return statusCode != 408
@@ -185,6 +187,9 @@ public actor MinerEngine {
     /// deprioritising its heartbeat and recovery timers, while still allowing macOS to sleep.
     var activeWatchActivity: NSObjectProtocol?
     var currentAccount: Account?
+    /// Published only after all clients have received the new session.
+    private(set) var appliedBrowserGeneration: Int?
+    var integrityRetryDelay: Task<Void, Never>?
     var shouldSwitchChannel = false
     /// Set to true to interrupt the idle wait and immediately re-check for eligible campaigns
     var shouldRescanCampaigns = false
@@ -881,6 +886,17 @@ public actor MinerEngine {
         await pubSubClient.updateAccessToken(account.accessToken)
         await watchSessionManager.setAuthenticationContext(account.authenticationContext)
         await watchSessionManager.setUserId(account.id)
+
+        // A renewal can finish before the manager has even seen the error. Wake only
+        // this engine's rejected request, without interrupting a healthy watch.
+        if case .browser(let browser) = account.authenticationContext {
+            if appliedBrowserGeneration != browser.generation {
+                appliedBrowserGeneration = browser.generation
+                integrityRetryDelay?.cancel()
+            }
+        } else {
+            appliedBrowserGeneration = nil
+        }
     }
 
     /// Changes whether this account supplies the host-wide, scrubbed campaign catalogue.
@@ -1095,6 +1111,10 @@ public actor MinerEngine {
     /// Wakes the engine from idle sleep or breaks the current watch session.
     public func forceRefresh() async {
         log("Forcing immediate campaign rescan...")
+        if let integrityRetryDelay {
+            integrityRetryDelay.cancel()
+            return
+        }
         shouldRescanCampaigns = true
         // A fresh worker already has a campaign scan in flight. Interrupting its
         // first watch setup here used to race the new session against cleanup.
@@ -1220,6 +1240,10 @@ public actor MinerEngine {
 
         // Don't stop for recoverable errors
         switch error {
+        case .integrityRejected:
+            // The worker is still alive. Show the rejection without reporting a
+            // worker failure that can outlive the successful retry.
+            transition(to: .error)
         case .networkError, .rateLimited:
             log("Will retry...")
         case .apiError(let statusCode, _) where statusCode == 408

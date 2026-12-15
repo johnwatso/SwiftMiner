@@ -106,6 +106,8 @@ final class MinerAttentionTests: XCTestCase {
         let start = Date(timeIntervalSince1970: 1_800_000_000)
         let miner = makeRejectedHost(since: start)
         let error = rejectedSecurityCheck(for: miner)
+        XCTAssertEqual(HostSessionRenewalStatus.State.renewing(since: start).recoverySymbol, "arrow.triangle.2.circlepath")
+        XCTAssertEqual(HostSessionRenewalStatus.State.idle.recoverySymbol, "clock")
 
         let renewing = MinerAttentionIssue.resolve(
             miner: miner, events: [error],
@@ -113,6 +115,7 @@ final class MinerAttentionTests: XCTestCase {
             now: start.addingTimeInterval(10)
         )
         XCTAssertEqual(renewing?.title, "Renewing Twitch's security check")
+        XCTAssertEqual(renewing?.isAutomaticRecovery, true)
         XCTAssertNil(renewing?.action)
 
         // No renewal seen yet: give it the grace period first.
@@ -120,6 +123,29 @@ final class MinerAttentionTests: XCTestCase {
             miner: miner, events: [error], hostRenewal: .idle, now: start.addingTimeInterval(60)
         )
         XCTAssertNil(early?.action)
+        XCTAssertEqual(early?.title, "Waiting to retry Twitch")
+    }
+
+    func testHostRetryRemainsVisibleAfterClearingActivityAndEndsOnRescan() {
+        let now = Date()
+        var miner = makeRejectedHost(since: now)
+        miner.workerState = .running
+        miner.integrityRetryAt = now.addingTimeInterval(300)
+        let waiting = MinerAttentionIssue.resolve(miner: miner, events: [], hostRenewal: .idle, now: now)
+        XCTAssertEqual(waiting?.title, "Waiting to retry Twitch")
+        XCTAssertEqual(waiting?.isAutomaticRecovery, true)
+        XCTAssertNil(waiting?.action)
+        XCTAssertFalse(MinerAttention.hasPendingAttention(for: miner, settings: .shared))
+
+        let failed = MinerAttentionIssue.resolve(
+            miner: miner, events: [], hostRenewal: .failed(at: now), now: now
+        )
+        XCTAssertEqual(failed?.action, .reconnect)
+        XCTAssertEqual(failed?.isAutomaticRecovery, false)
+
+        miner.integrityRetryAt = nil
+        miner.status = .fetchingCampaigns
+        XCTAssertNil(MinerAttentionIssue.resolve(miner: miner, events: [rejectedSecurityCheck(for: miner)]))
     }
 
     func testHostOffersReconnectOnceItsRenewalFails() {
@@ -142,7 +168,7 @@ final class MinerAttentionTests: XCTestCase {
         let later = start.addingTimeInterval(MinerAttentionIssue.hostRenewalGracePeriod + 1)
 
         // A failure from before this rejection began says nothing about this one.
-        for renewal: HostSessionRenewalStatus.State in [.idle, .failed(at: start.addingTimeInterval(-60))] {
+        for renewal: HostSessionRenewalStatus.State in [.idle, .failed(at: start.addingTimeInterval(-60)), .renewing(since: start)] {
             let attention = MinerAttentionIssue.resolve(
                 miner: miner, events: [rejectedSecurityCheck(for: miner)], hostRenewal: renewal, now: later
             )

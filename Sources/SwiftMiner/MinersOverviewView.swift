@@ -194,6 +194,14 @@ struct MinersOverviewView: View {
             let presentation = operatorPresentation(for: miner)
             let health = MinerHealthSnapshot.make(miner: miner)
             let miningType = miningType(for: miner)
+            let renewal = HostSessionRenewalStatus.shared.state
+            let attention = MinerAttentionIssue.resolve(
+                miner: miner,
+                events: navigation.events,
+                usesLegacyAndroidSignIn: navigation.minerManager.usesLegacyAndroidSignIn(accountId: miner.accountId),
+                hostRenewal: renewal
+            )
+            let recovering = attention?.isAutomaticRecovery == true
 
             ScrollView {
                 // Lazy, matching the Drops feed: sections below the fold (the
@@ -203,6 +211,7 @@ struct MinersOverviewView: View {
                     MinerOperatorHeader(
                         miner: miner,
                         health: health,
+                        recoveringSession: recovering,
                         avatarURL: avatarURL(for: miner),
                         priorityTitle: miningType.title,
                         prioritySymbol: miningType.symbol,
@@ -215,20 +224,18 @@ struct MinersOverviewView: View {
                         minerContextMenu(for: miner)
                     }
 
-                    if let attention = MinerAttentionIssue.resolve(
-                        miner: miner,
-                        events: navigation.events,
-                        usesLegacyAndroidSignIn: navigation.minerManager.usesLegacyAndroidSignIn(accountId: miner.accountId),
-                        hostRenewal: HostSessionRenewalStatus.shared.state
-                    ) {
-                        minerAttentionSection(for: miner, attention: attention)
+                    if let attention, recovering {
+                        sessionRecoverySection(attention, renewal: renewal, retryAt: miner.integrityRetryAt)
+                    } else {
+                        if let attention {
+                            minerAttentionSection(for: miner, attention: attention)
+                        }
+                        MinerMiningSequenceView(
+                            miner: miner,
+                            presentation: presentation,
+                            channelName: selectedActivitySummary?.currentChannelName
+                        )
                     }
-
-                    MinerMiningSequenceView(
-                        miner: miner,
-                        presentation: presentation,
-                        channelName: selectedActivitySummary?.currentChannelName
-                    )
 
                     if let linkNotice {
                         LinkNoticeBanner(notice: linkNotice) {
@@ -240,11 +247,13 @@ struct MinersOverviewView: View {
 
                     pendingItemsSection(for: miner, campaigns: miner.allCampaigns)
 
-                    minerCampaignQueueSection(for: miner, presentation: presentation)
-                        .onGeometryChange(for: Bool.self) { proxy in
-                            // Wide rows reserve 400 points for status and progress.
-                            proxy.size.width < 720
-                        } action: { compactQueue = $0 }
+                    if !presentation.queue.isEmpty || (!recovering && miner.status != .fetchingCampaigns) {
+                        minerCampaignQueueSection(for: miner, presentation: presentation)
+                            .onGeometryChange(for: Bool.self) { proxy in
+                                // Wide rows reserve 400 points for status and progress.
+                                proxy.size.width < 720
+                            } action: { compactQueue = $0 }
+                    }
 
                     // Discord is a capability of this miner, not a destination:
                     // it sits between the queue and Status, and stays out of the
@@ -480,6 +489,38 @@ struct MinersOverviewView: View {
             }
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
+    }
+
+    private func sessionRecoverySection(
+        _ attention: MinerAttentionIssue,
+        renewal: HostSessionRenewalStatus.State,
+        retryAt: Date?
+    ) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            AnimatedStatusIcon(symbol: renewal.recoverySymbol, color: .blue, size: 22)
+                .frame(width: 28, height: 28)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(attention.title).font(.headline)
+                Text(attention.detail)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if case .renewing(let since) = renewal {
+                    Text("Elapsed time  \(since, style: .timer)").monospacedDigit()
+                } else if let retryAt {
+                    HStack(spacing: 4) {
+                        Text("Next attempt in")
+                        Text(timerInterval: min(Date.now, retryAt)...retryAt, countsDown: true).monospacedDigit()
+                    }
+                }
+            }
+            .font(.caption)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .tahoeCard(tint: .blue.opacity(0.06))
+        .accessibilityElement(children: .combine)
     }
 
     private func minerAttentionSection(
