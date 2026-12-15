@@ -715,7 +715,7 @@ final class TwitchOwnDocumentLiveTests: XCTestCase {
 
 /// Answers every persisted-query request with `PersistedQueryNotFound`, as Twitch does for a
 /// retired hash, and passes every other request through to the real network.
-private final class RetiredHashURLProtocol: URLProtocol, @unchecked Sendable {
+private final class RetiredHashURLProtocol: URLProtocol {
     nonisolated(unsafe) static var retiresHashes = true
     nonisolated(unsafe) private static var persisted = 0
     nonisolated(unsafe) private static var documents: [String] = []
@@ -768,20 +768,45 @@ private final class RetiredHashURLProtocol: URLProtocol, @unchecked Sendable {
             }
         }
 
-        forwardTask = Self.network.dataTask(with: forwarded) { [weak self] data, response, error in
-            guard let self else { return }
-            if let error {
-                self.client?.urlProtocol(self, didFailWithError: error)
-                return
-            }
-            if let response {
-                self.client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-            }
-            if let data { self.client?.urlProtocol(self, didLoad: data) }
-            self.client?.urlProtocolDidFinishLoading(self)
+        forwardTask = Self.network.dataTask(with: forwarded) { [delivery] data, response, error in
+            delivery.finish(data: data, response: response, error: error)
         }
         forwardTask?.resume()
     }
 
-    override func stopLoading() { forwardTask?.cancel() }
+    override func stopLoading() {
+        delivery.cancel()
+        forwardTask?.cancel()
+    }
+
+    private lazy var delivery = Delivery(self)
+
+    // The URLSession callback can race stopLoading. Serialize access to the weak
+    // protocol reference and allow a client to cancel during a callback.
+    private final class Delivery: @unchecked Sendable {
+        private let lock = NSRecursiveLock()
+        private weak var owner: RetiredHashURLProtocol?
+
+        init(_ owner: RetiredHashURLProtocol) { self.owner = owner }
+
+        func cancel() {
+            lock.withLock { owner = nil }
+        }
+
+        func finish(data: Data?, response: URLResponse?, error: Error?) {
+            lock.withLock {
+                guard let target = owner else { return }
+                defer { owner = nil }
+                if let error {
+                    target.client?.urlProtocol(target, didFailWithError: error)
+                    return
+                }
+                if let response {
+                    target.client?.urlProtocol(target, didReceive: response, cacheStoragePolicy: .notAllowed)
+                }
+                if owner != nil, let data { target.client?.urlProtocol(target, didLoad: data) }
+                if owner != nil { target.client?.urlProtocolDidFinishLoading(target) }
+            }
+        }
+    }
 }

@@ -202,7 +202,6 @@ final class MinerAvatarTests: XCTestCase {
     }
 
     func testSwiftBotRejectsDiscordDefaultAvatarUntilARealPictureIsResolved() throws {
-        let generic = URL(string: "https://cdn.discordapp.com/embed/avatars/3.png")!
         let data = Data(#"{"discord_id":"123","display_name":"Gabe","avatar_url":"https://cdn.discordapp.com/embed/avatars/3.png"}"#.utf8)
 
         let user = try JSONDecoder().decode(SwiftBotDiscordUser.self, from: data)

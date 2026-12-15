@@ -200,7 +200,7 @@ struct AnimatedStatusIcon: View {
 /// Takes its point size, weight and colour from the environment like a plain symbol.
 /// When animated, the glass drifts round a very small circle while staying upright.
 struct WaitingForStreamIcon: View {
-    static let symbolName = "swiftminer.tv.magnifyingglass"
+    nonisolated static let symbolName = "swiftminer.tv.magnifyingglass"
 
     var isAnimated = false
 

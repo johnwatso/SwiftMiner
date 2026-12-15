@@ -1,6 +1,6 @@
 import Foundation
 
-/// Canonical tab visibility for the Drops screen.
+/// Legacy tab visibility for clients using the original Drops tabs.
 /// `All` is always present, while `Active` and `Claimed` are derived from a
 /// single shared classification point.
 public struct CampaignTabVisibility: OptionSet, Sendable, Equatable {
@@ -55,8 +55,7 @@ public struct CampaignViewData: Codable, Sendable, Identifiable, Equatable {
     public let miningStatus: MiningCampaignStatus
     /// Whether the user's game account is connected for this campaign (at least for one account in merged views)
     public let isAccountConnected: Bool
-    /// Feed ranking context. Keep tab routing on `tabVisibility` instead of
-    /// branching directly on relevance in the UI.
+    /// Feed ranking context. Individual filters can also depend on account and reward state.
     public let relevance: CampaignRelevance
     /// Campaign start date (from Twitch API)
     public let startDate: Date
@@ -82,7 +81,7 @@ public struct CampaignViewData: Codable, Sendable, Identifiable, Equatable {
         relevance == .closed
     }
 
-    /// Single source of truth for Drops tab membership.
+    /// Legacy tab membership. The macOS multi-select filters use DropsCampaignFilterRules.
     public var tabVisibility: CampaignTabVisibility {
         var visibility: CampaignTabVisibility = [.all]
         let now = Date()

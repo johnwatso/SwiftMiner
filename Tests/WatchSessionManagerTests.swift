@@ -76,9 +76,9 @@ final class WatchSessionManagerTests: XCTestCase {
             authService: authService, clientId: "test_client", session: mockSession,
             persistsCampaignCaches: false
         )
-        weak var releasedClient = client
+        let releasedClient = { [weak client] in client }
         client = nil
-        XCTAssertNil(releasedClient)
+        XCTAssertNil(releasedClient())
 
         let (data, _) = try await mockSession.data(from: URL(string: "https://example.com/")!)
         XCTAssertEqual(String(data: data, encoding: .utf8), "ok")
@@ -92,7 +92,7 @@ final class WatchSessionManagerTests: XCTestCase {
             let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
             if request.url?.host == "gql.twitch.tv" {
                 if String(data: request.httpBody ?? Data(), encoding: .utf8)?.contains("testchannel") == true {
-                    playbackRequests.next()
+                    _ = playbackRequests.next()
                 }
                 return (response, playbackTokenJson.data(using: .utf8)!)
             }
@@ -106,7 +106,7 @@ final class WatchSessionManagerTests: XCTestCase {
                 return (response, media.data(using: .utf8)!)
             }
             if request.httpMethod == "HEAD" {
-                headRequests.next()
+                _ = headRequests.next()
                 return (response, Data())
             }
             throw URLError(.badServerResponse)

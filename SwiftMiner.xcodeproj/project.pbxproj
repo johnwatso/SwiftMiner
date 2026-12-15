@@ -24,6 +24,7 @@
 		0B2E0AC6FE0D7B1B112DFD02 /* AdminLinkingService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9559DA840299AFF90133587 /* AdminLinkingService.swift */; };
 		0D995C679C6A69A7987358F5 /* AvatarColorPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC1C3BBE23D89A6B89C33602 /* AvatarColorPalette.swift */; };
 		0DA97EF00308C1F2837F3394 /* LogExporterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 637C207EE3AF4206DA9F2C8F /* LogExporterTests.swift */; };
+		0ED1ED5DB751B15CE30F8C90 /* WebDashboardInvitationScript.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52F6ED01C10F7AC4F2C6B262 /* WebDashboardInvitationScript.swift */; };
 		0F4C7F2D087B2AFAEBDBE260 /* PrimaryStateResolverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD5023EC681D53196C9F4350 /* PrimaryStateResolverTests.swift */; };
 		128800EABBA91C7AB6A9650D /* ApplicationsFolderInstaller.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0867B1993E51420263F10E5 /* ApplicationsFolderInstaller.swift */; };
 		1478C43FA04DBFD61D3A2CF9 /* WebInvitationCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7FFFB1DBFB7838C45C0E2A20 /* WebInvitationCoordinator.swift */; };
@@ -274,12 +275,14 @@
 		CEEC961DFEA7EA4C4D9ECF8B /* OverviewView+MinerActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4ABAC3151CCAA6E2AF5C27C /* OverviewView+MinerActivity.swift */; };
 		CFEDF8BC7550B1E1AF61C70D /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5838C1AEB6D4797976C6C65 /* ContentView.swift */; };
 		D1C66657BD0929E008D4DFBC /* PrimaryStateResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = B973441312A34CB1FD0E87F2 /* PrimaryStateResolver.swift */; };
+		D227369AC22E7813814F4AB4 /* SharedTwitchLookupCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A9C71F8CC663D97BDBE33A2 /* SharedTwitchLookupCache.swift */; };
 		D360EAAB50A445BA26EE90D6 /* DebugAvatarBowCatDiscord.png in Resources */ = {isa = PBXBuildFile; fileRef = 4BC3FCCF569DC3EB5D19456A /* DebugAvatarBowCatDiscord.png */; };
 		D3E1F76215E566F693648E48 /* MinerDiscordSectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24F6AB3810583CC23EAA48CD /* MinerDiscordSectionTests.swift */; };
 		D40B7D026EB8107BEA8C7996 /* NavigationModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26908E3B6B9716D33FD72B00 /* NavigationModel.swift */; };
 		D41BDDFD775E0DCDC787EA4F /* APIModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFFD9A8926BF9E803210F27B /* APIModels.swift */; };
 		D421E764CC96327AB1098DCF /* ClaimServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA337D3B4BF522E65F51DB29 /* ClaimServiceTests.swift */; };
 		D42560FD670CBBA895C4A0B0 /* CommunityPointsService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3B34F2E4A7B27C96831AB24 /* CommunityPointsService.swift */; };
+		D512AD6D186A8C0DF2CC9177 /* MinerActivitySnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4559F362CD365EDA6DBF521D /* MinerActivitySnapshot.swift */; };
 		D5841DD3685D03279074D0FA /* WebDashboardAssets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 165ABC94EC037719B5DE0C7E /* WebDashboardAssets.swift */; };
 		D5A6926B7FE2FD8EDEC43F28 /* UnattendedHealthModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B867787CA22A6074C1C312B7 /* UnattendedHealthModel.swift */; };
 		D68E37E71F7303E9261B5C73 /* MiningSignpost.swift in Sources */ = {isa = PBXBuildFile; fileRef = 210D7853631F9D724FCA9A3D /* MiningSignpost.swift */; };
@@ -495,6 +498,7 @@
 		41D6E3EDBE9FEE60A15BCD57 /* GameAggregateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameAggregateTests.swift; sourceTree = "<group>"; };
 		4435A45FA7AE10B8E9CA2F04 /* BoxArtResolutionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoxArtResolutionTests.swift; sourceTree = "<group>"; };
 		453B2373B127F7ABA8415C06 /* TokenStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TokenStore.swift; sourceTree = "<group>"; };
+		4559F362CD365EDA6DBF521D /* MinerActivitySnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MinerActivitySnapshot.swift; sourceTree = "<group>"; };
 		46366DBAD54AF15E48C9E501 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
 		4A3CC200940FA5E68DFAC2AB /* MinerEngine+Claiming.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MinerEngine+Claiming.swift"; sourceTree = "<group>"; };
 		4B06B0AF1E5A40294C3E5680 /* DebugAvatarAnimeGirl.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = DebugAvatarAnimeGirl.png; sourceTree = "<group>"; };
@@ -512,6 +516,7 @@
 		519C362797DC8D27C926E82A /* RemoteBrowserLoginCoordinatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteBrowserLoginCoordinatorTests.swift; sourceTree = "<group>"; };
 		52639E61381DE80400CDF37B /* ErrorBodyCondensingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ErrorBodyCondensingTests.swift; sourceTree = "<group>"; };
 		52BB3B5489AED17CA1BCF0EF /* ActivityLogStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityLogStoreTests.swift; sourceTree = "<group>"; };
+		52F6ED01C10F7AC4F2C6B262 /* WebDashboardInvitationScript.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebDashboardInvitationScript.swift; sourceTree = "<group>"; };
 		53222B61345D073F5792BBEC /* SecurityAuditRegressionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecurityAuditRegressionTests.swift; sourceTree = "<group>"; };
 		5334DA8A9CA3CCF39BBF155F /* TwitchAuthService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TwitchAuthService.swift; sourceTree = "<group>"; };
 		536BFD79D0811ECC8F4D2E74 /* OnboardingPresentationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingPresentationTests.swift; sourceTree = "<group>"; };
@@ -578,6 +583,7 @@
 		87DA7758FAC012A62B587018 /* CrashSentinel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrashSentinel.swift; sourceTree = "<group>"; };
 		88F6A44A692FD31AB8DBD86C /* TwitchRetryPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TwitchRetryPolicy.swift; sourceTree = "<group>"; };
 		894A78B4B2FF12D535819191 /* SwiftMinerSafariExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = SwiftMinerSafariExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		8A9C71F8CC663D97BDBE33A2 /* SharedTwitchLookupCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedTwitchLookupCache.swift; sourceTree = "<group>"; };
 		8ACF08613C4DC075CA132ED1 /* CampaignService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CampaignService.swift; sourceTree = "<group>"; };
 		8BA4F5ECCEEA111F5A1C8045 /* RestrictedChannelMonitoringTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestrictedChannelMonitoringTests.swift; sourceTree = "<group>"; };
 		8BE3CAE602A6341ED1FEC17D /* WebNotificationCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebNotificationCoordinator.swift; sourceTree = "<group>"; };
@@ -931,6 +937,7 @@
 				703A0B41A5D6897C4E31F17D /* LogExporter.swift */,
 				DF414565BE5F618A1909D947 /* LogRedactor.swift */,
 				B712C22B4790FF4C1CF1413E /* MailInvitationComposer.swift */,
+				4559F362CD365EDA6DBF521D /* MinerActivitySnapshot.swift */,
 				22D2E0EA1E4D36AEEDCE6A9A /* MinerApp.swift */,
 				0528E48497586BD35DE82149 /* MinerAttention.swift */,
 				DF74832ED6B465224F7F8E4D /* MinerDiscordSection.swift */,
@@ -1036,6 +1043,7 @@
 				320947611A8A4BB7759DAF7C /* NotificationService.swift */,
 				3C67349DAA237D14A6C21D75 /* PubSubClient.swift */,
 				CFCAE7B9ABF5DD80B3F5FE1F /* SecretStore.swift */,
+				8A9C71F8CC663D97BDBE33A2 /* SharedTwitchLookupCache.swift */,
 				514F43250FDCF5A12579A212 /* SpadeBeaconService.swift */,
 				453B2373B127F7ABA8415C06 /* TokenStore.swift */,
 				F78D7567C8507C092BDE5F44 /* TokenStoreFactory.swift */,
@@ -1089,6 +1097,7 @@
 				3C27A208494D4653B30FCCB7 /* WebDashboardAppScript.swift */,
 				165ABC94EC037719B5DE0C7E /* WebDashboardAssets.swift */,
 				4FE0CD7343CBCA411699E72F /* WebDashboardConfig.swift */,
+				52F6ED01C10F7AC4F2C6B262 /* WebDashboardInvitationScript.swift */,
 				08DF07315C0614311FA1061E /* WebDashboardLoginAssets.swift */,
 				E99FD0C85997B76325EB0056 /* WebDashboardRoutes.swift */,
 				3F13B7957C5A807B4A39DFE8 /* WebDashboardRoutingScript.swift */,
@@ -1588,6 +1597,7 @@
 				30704DD10179C2F6AAADF346 /* SQLiteManager.swift in Sources */,
 				AD395777B7BEDF7B4230F15D /* SQLiteTokenStore.swift in Sources */,
 				C10DEECCE4D7312335D4BB97 /* SecretStore.swift in Sources */,
+				D227369AC22E7813814F4AB4 /* SharedTwitchLookupCache.swift in Sources */,
 				B6820745B5DB991B2905AD36 /* SpadeBeaconService.swift in Sources */,
 				5C73106DFFF460DF8CDB6B44 /* SwiftMinerCore.swift in Sources */,
 				AA7441B4B7D10CB27A7C7040 /* SwiftMinerRuntime.swift in Sources */,
@@ -1640,6 +1650,7 @@
 				5AD4546E54265260DEDF087C /* WebDashboardAppScript.swift in Sources */,
 				D5841DD3685D03279074D0FA /* WebDashboardAssets.swift in Sources */,
 				943D5433D6782A731913FC45 /* WebDashboardConfig.swift in Sources */,
+				0ED1ED5DB751B15CE30F8C90 /* WebDashboardInvitationScript.swift in Sources */,
 				CC3FA6E8F8EE0FB229FEEDA0 /* WebDashboardLoginAssets.swift in Sources */,
 				9DC7F6F383550EBC1C634B61 /* WebDashboardRoutes.swift in Sources */,
 				1AEDA3CDAF16F7273DEEC3BA /* WebDashboardRoutingScript.swift in Sources */,
@@ -1689,6 +1700,7 @@
 				ED66B3A5551F3B9E55791468 /* LogExporter.swift in Sources */,
 				80BF3A0AF309839A57255411 /* LogRedactor.swift in Sources */,
 				4FD5D969199D7709692F1F09 /* MailInvitationComposer.swift in Sources */,
+				D512AD6D186A8C0DF2CC9177 /* MinerActivitySnapshot.swift in Sources */,
 				5028D0EEE8DC8C4F17B35873 /* MinerApp.swift in Sources */,
 				B5073D6F750D1504525FC42D /* MinerAttention.swift in Sources */,
 				86F566D4DB6B1B701384CABB /* MinerDiscordSection.swift in Sources */,
@@ -1947,7 +1959,7 @@
 				CODE_SIGN_ENTITLEMENTS = Sources/SwiftMinerSafariExtension/SwiftMinerSafariExtension.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 2026121608;
+				CURRENT_PROJECT_VERSION = 2026121611;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				INFOPLIST_FILE = Sources/SwiftMinerSafariExtension/Info.plist;
@@ -1979,7 +1991,7 @@
 				CODE_SIGN_ENTITLEMENTS = Sources/SwiftMiner/SwiftMinerRelease.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 2026121608;
+				CURRENT_PROJECT_VERSION = 2026121611;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				EXCLUDED_SOURCE_FILE_NAMES = (
@@ -2111,7 +2123,7 @@
 				CODE_SIGN_ENTITLEMENTS = Sources/SwiftMinerSafariExtension/SwiftMinerSafariExtensionDebug.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 2026121608;
+				CURRENT_PROJECT_VERSION = 2026121611;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				INFOPLIST_FILE = Sources/SwiftMinerSafariExtension/Info.plist;
@@ -2182,7 +2194,7 @@
 				CODE_SIGN_ENTITLEMENTS = Sources/SwiftMiner/SwiftMiner.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 2026121608;
+				CURRENT_PROJECT_VERSION = 2026121611;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				INFOPLIST_FILE = Sources/SwiftMiner/Info.plist;

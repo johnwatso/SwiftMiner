@@ -12,6 +12,7 @@ on:
       - "Documentation/ReleaseNotes/**"
       - "scripts/build_release_notes.py"
       - "scripts/stamp_site_version.py"
+      - "scripts/verify_release.py"
       - ".github/workflows/deploy-website.yml"
   workflow_dispatch:
 
@@ -64,6 +65,9 @@ jobs:
           # The builder merges both sources, preferring curated pages for the website.
           python3 scripts/build_release_notes.py --check
           python3 scripts/build_release_notes.py
+
+      - name: Verify published build and release notes
+        run: python3 scripts/verify_release.py
 
       - name: Upload website
         uses: actions/upload-pages-artifact@v5

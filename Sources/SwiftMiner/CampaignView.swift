@@ -585,16 +585,14 @@ struct DropsListView: View {
         now: Date = Date()
     ) -> CampaignActivitySnapshot {
         let activeMiners = activeMiners(for: campaign, in: activeMinerCandidates)
-        let claimedAccounts = campaign.accountStates.filter { $0.miningStatus == .claimed }
-        let needsAuthAccounts = campaign.accountStates.filter { $0.miningStatus == .needsAuth }
-        let blockedAccounts = campaign.accountStates.filter { $0.miningStatus == .blocked }
-        let hasBlockedAccount = !needsAuthAccounts.isEmpty || !blockedAccounts.isEmpty
+        let hasBlockedAccount = campaign.accountStates.contains {
+            $0.miningStatus == .needsAuth || $0.miningStatus == .blocked
+        }
         let claimableDropCount = campaign.drops.filter { $0.isClaimable && !$0.isClaimed }.count
         let claimedRewardCount = max(
             campaign.dropsClaimed,
             campaign.drops.filter(\.isClaimed).count
         )
-        let remainingRewardCount = max(campaign.totalDrops - claimedRewardCount, 0)
         let isExpired = campaign.isExpired(now: now)
         let combinedProgress = campaign.combinedProgressFraction
 
@@ -619,28 +617,17 @@ struct DropsListView: View {
         return CampaignActivitySnapshot(
             state: state,
             activeMiners: activeMiners,
-            claimedAccounts: claimedAccounts,
-            needsAuthAccounts: needsAuthAccounts,
-            blockedAccounts: blockedAccounts,
             claimableDropCount: claimableDropCount,
-            claimedRewardCount: claimedRewardCount,
-            remainingRewardCount: remainingRewardCount
+            claimedRewardCount: claimedRewardCount
         )
     }
 }
 
-
-
-
 struct CampaignActivitySnapshot {
     let state: CampaignCardState
     let activeMiners: [MinerManager.ManagedMiner]
-    let claimedAccounts: [AccountState]
-    let needsAuthAccounts: [AccountState]
-    let blockedAccounts: [AccountState]
     let claimableDropCount: Int
     let claimedRewardCount: Int
-    let remainingRewardCount: Int
 }
 
 struct DropsListRenderContext {

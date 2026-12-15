@@ -29,71 +29,6 @@ enum CampaignCardState: String {
         case .expired: return 8
         }
     }
-
-    var title: String {
-        switch self {
-        case .blocked: return "Needs Setup"
-        case .active: return "Mining Active"
-        case .inProgress: return "Mining Active"
-        case .claimable: return "Claiming Rewards"
-        case .ready: return "Up to Date"
-        case .waiting: return "Looking for Streams"
-        case .claimed: return "Completed"
-        case .expired: return "Ended"
-        case .idle: return "Ready to Mine"
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .blocked: return "exclamationmark.triangle.fill"
-        // Mining is a bolt across the app; radio waves said "signal", not "earning".
-        case .active: return "bolt.fill"
-        case .inProgress: return "bolt.fill"
-        case .claimable: return "gift.fill"
-        case .ready: return "checkmark.circle.fill"
-        case .waiting: return WaitingForStreamIcon.symbolName
-        case .claimed: return "checkmark.circle.fill"
-        case .expired: return "clock.badge.exclamationmark"
-        case .idle: return "checkmark.circle.fill"
-        }
-    }
-
-    var tint: Color {
-        switch self {
-        case .blocked: return .orange
-        case .active: return .green
-        case .inProgress: return .blue
-        case .claimable: return .secondary
-        case .ready: return .green
-        case .waiting: return .secondary
-        case .claimed: return .green
-        case .expired: return .orange
-        case .idle: return .green
-        }
-    }
-
-    var borderTint: Color {
-        switch self {
-        case .blocked:
-            return .orange.opacity(0.36)
-        case .active:
-            return .green.opacity(0.28)
-        case .claimable:
-            return .white.opacity(0.12)
-        case .inProgress:
-            return .blue.opacity(0.20)
-        case .ready, .waiting:
-            return .white.opacity(0.12)
-        case .claimed:
-            return .green.opacity(0.14)
-        case .expired:
-            return .orange.opacity(0.22)
-        case .idle:
-            return .white.opacity(0.12)
-        }
-        
-    }
 }
 
 struct CampaignMinerInspectorPopover: View {
@@ -652,21 +587,6 @@ struct ArtworkRGB: Sendable, Hashable {
 }
 
 extension GameAggregateState {
-    var asCampaignCardState: CampaignCardState {
-        switch self {
-        case .actionRequired:
-            return .blocked
-        case .inProgress:
-            return .inProgress
-        case .ready:
-            return .ready
-        case .completed:
-            return .claimed
-        case .unavailable:
-            return .expired
-        }
-    }
-    
     var tint: Color {
         switch self {
         case .actionRequired: return .orange

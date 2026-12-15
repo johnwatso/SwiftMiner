@@ -153,3 +153,10 @@ SwiftMiner.xcodeproj/-Xcc/
 
 # graphify knowledge-graph output (regenerable tool artifacts)
 graphify-out/
+
+# Numbered Finder copies of the generated project
+/SwiftMiner [0-9]*.xcodeproj/
+
+# Python test caches
+__pycache__/
+*.pyc

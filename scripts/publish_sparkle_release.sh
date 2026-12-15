@@ -18,7 +18,7 @@ ShipHook-compatible options accepted:
   --download-url-base <url>      Accepted for compatibility
   --pages-base-url <url>         Accepted for compatibility
   --working-dir <path>           Overrides repository root used by SparklePublisher
-  --skip-appcast-commit          Accepted for compatibility
+  --skip-appcast-commit          Skip Git checks, commit and push (still publishes the release)
 USAGE
 }
 
@@ -102,11 +102,35 @@ PROJECT_PATH="$ROOT_DIR/SwiftMiner.xcodeproj"
 CONFIGURATION="${SPARKLE_PUBLISHER_CONFIGURATION:-Release}"
 PUBLISHER_BINARY="$DERIVED_DATA_DIR/Build/Products/$CONFIGURATION/SparklePublisher"
 
-# ShipHook project inspection can be confused by stale package projects under
-# repo-local .build output from earlier script versions.
-LEGACY_REPO_DERIVED_DATA_DIR="$ROOT_DIR/.build/xcode"
-if [[ -d "$LEGACY_REPO_DERIVED_DATA_DIR" ]]; then
-  rm -rf "$LEGACY_REPO_DERIVED_DATA_DIR"
+fail() {
+  echo "error: $*" >&2
+  exit 1
+}
+
+repo_git() {
+  git -C "$ROOT_DIR" "$@"
+}
+
+[[ "$VERSION" =~ ^[0-9]+(\.[0-9]+)+([-+][a-zA-Z0-9.-]+)?$ ]] || fail "Invalid release version: $VERSION"
+branch_ref=refs/heads/main
+check_publish_base() {
+  [[ "$(repo_git symbolic-ref -q HEAD)" == "$branch_ref" ]] || fail "Publish from main."
+  [[ "$(repo_git rev-parse HEAD)" == "$base" ]] || fail "HEAD changed during publication."
+  local remote
+  remote="$(repo_git ls-remote --exit-code origin "$branch_ref")" || fail "Cannot resolve origin/main."
+  [[ "$remote" == "$base"$'\t'"$branch_ref" ]] || fail "Local main must match origin/main before publishing."
+}
+
+check_clean_checkout() {
+  local status
+  status="$(repo_git status --porcelain --untracked-files=normal)"
+  [[ -z "$status" ]] || fail "Publish from a clean checkout. Move release artifacts outside the working tree."
+  check_publish_base
+}
+
+if [[ "$SKIP_APPCAST_COMMIT" -eq 0 ]]; then
+  base="$(repo_git rev-parse --verify HEAD)"
+  check_clean_checkout
 fi
 
 xcodebuild \
@@ -122,67 +146,36 @@ if [[ -n "$RELEASE_NOTES_PATH" ]]; then
   PUBLISHER_ARGS+=(--release-notes "$RELEASE_NOTES_PATH")
 fi
 
+if [[ "$SKIP_APPCAST_COMMIT" -eq 0 ]]; then
+  check_clean_checkout
+fi
 env SWIFTMINER_ROOT="$ROOT_DIR" "$PUBLISHER_BINARY" "${PUBLISHER_ARGS[@]}"
 
-publish_appcast_commit_if_possible() {
-  if [[ "$SKIP_APPCAST_COMMIT" -eq 1 ]]; then
-    echo "Skipping appcast git commit/push by request."
-    return 0
-  fi
+if [[ "$SKIP_APPCAST_COMMIT" -eq 1 ]]; then
+  echo "Skipping appcast git commit/push by request."
+  exit 0
+fi
 
-  if ! git -C "$ROOT_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    echo "Skipping appcast git commit/push: working directory is not a git repository."
-    return 0
-  fi
+files=(docs/appcast.xml)
+prefix=""
+if [[ "$CHANNEL" == beta ]]; then
+  files=(docs/beta/appcast.xml)
+  prefix="beta "
+fi
+if [[ -n "$RELEASE_NOTES_PATH" ]]; then
+  files+=("docs/release-notes/$VERSION.html")
+fi
 
-  local appcast_path="$ROOT_DIR/docs/appcast.xml"
-  local release_notes_output=""
+# Publication can take several minutes. Refuse to mix in work staged since it began.
+check_publish_base
+repo_git diff --cached --quiet || fail "Index changed during publication. Review changes before committing."
+repo_git add -- "${files[@]}"
+if repo_git diff --cached --quiet -- "${files[@]}"; then
+  echo "No appcast documentation changes to commit."
+  exit 0
+fi
 
-  if [[ "$CHANNEL" == "beta" ]]; then
-    appcast_path="$ROOT_DIR/docs/beta/appcast.xml"
-    if [[ -n "$RELEASE_NOTES_PATH" ]]; then
-      release_notes_output="$ROOT_DIR/docs/release-notes/${VERSION}.html"
-    fi
-  else
-    if [[ -n "$RELEASE_NOTES_PATH" ]]; then
-      release_notes_output="$ROOT_DIR/docs/release-notes/${VERSION}.html"
-    fi
-  fi
-
-  local files_to_add=("$appcast_path")
-  if [[ -n "$release_notes_output" ]]; then
-    files_to_add+=("$release_notes_output")
-  fi
-
-  git -C "$ROOT_DIR" add -- "${files_to_add[@]}"
-
-  if git -C "$ROOT_DIR" diff --cached --quiet; then
-    echo "No appcast documentation changes to commit."
-    return 0
-  fi
-
-  local current_branch
-  current_branch="$(git -C "$ROOT_DIR" rev-parse --abbrev-ref HEAD)"
-  if [[ -z "$current_branch" || "$current_branch" == "HEAD" ]]; then
-    echo "Skipping appcast git push: repository is not on a branch."
-    return 0
-  fi
-
-  local channel_prefix=""
-  if [[ "$CHANNEL" == "beta" ]]; then
-    channel_prefix="beta "
-  fi
-
-  git -C "$ROOT_DIR" commit -m "chore(shiphook): update ${channel_prefix}appcast for SwiftMiner ${VERSION} [shiphook skip]"
-  git -C "$ROOT_DIR" fetch --no-tags origin "$current_branch"
-
-  if git -C "$ROOT_DIR" rev-parse --verify "origin/$current_branch" >/dev/null 2>&1 &&
-     ! git -C "$ROOT_DIR" merge-base --is-ancestor "origin/$current_branch" HEAD; then
-    echo "Rebasing appcast commit onto origin/$current_branch before push..."
-    git -C "$ROOT_DIR" rebase "origin/$current_branch"
-  fi
-
-  git -C "$ROOT_DIR" push origin "$current_branch"
-}
-
-publish_appcast_commit_if_possible
+repo_git commit --only -m "chore(shiphook): update ${prefix}appcast for SwiftMiner $VERSION [shiphook skip]" -- "${files[@]}"
+commit="$(repo_git rev-parse HEAD)"
+[[ "$(repo_git rev-parse "$commit^")" == "$base" ]] || fail "Unexpected parent of appcast commit."
+repo_git push origin "$commit:$branch_ref"

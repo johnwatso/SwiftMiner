@@ -5,10 +5,10 @@ This folder contains the production website published at
 
 ## Structure
 
-- `public/` is the exact static site deployed to GitHub Pages.
+- `public/` contains the static site uploaded to GitHub Pages after generation.
 - `public/appcast.xml` and `public/beta/appcast.xml` are release-critical
-  Sparkle feeds managed by ShipHook.
-- `public/release-notes/` contains the stable release-note archive.
+  generated copies of the ShipHook feeds under `docs/`.
+- `public/release-notes/` contains generated release-note pages.
 - `public/help/` contains the help and knowledge-base pages.
 - `styles/` contains stylesheet source files that are not published directly.
 - `tailwind.config.js` configures the generated Tailwind stylesheet.
@@ -24,9 +24,20 @@ npx tailwindcss@3 -c Website/tailwind.config.js \
   -o Website/public/assets/css/tailwind.css --minify
 ```
 
-Do not edit appcast version or build fields during ordinary website work.
-ShipHook owns those fields. The only manual appcast edit is the documented
-post-release EdDSA signature step.
+For a local preview, run these commands from the repository root.
+
+```sh
+python3 scripts/stamp_site_version.py
+python3 scripts/build_release_notes.py
+python3 scripts/build_release_notes.py --check
+python3 scripts/verify_release.py
+```
+
+The first command updates the tracked download and landing page fallbacks.
+The notes builder merges the ShipHook archive with published curated pages.
+Keep unreleased work in `Documentation/ReleaseDrafts/`. ShipHook signs the
+update. See the [release runbook](../Documentation/RELEASING.md) for verification.
+Never edit either feed during website work.
 
 ## Deployment
 

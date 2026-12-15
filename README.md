@@ -61,7 +61,7 @@ It also became a practical way to explore modern Swift, SwiftUI, and Swift Concu
 
 ## Acknowledgements
 
-[TwitchDropsMiner](https://github.com/DevilXD/TwitchDropsMiner) by [DevilXD](https://github.com/DevilXD) was an original inspiration for SwiftMiner and remains a valuable reference when Twitch behaviour changes. SwiftMiner is not a port and does not share its code.
+[TwitchDropsMiner](https://github.com/DevilXD/TwitchDropsMiner) by [DevilXD](https://github.com/DevilXD) was an original inspiration for SwiftMiner and remains a valuable reference when Twitch behaviour changes. See [LICENSE](LICENSE) for the attribution and third-party licence.
 
 [ShipHook](https://github.com/maxhewett/ShipHook) by [Max Hewett](https://github.com/maxhewett) powers SwiftMiner's build, signing, notarisation, update, and release pipeline. Max has also provided invaluable help throughout the project.
 

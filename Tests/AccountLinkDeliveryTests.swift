@@ -13,16 +13,16 @@ final class AccountLinkDeliveryTests: XCTestCase {
     private let gameName = "Call of Duty: Modern Warfare 4"
     private let gameId = "cod-mw4"
 
-    override func setUp() {
-        super.setUp()
+    override func setUp() async throws {
+        try await super.setUp()
         // Both the banner and the Pending list only consider prioritised games.
         Settings.shared.gamePreferencesData = "[]"
         Settings.shared.addGamePreference(Game(id: gameId, name: gameName), state: .preferred)
     }
 
-    override func tearDown() {
+    override func tearDown() async throws {
         Settings.shared.gamePreferencesData = "[]"
-        super.tearDown()
+        try await super.tearDown()
     }
 
     // MARK: - Banner and badge

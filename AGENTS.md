@@ -105,15 +105,17 @@ When updating the build number:
 > **Agents must not update `docs/appcast.xml` / `docs/beta/appcast.xml`.** ShipHook writes to `docs/` (its only known write location), and the deploy workflow copies those files into `Website/public/` when publishing. The appcast advertises updates to every installed copy of the app, and its `sparkle:version` must always match the `CFBundleVersion` of the exact binary at the `<enclosure url>`. If an agent bumps `sparkle:version` on an ordinary dev commit while the enclosure still points at the previously released zip, Sparkle sees a "newer" build, prompts an update, downloads the *same old* binary, and nags users in an endless loop.
 >
 > `CURRENT_PROJECT_VERSION` in `project.yml` / `project.pbxproj` may be bumped freely on dev commits — but leave the appcast to ShipHook. ShipHook signs the appcast itself. The **only** time the appcast is edited by hand is a fallback re-signing the user explicitly asks for (see "Appcast EdDSA signing" below), and even then you only insert the `sparkle:edSignature` for the binary ShipHook already published — never the version/build fields.
-- Update release notes for the active marketing version:
-  - Author the curated input at `Documentation/ReleaseNotes/<MARKETING_VERSION>.html`.
-  - Do not place an unreleased page at `docs/release-notes/<MARKETING_VERSION>.html`:
-    that is ShipHook's copy destination, and using it as the input makes ShipHook copy
-    the file onto itself and fail after notarization.
-  - Run `python3 scripts/build_release_notes.py` to generate the ignored
-    `Website/public/release-notes/` pages, index, and sitemap entries.
-  - Any visible build references should match the generated build number.
-- If the marketing version changes, make sure release-note links and filenames follow the new version.
+
+- Keep unreleased notes at `Documentation/ReleaseDrafts/<MARKETING_VERSION>.html`.
+  Create the draft when development resumes after a release. Keep its build in
+  sync with the project using `./scripts/bump_build_number.sh`. If the marketing
+  version changes, rename the draft and update its metadata and links.
+- Preserve the shipped page at `Documentation/ReleaseNotes/<version>.html` until
+  ShipHook publishes the corresponding new build. Website deployment on main
+  runs independently of ShipHook.
+- Run `python3 scripts/build_release_notes.py` and its `--check` mode, then
+  `python3 scripts/verify_release.py` to check the generated stable page against
+  the published feed. See [RELEASING.md](Documentation/RELEASING.md).
 
 ### Engine versioning
 
@@ -144,10 +146,11 @@ fallback, not acceptable final release copy.
 - Treat a page as generic ShipHook output when it lacks the normal SwiftMiner version
   title, introduction, and structured sections, or when it mostly repeats the latest
   commit message. `python3 scripts/build_release_notes.py --check` detects this shape.
-- Never move the curated input into ShipHook's destination before publishing. Keep it
-  at `Documentation/ReleaseNotes/<version>.html`; the website builder overlays it on
-  `docs/release-notes/<version>.html`, so the polished page replaces generic ShipHook
-  output on the public site without triggering the same-file copy failure.
+- Give ShipHook the finished draft as input. Never author a page in
+  `docs/release-notes/`, which is ShipHook's copy destination. After the feed
+  confirms the matching build, promote the draft to
+  `Documentation/ReleaseNotes/<version>.html`, regenerate the site and commit
+  any sitemap and static version updates.
 - After every ShipHook release, run the release-note builder and verify that the
   generated website page for that version exactly matches the curated input. If
   ShipHook committed a generic page under `docs/`, leave the curated input in place;
@@ -199,7 +202,7 @@ Before committing changes that touch Sparkle, appcast, release notes, build sett
 
 Releases are produced by ShipHook, which code-signs, notarizes **and EdDSA-signs** the update: ShipHook-pushed appcast commits (authored by Max Hewett, message prefix `chore(shiphook): update appcast for SwiftMiner ...`) include `sparkle:edSignature` on the `<enclosure>`. Do not re-sign a ShipHook release, and do not suggest re-signing as a routine post-release step. (Releases up to 1.45.x shipped without the signature and were re-signed by hand; that is no longer needed.)
 
-After a ShipHook release, **verify** the signature rather than re-signing:
+After a ShipHook release, run `./scripts/validate_sparkle.sh` to build Release and verify the published stable archive. For a manual verification or a beta release, follow these steps.
 
 1. Download the released zip from the GitHub Release matching the appcast `enclosure url` and confirm its size equals the enclosure `length`.
 2. Verify the appcast `sparkle:edSignature` against the zip using the public key (`SPARKLE_PUBLIC_ED_KEY` in `project.yml`). This needs no keychain access, so prefer it to `sign_update --verify`, which reads the private key from the keychain. A CryptoKit one-off works:

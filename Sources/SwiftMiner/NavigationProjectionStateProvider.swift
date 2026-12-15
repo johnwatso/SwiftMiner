@@ -380,7 +380,7 @@ final class NavigationProjectionStateProvider: ProjectionStateProvider, @uncheck
         limit: Int
     ) async -> [DiscordUserProjection.RecentCampaign] {
         guard let model, let miner = model.minerForAccount(accountId),
-              let service = await model.minerManager.dataCoordinator.getDataService(for: miner.id) else { return [] }
+              let service = model.minerManager.dataCoordinator.getDataService(for: miner.id) else { return [] }
         // Account-local persisted/cache snapshot only. Fleet aggregates can contain
         // another account's successful claims and must never back a self-service API.
         let campaigns = await service.allCampaigns()

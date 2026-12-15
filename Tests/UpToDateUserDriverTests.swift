@@ -5,6 +5,7 @@ import Sparkle
 /// Guards the one property that matters here: the tidied sentence replaces
 /// Sparkle's wording only when the user really is on the newest version, and
 /// never when an update exists that this Mac cannot install.
+@MainActor
 final class UpToDateUserDriverTests: XCTestCase {
 
     private func noUpdateError(reason: SPUNoUpdateFoundReason) -> NSError {
