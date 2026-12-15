@@ -43,7 +43,7 @@ struct MinerStateCard: View {
     }
 
     private var headerSection: some View {
-        HStack(alignment: .top, spacing: 16) {
+        HStack(alignment: .center, spacing: 16) {
             AnimatedStatusIcon(symbol: config.icon, color: config.color, size: 44, weight: .bold)
 
             VStack(alignment: .leading, spacing: 4) {
@@ -432,7 +432,7 @@ struct MinerActivityCard: View {
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(miner.displayName), now mining \(snap.now.title)")
+        .accessibilityLabel("\(miner.displayName), \(snap.currentSectionTitle), \(snap.now.title)")
         .sheet(item: $streamOverrideEditor) { presentation in
             MinerStreamOverrideSheet(miner: presentation.miner, navigation: navigation)
         }
@@ -610,7 +610,11 @@ struct MinerActivityCard: View {
             // Keep the session-only stopwatch for pure watch overrides, where no drop total exists.
             // Miner details can afford both lines; a compact card has room for one,
             // and the countdown is the one that answers "is this thing still alive".
-            if isExpanded {
+            if let recovery = snap.hostRecovery {
+                MinerSessionRecoveryTimer(renewal: recovery, retryAt: miner.integrityRetryAt)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else if isExpanded {
                 if let deadline = nextCheckDeadline {
                     MinerNextCheckView(deadline: deadline, lastCheckedAt: miner.lastCampaignRefreshAt)
                 }
@@ -660,7 +664,7 @@ struct MinerActivityCard: View {
                 .hidden()
         }
 
-        if nextCheckDeadline == nil, snap.now.progressFraction != nil || liveActivityAnchor == nil {
+        if snap.hostRecovery == nil, nextCheckDeadline == nil, snap.now.progressFraction != nil || liveActivityAnchor == nil {
             Text(" ")
                 .font(.caption.monospacedDigit())
                 .lineLimit(1)
@@ -719,10 +723,9 @@ struct MinerActivityCard: View {
     }
 
     private func nextActivity(_ item: MinerActivityItem) -> some View {
-        HStack(alignment: .top, spacing: 9) {
-            AnimatedStatusIcon(symbol: item.symbol, color: item.accent, size: 9, weight: .semibold)
+        HStack(alignment: .center, spacing: 9) {
+            AnimatedStatusIcon(symbol: item.symbol, color: item.accent, size: 12, weight: .semibold)
                 .frame(width: 16, height: 16)
-                .padding(.top, 1)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title)
@@ -795,7 +798,7 @@ struct MinerActivityCard: View {
             ActivityLabel("Needs Linking", color: .orange)
 
             ForEach(snap.blockedPriority) { item in
-                HStack(alignment: .top, spacing: 10) {
+                HStack(alignment: .center, spacing: 10) {
                     StatusSymbolImage(item.symbol)
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(effectiveAccent(item.accent))
@@ -950,6 +953,7 @@ struct AnimatedLinearProgressView: View {
 
 struct MinerActivitySnapshot {
     let now: MinerActivityItem
+    let hostRecovery: HostSessionRenewalStatus.State?
     let upNext: MinerActivityItem?
     /// Campaign IDs in the miner's resolved scheduling order. This is the
     /// authoritative order for both the sequence summary and Campaign Queue.
@@ -1001,7 +1005,16 @@ struct MinerActivitySnapshot {
         let currentCampaign = currentCampaign(for: miner) ?? waitingCampaign(for: miner)
         
         let activePriorityGames = miner.priorityGames.isEmpty ? priorityGames : miner.priorityGames
-        let now = currentActivityItem(
+        let recovery = MinerAttention.hostRecovery(for: miner)
+        let now = recovery.map { state in
+            waitingItem(
+                id: "session-recovery-\(miner.id)",
+                title: state.recoveryTitle,
+                subtitle: state.isRenewing ? "Checking your saved sign-in." : "SwiftMiner will retry automatically.",
+                symbol: state.recoverySymbol,
+                accent: .blue
+            )
+        } ?? currentActivityItem(
             for: miner,
             campaign: currentCampaign,
             priorityGames: activePriorityGames,
@@ -1051,12 +1064,13 @@ struct MinerActivitySnapshot {
 
         return MinerActivitySnapshot(
             now: now,
+            hostRecovery: recovery,
             upNext: next,
             orderedCampaignIds: orderedCampaignIds,
             blockedPriority: blocked,
-            statusText: statusText(for: miner, now: now),
-            statusColor: statusColor(for: miner, now: now),
-            statusSymbol: statusSymbol(for: miner, now: now),
+            statusText: recovery == nil ? statusText(for: miner, now: now) : now.title,
+            statusColor: recovery == nil ? statusColor(for: miner, now: now) : now.accent,
+            statusSymbol: recovery == nil ? statusSymbol(for: miner, now: now) : now.symbol,
             showsLimitedChannelsBadge: miner.status == .waitingForStream
                 && (now.id.hasPrefix("stream-") || now.id.hasPrefix("blocked-stream-"))
                 && currentCampaign?.hasChannelRestrictions == true

@@ -2,6 +2,23 @@ import SwiftUI
 import SwiftMinerCore
 import CoreImage
 
+struct CampaignRefreshLabel: View {
+    let title: LocalizedStringKey
+    let isRefreshing: Bool
+
+    var body: some View {
+        Label {
+            Text(isRefreshing ? "Refreshing campaigns" : title)
+        } icon: {
+            if isRefreshing {
+                AnimatedStatusIcon(symbol: "arrow.clockwise", color: .blue, size: 14)
+            } else {
+                Image(systemName: "arrow.clockwise")
+            }
+        }
+    }
+}
+
 // MARK: - Drops List View
 
 struct DropsListView: View {
@@ -67,10 +84,6 @@ struct DropsListView: View {
                     LazyVStack(alignment: .leading, spacing: 18) {
                         searchAndMinerControls
                         filterChipsRow
-
-                        if let message = contextualBannerMessage {
-                            fallbackBanner(message)
-                        }
 
                         if context.renderedCampaigns.isEmpty {
                             fallbackBanner(emptyFilterMessage)
@@ -183,7 +196,28 @@ struct DropsListView: View {
             }
 
             Spacer(minLength: 0)
+
+            if isRefreshing {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        refreshIcon
+                        Text("Refreshing campaigns")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.secondary)
+                    }
+                    .fixedSize()
+                    refreshIcon
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Refreshing campaigns")
+                .help("Refreshing campaigns")
+            }
         }
+    }
+
+    private var refreshIcon: some View {
+        AnimatedStatusIcon(symbol: "arrow.clockwise", color: .blue, size: 13)
+            .frame(width: 18, height: 18)
     }
 
     // MARK: - States
@@ -601,20 +635,6 @@ struct DropsListView: View {
             return campaign
         }
         return campaign.withArtworkURL(customArtworkURL)
-    }
-
-    private var contextualBannerMessage: String? {
-        guard isRefreshing else { return nil }
-
-        if selectedFilters.isEmpty {
-            return "Refreshing campaigns in the background; no filters are selected"
-        }
-
-        if selectedFilters.count == 1, let only = selectedFilters.first {
-            return "Refreshing \(only.title.lowercased()) campaigns in the background"
-        }
-
-        return "Refreshing selected campaign filters in the background"
     }
 
     private var emptyFilterMessage: String {

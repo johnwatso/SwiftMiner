@@ -3,10 +3,14 @@ import SwiftMinerCore
 import SwiftMinerService
 
 extension HostSessionRenewalStatus.State {
-    var recoverySymbol: String {
-        if case .renewing = self { return "arrow.triangle.2.circlepath" }
-        return "clock"
+    var isRenewing: Bool {
+        if case .renewing = self { return true }
+        return false
     }
+
+    var recoverySymbol: String { isRenewing ? "arrow.triangle.2.circlepath" : "clock" }
+
+    var recoveryTitle: String { isRenewing ? "Renewing Twitch session" : "Waiting to retry Twitch" }
 }
 
 /// Shared rules for "this miner has something the user should look at."
@@ -27,7 +31,7 @@ enum MinerAttention {
         if miner.status == .blockedAccountNotLinked || miner.needsAuth {
             return true
         }
-        if miner.status == .error && !isRecoveringHost(miner) {
+        if miner.status == .error && hostRecovery(for: miner) == nil {
             return true
         }
 
@@ -70,12 +74,13 @@ enum MinerAttention {
         miners.filter { hasPendingAttention(for: $0, settings: settings) }.count
     }
 
-    static func isRecoveringHost(_ miner: MinerManager.ManagedMiner) -> Bool {
-        guard miner.status == .error, miner.isOperator, miner.isRunning, !miner.needsAuth,
-              miner.integrityRetryAt != nil else { return false }
-        return MinerAttentionIssue.hostRenewalIsStillWorking(
-            HostSessionRenewalStatus.shared.state, since: miner.statusChangedAt, now: Date()
-        )
+    static func hostRecovery(
+        for miner: MinerManager.ManagedMiner, now: Date = Date()
+    ) -> HostSessionRenewalStatus.State? {
+        guard miner.status == .error, miner.integrityRetryAt != nil else { return nil }
+        let state = HostSessionRenewalStatus.shared.state
+        guard MinerAttentionIssue.hostRenewalIsStillWorking(state, for: miner, now: now) else { return nil }
+        return state.isRenewing ? state : .idle
     }
 
     /// Marker written once for each failed batch by `MinerEngine.recordApprovedChannelProbeBatch`.
@@ -296,7 +301,7 @@ struct MinerAttentionIssue: Equatable {
     }
 
     static func sessionRecovery(for hostRenewal: HostSessionRenewalStatus.State) -> MinerAttentionIssue {
-        let renewing = if case .renewing = hostRenewal { true } else { false }
+        let renewing = hostRenewal.isRenewing
         return MinerAttentionIssue(
             title: renewing ? "Renewing Twitch's security check" : "Waiting to retry Twitch",
             detail: renewing
@@ -311,12 +316,14 @@ struct MinerAttentionIssue: Equatable {
     /// Give automatic recovery a bounded window, even if the browser stops responding.
     static func hostRenewalIsStillWorking(
         _ renewal: HostSessionRenewalStatus.State,
-        since: Date,
+        for miner: MinerManager.ManagedMiner,
         now: Date
     ) -> Bool {
-        guard now.timeIntervalSince(since) < hostRenewalGracePeriod else { return false }
+        guard miner.isOperator, miner.isRunning, !miner.needsAuth, !miner.isStalled,
+              now.timeIntervalSince(miner.statusChangedAt) < hostRenewalGracePeriod else { return false }
+        if let retryAt = miner.integrityRetryAt, retryAt <= now { return false }
         switch renewal {
-        case .failed(let failedAt) where failedAt >= since:
+        case .failed(let failedAt) where failedAt >= miner.statusChangedAt:
             return false
         case .renewing, .failed, .idle:
             return true
@@ -399,9 +406,7 @@ struct MinerAttentionIssue: Equatable {
                 }
                 // The Host's browser session renews itself, usually within seconds. Offering
                 // Reconnect meanwhile invites a sign-in the renewal was about to make pointless.
-                if miner.isOperator, miner.isRunning, hostRenewalIsStillWorking(
-                    hostRenewal, since: miner.statusChangedAt, now: now
-                ) {
+                if hostRenewalIsStillWorking(hostRenewal, for: miner, now: now) {
                     return sessionRecovery(for: hostRenewal)
                 }
                 return MinerAttentionIssue(

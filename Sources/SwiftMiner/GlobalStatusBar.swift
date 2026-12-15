@@ -63,10 +63,6 @@ enum SwiftMinerFleet {
             return .minerUnresponsive
         }
 
-        if miners.contains(where: { $0.workerState.isRecovering }) {
-            return .recovering
-        }
-
         let accountLinkBlockedMiners = miners.filter { $0.status == .blockedAccountNotLinked }
         if !accountLinkBlockedMiners.isEmpty {
             return .blockedAccountNotLinked(
@@ -75,8 +71,20 @@ enum SwiftMinerFleet {
             )
         }
 
-        if miners.contains(where: { $0.status == .error }) {
-            return .blockedNeedsAttention
+        let now = Date()
+        var recovery: HostSessionRenewalStatus.State?
+        for miner in miners where miner.status == .error {
+            if let state = MinerAttention.hostRecovery(for: miner, now: now) {
+                recovery = state
+            } else if !miner.workerState.isRecovering {
+                return .blockedNeedsAttention
+            }
+        }
+
+        if let recovery { return .hostRecovery(recovery) }
+
+        if miners.contains(where: { $0.workerState.isRecovering }) {
+            return .recovering
         }
 
         if miners.contains(where: { $0.showsNoRecentActivityAttention }) {

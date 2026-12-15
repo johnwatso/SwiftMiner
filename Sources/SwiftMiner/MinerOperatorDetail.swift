@@ -503,8 +503,10 @@ struct MinerFleetStatus {
 
         // Fleet health describes operational condition, independently of whether
         // miners currently have drops to earn. Surface the most severe condition.
-        let representative = snapshots.map(\.health)
-            .min { severity(of: $0) < severity(of: $1) } ?? .idle
+        let conditions = zip(miners, snapshots).map { miner, snapshot in
+            MinerAttention.hostRecovery(for: miner, now: now) == nil ? snapshot.health : .recovering
+        }
+        let representative = conditions.min { severity(of: $0) < severity(of: $1) } ?? .idle
 
         return MinerFleetStatus(
             uptimeStart: uptimes.isEmpty ? nil : now.addingTimeInterval(-average(uptimes)),
@@ -592,7 +594,7 @@ private struct MinerStatusCell<Content: View>: View {
     }
 
     var body: some View {
-        HStack(spacing: 7) {
+        HStack(spacing: showsLabel ? 7 : 4) {
             Image(systemName: systemImage)
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(iconTint)
@@ -618,7 +620,7 @@ private struct MinerStatusCell<Content: View>: View {
 
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 11)
+        .padding(.horizontal, showsLabel ? 11 : 7)
         .frame(width: showsLabel ? width : 96)
         .accessibilityElement(children: containsMenu ? .contain : .combine)
         .accessibilityLabel(label)
@@ -689,7 +691,7 @@ struct MinerMiningSequenceView: View {
 
     private var nowColumn: some View {
         SequenceColumn(title: presentation.snapshot.currentSectionTitle) {
-            HStack(alignment: .top, spacing: 12) {
+            HStack(alignment: .center, spacing: 12) {
                 CampaignArtworkThumbnail(
                     url: presentation.currentCampaign?.game.boxArtURL,
                     symbol: presentation.snapshot.now.symbol,
@@ -739,7 +741,7 @@ struct MinerMiningSequenceView: View {
     private var nextColumn: some View {
         SequenceColumn(title: "Up next") {
             if let item = presentation.snapshot.upNext {
-                HStack(alignment: .top, spacing: 12) {
+                HStack(alignment: .center, spacing: 12) {
                     CampaignArtworkThumbnail(
                         url: presentation.nextCampaign?.game.boxArtURL,
                         symbol: item.symbol,

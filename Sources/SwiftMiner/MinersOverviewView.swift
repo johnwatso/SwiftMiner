@@ -16,7 +16,7 @@ struct MinersOverviewView: View {
     @State private var linkNotice: LinkNotice?
     @State private var nicknameEditor: MinerNicknameEditorPresentation?
     @State private var streamOverrideEditor: MinerStreamOverridePresentation?
-    @State private var isRefreshingSelectedMiner = false
+    @State private var refreshingMinerID: String?
     @State private var compactQueue = true
     @State private var reminderDMStates: [String: ReminderDMSendState] = [:]
     /// When each pending item's reminder was last delivered over Discord,
@@ -92,12 +92,15 @@ struct MinersOverviewView: View {
                     guard let miner = selectedMiner else { return }
                     refreshMiner(miner)
                 } label: {
-                    Label("Refresh", systemImage: "arrow.clockwise")
+                    CampaignRefreshLabel(
+                        title: "Refresh",
+                        isRefreshing: refreshingMinerID != nil && refreshingMinerID == selectedMiner?.id
+                    )
                 }
                 .help(selectedMiner?.isRunning == true
                     ? "Refresh this miner's Twitch campaigns and inventory"
                     : "Start this miner before refreshing its Twitch campaigns and inventory")
-                .disabled(selectedMiner?.isRunning != true || isRefreshingSelectedMiner)
+                .disabled(selectedMiner?.isRunning != true || refreshingMinerID != nil)
             }
         }
         .task {
@@ -388,11 +391,11 @@ struct MinersOverviewView: View {
     /// Refreshes only the selected miner. This leaves every other miner's
     /// engine, channel and Twitch request budget untouched.
     private func refreshMiner(_ miner: MinerManager.ManagedMiner) {
-        guard miner.isRunning, !isRefreshingSelectedMiner else { return }
+        guard miner.isRunning, refreshingMinerID == nil else { return }
 
+        refreshingMinerID = miner.id
         Task {
-            isRefreshingSelectedMiner = true
-            defer { isRefreshingSelectedMiner = false }
+            defer { refreshingMinerID = nil }
 
             await navigation.minerManager.forceRefreshMiner(minerId: miner.id)
             await navigation.minerManager.dataCoordinator.refreshMiner(minerId: miner.id)
@@ -1152,6 +1155,22 @@ struct MinersOverviewView: View {
 
 }
 
+struct MinerSessionRecoveryTimer: View {
+    let renewal: HostSessionRenewalStatus.State
+    let retryAt: Date?
+
+    var body: some View {
+        if case .renewing(let since) = renewal {
+            Text("Elapsed time  \(since, style: .timer)").monospacedDigit()
+        } else if let retryAt {
+            HStack(spacing: 4) {
+                Text("Next attempt in")
+                Text(timerInterval: min(Date.now, retryAt)...retryAt, countsDown: true).monospacedDigit()
+            }
+        }
+    }
+}
+
 private struct MinerSessionRecoveryCard: View {
     let attention: MinerAttentionIssue
     let renewal: HostSessionRenewalStatus.State
@@ -1169,14 +1188,7 @@ private struct MinerSessionRecoveryCard: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                if case .renewing(let since) = renewal {
-                    Text("Elapsed time  \(since, style: .timer)").monospacedDigit()
-                } else if let retryAt {
-                    HStack(spacing: 4) {
-                        Text("Next attempt in")
-                        Text(timerInterval: min(Date.now, retryAt)...retryAt, countsDown: true).monospacedDigit()
-                    }
-                }
+                MinerSessionRecoveryTimer(renewal: renewal, retryAt: retryAt)
             }
             .font(.caption)
         }

@@ -112,8 +112,9 @@ struct MinerRecoveryDiagnosticsPresentation {
         miner: MinerManager.ManagedMiner,
         snapshot: MinerHealthSnapshot
     ) -> MinerRecoveryDiagnosticsPresentation {
+        let recovery = MinerAttention.hostRecovery(for: miner)
         let status: (String, String, String, String, Tone)
-        switch snapshot.health {
+        switch recovery == nil ? snapshot.health : .recovering {
         case .mining:
             status = (
                 "Healthy",
@@ -123,13 +124,18 @@ struct MinerRecoveryDiagnosticsPresentation {
                 .healthy
             )
         case .recovering:
-            status = (
-                "Automatic recovery in progress",
-                "SwiftMiner is checking the session and will resume mining when it is ready.",
-                "Recovering",
-                "arrow.triangle.2.circlepath",
-                .active
-            )
+            if let recovery {
+                let issue = MinerAttentionIssue.sessionRecovery(for: recovery)
+                status = (issue.title, issue.detail, recovery.isRenewing ? "Renewing" : "Waiting", recovery.recoverySymbol, .active)
+            } else {
+                status = (
+                    "Automatic recovery in progress",
+                    "SwiftMiner is checking the session and will resume mining when it is ready.",
+                    "Recovering",
+                    "arrow.triangle.2.circlepath",
+                    .active
+                )
+            }
         case .needsAuth:
             status = (
                 "Reconnect Twitch",
@@ -180,44 +186,53 @@ struct MinerRecoveryDiagnosticsPresentation {
             )
         }
 
-        let twitchTone: Tone = !miner.isRunning ? .inactive : (miner.needsAuth ? .critical : .healthy)
-        let inventoryTone: Tone = !miner.isRunning
-            ? .inactive
-            : (snapshot.lastCampaignRefreshAt == nil ? .warning : .healthy)
-        let progressTone: Tone = !miner.isRunning
-            ? .inactive
-            : (miner.isNotEarning() ? .warning : .healthy)
+        let twitch: (String, Tone)
+        let inventory: (String, Tone)
+        let progress: (String, Tone)
+        if let recovery {
+            twitch = (recovery.isRenewing ? "Renewing" : "Waiting", .active)
+            inventory = ("Waiting", .inactive)
+            progress = ("Paused", .inactive)
+        } else if !miner.isRunning {
+            twitch = ("Inactive", .inactive)
+            inventory = ("Inactive", .inactive)
+            progress = ("Inactive", .inactive)
+        } else {
+            twitch = miner.needsAuth ? ("Reconnect", .critical) : ("Connected", .healthy)
+            inventory = snapshot.lastCampaignRefreshAt == nil ? ("Waiting", .warning) : ("Current", .healthy)
+            progress = miner.isNotEarning() ? ("No progress", .warning) : ("Tracking", .healthy)
+        }
 
         let signals = [
             Signal(
                 id: "twitch",
                 title: "Twitch",
-                value: !miner.isRunning ? "Inactive" : (miner.needsAuth ? "Reconnect" : "Connected"),
+                value: twitch.0,
                 symbol: "network",
                 date: snapshot.lastEventAt,
                 dateLabel: "Last activity",
                 missingDateLabel: "No activity yet",
-                tone: twitchTone
+                tone: twitch.1
             ),
             Signal(
                 id: "inventory",
                 title: "Campaigns",
-                value: !miner.isRunning ? "Inactive" : (snapshot.lastCampaignRefreshAt == nil ? "Waiting" : "Current"),
+                value: inventory.0,
                 symbol: "shippingbox.fill",
                 date: snapshot.lastCampaignRefreshAt,
                 dateLabel: "Updated",
                 missingDateLabel: "Not updated yet",
-                tone: inventoryTone
+                tone: inventory.1
             ),
             Signal(
                 id: "progress",
                 title: "Drop progress",
-                value: !miner.isRunning ? "Inactive" : (miner.isNotEarning() ? "No progress" : "Tracking"),
+                value: progress.0,
                 symbol: "chart.line.uptrend.xyaxis",
                 date: snapshot.lastDropProgressAt ?? snapshot.lastSuccessfulPollAt,
                 dateLabel: "Last checked",
                 missingDateLabel: "Not checked yet",
-                tone: progressTone
+                tone: progress.1
             ),
         ]
 
@@ -292,7 +307,7 @@ struct CompactMinerStatusView: View {
     }
 
     private func compactSignal(_ signal: MinerRecoveryDiagnosticsPresentation.Signal) -> some View {
-        HStack(alignment: .top, spacing: 8) {
+        HStack(alignment: .center, spacing: 8) {
             Image(systemName: signal.symbol)
                 .symbolRenderingMode(.hierarchical)
                 .font(.system(size: 12, weight: .semibold))
@@ -374,15 +389,21 @@ struct RecoveryDiagnosticsStatusHeader: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 13) {
-            Image(systemName: presentation.symbol)
-                .symbolRenderingMode(.hierarchical)
-                .font(.system(size: 20, weight: .semibold))
-                .foregroundStyle(presentation.tone.tint)
-                .frame(width: 34, height: 34)
-                .background(
-                    presentation.tone.tint.opacity(0.12),
-                    in: RoundedRectangle(cornerRadius: 9, style: .continuous)
-                )
+            Group {
+                if presentation.tone == .active {
+                    AnimatedStatusIcon(symbol: presentation.symbol, color: presentation.tone.tint, size: 20)
+                } else {
+                    Image(systemName: presentation.symbol)
+                        .symbolRenderingMode(.hierarchical)
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(presentation.tone.tint)
+                }
+            }
+            .frame(width: 34, height: 34)
+            .background(
+                presentation.tone.tint.opacity(0.12),
+                in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+            )
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(presentation.title)
@@ -431,7 +452,7 @@ struct RecoveryDiagnosticsSignalStrip: View {
     }
 
     private func signalView(_ signal: MinerRecoveryDiagnosticsPresentation.Signal) -> some View {
-        HStack(alignment: .top, spacing: 9) {
+        HStack(alignment: .center, spacing: 9) {
             Image(systemName: signal.symbol)
                 .symbolRenderingMode(.hierarchical)
                 .font(.system(size: 12, weight: .semibold))
@@ -1008,7 +1029,7 @@ struct MinerSourceListRow: View {
 
     var body: some View {
         let snapshot = resolvedSnapshot
-        let recovering = MinerAttention.isRecoveringHost(miner)
+        let recovering = snapshot.hostRecovery != nil
 
         return HStack(spacing: 9) {
             CachedAvatarImage(url: avatarURL) {
@@ -1049,7 +1070,7 @@ struct MinerSourceListRow: View {
                     }
 
                 if !compact {
-                    Text(recovering ? "Recovering Twitch session" : snapshot.sourceListActivityLabel)
+                    Text(snapshot.sourceListActivityLabel)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -1058,8 +1079,8 @@ struct MinerSourceListRow: View {
 
             Spacer(minLength: 6)
 
-            if recovering {
-                AnimatedStatusIcon(symbol: HostSessionRenewalStatus.shared.state.recoverySymbol, color: .blue, size: 13)
+            if let recovery = snapshot.hostRecovery {
+                AnimatedStatusIcon(symbol: recovery.recoverySymbol, color: .blue, size: 13)
                     .accessibilityHidden(true)
             } else if MinerAttention.hasPendingAttention(for: miner, settings: settings) {
                 Circle()

@@ -1134,6 +1134,66 @@ final class MinerActivitySnapshotTests: XCTestCase {
         XCTAssertEqual(snapshot.now.title, "Miner Unresponsive")
     }
 
+    func testHostRenewalAndRetryAgreeAcrossOverviewDiagnosticsAndFleet() {
+        let start = Date()
+        var miner = makeMiner(status: .error, campaigns: [])
+        miner.isOperator = true
+        miner.statusChangedAt = start
+        miner.integrityRetryAt = start.addingTimeInterval(300)
+        let renewal = HostSessionRenewalStatus.shared
+        renewal.renewalBegan(at: start)
+        defer { renewal.renewalSucceeded() }
+
+        let active = resolveSnapshot(for: miner)
+        XCTAssertEqual(active.statusText, "Renewing Twitch session")
+        XCTAssertEqual(active.now.symbol, "arrow.triangle.2.circlepath")
+        XCTAssertEqual(active.hostRecovery, .renewing(since: start))
+        XCTAssertEqual(MinerFleetStatus.make(miners: [miner]).healthTitle, "Recovering")
+        XCTAssertEqual(SwiftMinerFleet.systemState(miners: [miner], campaigns: []), .hostRecovery(.renewing(since: start)))
+        let diagnostics = MinerRecoveryDiagnosticsPresentation.make(miner: miner, snapshot: .make(miner: miner))
+        XCTAssertEqual(diagnostics.tone, .active)
+        XCTAssertEqual(diagnostics.signals.map(\.value), ["Renewing", "Waiting", "Paused"])
+
+        renewal.renewalSucceeded()
+        let waiting = resolveSnapshot(for: miner)
+        XCTAssertEqual(waiting.now.title, "Waiting to retry Twitch")
+        XCTAssertEqual(waiting.statusSymbol, "clock")
+        XCTAssertEqual(SwiftMinerFleet.systemState(miners: [miner], campaigns: []).symbol, "clock")
+        XCTAssertEqual(MinerRecoveryDiagnosticsPresentation.make(miner: miner, snapshot: .make(miner: miner)).badge, "Waiting")
+
+        renewal.renewalFailed()
+        XCTAssertNil(resolveSnapshot(for: miner).hostRecovery)
+        XCTAssertEqual(SwiftMinerFleet.systemState(miners: [miner], campaigns: []), .blockedNeedsAttention)
+        XCTAssertEqual(MinerRecoveryDiagnosticsPresentation.make(miner: miner, snapshot: .make(miner: miner)).tone, .critical)
+    }
+
+    func testHostRecoveryNeverHidesAnExpiredRetryOrAnotherMinersFault() {
+        let now = Date()
+        var host = makeMiner(status: .error, campaigns: [])
+        host.isOperator = true
+        host.statusChangedAt = now.addingTimeInterval(-30)
+        host.integrityRetryAt = now.addingTimeInterval(60)
+        let other = MinerManager.ManagedMiner(
+            id: "other", accountId: "other", username: "other", status: .error,
+            isRunning: true, priorityGames: []
+        )
+        for miners in [[host, other], [other, host]] {
+            XCTAssertEqual(SwiftMinerFleet.systemState(miners: miners, campaigns: []), .blockedNeedsAttention)
+            XCTAssertEqual(MinerFleetStatus.make(miners: miners).healthTitle, "Error")
+        }
+
+        host.needsAuth = true
+        XCTAssertNil(resolveSnapshot(for: host).hostRecovery)
+        XCTAssertEqual(SwiftMinerFleet.systemState(miners: [host], campaigns: []), .blockedAuthenticationExpired)
+        host.needsAuth = false
+        host.isStalled = true
+        XCTAssertNil(resolveSnapshot(for: host).hostRecovery)
+        host.isStalled = false
+        host.integrityRetryAt = now
+        XCTAssertNil(MinerAttention.hostRecovery(for: host, now: now))
+        XCTAssertEqual(MinerAttentionIssue.resolve(miner: host, events: [], now: now)?.action, .reconnect)
+    }
+
     func testRecoveringMinerSurfacesRecoveringState() {
         let miner = makeMiner(
             status: .idleNoEligibleCampaigns,

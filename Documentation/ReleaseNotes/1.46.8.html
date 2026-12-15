@@ -26,13 +26,13 @@
 <body>
   <main>
     <h1>SwiftMiner 1.46.8</h1>
-    <p class="meta">Version 1.46.8 &middot; Build 2026121523 &middot; Updated 15 December 2026</p>
+    <p class="meta">Version 1.46.8 &middot; Build 2026121600 &middot; Updated 16 December 2026</p>
     <p class="intro">SwiftMiner 1.46.8 makes miners easier to manage in smaller windows and improves stream selection and reward tracking for team events such as Rust Twitch Rivals.</p>
 
     <section>
       <h2>Managing your miners</h2>
       <ul>
-        <li>Overview refreshes campaigns and inventory without restarting miners. To restart them, choose Restart All Miners from the Miner Actions menu and confirm.</li>
+        <li>Overview refreshes campaigns and inventory without restarting miners. In Drops, a rotating arrow beside search shows when campaigns are refreshing without moving the list. To restart them, choose Restart All Miners from the Miner Actions menu and confirm.</li>
         <li>In smaller windows, Miners keeps names, priorities and progress readable. A picker replaces the account list when space is tight, and filters wrap in Drops and Activity Log.</li>
         <li>Clearing activity now asks for confirmation and explains that it removes all miners’ history, including archived logs and filtered entries.</li>
         <li>Overview, Miners and Drops each offer one Add Account button at first launch. Use Command-1 through Command-4 to move between the four main views.</li>
@@ -53,7 +53,7 @@
     <section>
       <h2>Account reliability</h2>
       <ul>
-        <li>When Twitch renews the Host’s security check, the miner retries immediately. In Miners, rotating arrows and an elapsed timer show when the check is running. A countdown shows when the next attempt is due.</li>
+        <li>Overview, Miners and the status bar now show when SwiftMiner is renewing the Host’s Twitch session. Rotating arrows and an elapsed timer show an active check. A countdown shows when the miner will retry. If another miner needs help, its warning stays visible.</li>
         <li>Interrupted transfers to Keychain resume without replacing newer sign-ins. SwiftMiner checks that every account is present before offering to delete the backup.</li>
         <li>Changing the Host keeps the selected account even if another account leaves during the change. Retrying removal protects a newer sign-in.</li>
         <li>If SwiftMiner can’t read your saved accounts at launch, you can retry without reopening the app.</li>

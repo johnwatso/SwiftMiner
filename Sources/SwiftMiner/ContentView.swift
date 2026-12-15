@@ -328,11 +328,7 @@ struct OverviewView: View {
                     Button {
                         Task { await refreshFromOverview() }
                     } label: {
-                        if isRefreshing {
-                            ProgressView().controlSize(.mini)
-                        } else {
-                            Label("Refresh Campaigns", systemImage: "arrow.clockwise")
-                        }
+                        CampaignRefreshLabel(title: "Refresh Campaigns", isRefreshing: isRefreshing)
                     }
                     .help("Refresh campaigns and inventory without restarting miners")
                     .disabled(isRefreshing)
@@ -592,6 +588,7 @@ enum OverviewSystemState: Equatable {
     case waitingAuthenticating
     case minerUnresponsive
     case recovering
+    case hostRecovery(HostSessionRenewalStatus.State)
     case noRecentActivity
     case blockedAccountNotLinked(minerName: String?, blockedCount: Int)
     case blockedAuthenticationExpired
@@ -611,6 +608,8 @@ enum OverviewSystemState: Equatable {
             return "Updating…"
         case .waitingAuthenticating:
             return "Reconnecting"
+        case .hostRecovery(let state):
+            return state.isRenewing ? "Recovering" : "Waiting"
         case .recovering:
             return "Waiting"
         case .minerUnresponsive, .noRecentActivity:
@@ -643,6 +642,8 @@ enum OverviewSystemState: Equatable {
             return "Reconnecting and restoring Twitch subscriptions."
         case .minerUnresponsive:
             return "One or more miners stopped receiving Twitch activity while other miners are still active."
+        case .hostRecovery(let state):
+            return state.isRenewing ? "Renewing Twitch’s security check." : "SwiftMiner will retry Twitch automatically."
         case .recovering:
             return "A miner is being restarted and refreshed automatically."
         case .noRecentActivity:
@@ -689,6 +690,8 @@ enum OverviewSystemState: Equatable {
             return "arrow.triangle.2.circlepath"
         case .minerUnresponsive:
             return SystemSymbolCompatibility.resolvedName(for: "bolt.trianglebadge.exclamationmark.fill")
+        case .hostRecovery(let state):
+            return state.recoverySymbol
         case .recovering:
             return "wrench.and.screwdriver.fill"
         case .noRecentActivity:
@@ -718,7 +721,7 @@ enum OverviewSystemState: Equatable {
             return .green
         case .waitingForLiveStream:
             return .cyan
-        case .waitingRefreshingCampaigns:
+        case .waitingRefreshingCampaigns, .hostRecovery:
             return .blue
         case .waitingAuthenticating:
             return .orange

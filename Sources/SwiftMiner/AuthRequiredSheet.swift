@@ -212,7 +212,7 @@ struct AuthRequiredSheet: View {
     // MARK: - Header
 
     private var header: some View {
-        HStack(alignment: .top, spacing: 14) {
+        HStack(alignment: .center, spacing: 14) {
             Image(systemName: headerSymbol)
                 .font(.system(size: 20, weight: .medium))
                 .foregroundStyle(.tint)
