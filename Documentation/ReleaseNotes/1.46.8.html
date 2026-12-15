@@ -26,7 +26,7 @@
 <body>
   <main>
     <h1>SwiftMiner 1.46.8</h1>
-    <p class="meta">Version 1.46.8 &middot; Build 2026121600 &middot; Updated 16 December 2026</p>
+    <p class="meta">Version 1.46.8 &middot; Build 2026121608 &middot; Updated 16 December 2026</p>
     <p class="intro">SwiftMiner 1.46.8 makes miners easier to manage in smaller windows and improves stream selection and reward tracking for team events such as Rust Twitch Rivals.</p>
 
     <section>
@@ -43,6 +43,9 @@
     <section>
       <h2>Mining and reward tracking</h2>
       <ul>
+        <li>Drops shows miner names, progress and completed rewards directly on each game card. Finished campaigns take up less space, while rewards that still need a linked game account stay visible. Select the completion count to see every miner.</li>
+        <li>Selected Drops filters now have distinct colours. Each filter shows how many campaigns match your search and miner selection, even when the filter is off.</li>
+        <li>The Prioritised filter in Drops now shows games that still need account linking. Claiming one reward keeps unfinished campaigns in Active, and selecting a miner shows that miner’s own progress and setup needs.</li>
         <li>When several reward tiers share a name and benefit, claiming one keeps the others available. SwiftMiner checks inventory if Twitch loses a claim response.</li>
         <li>Miners recheck inventory after five quiet minutes. Previously earned time and progress on another campaign no longer hide a stalled watch.</li>
         <li>Stream selection skips confirmed offline channels and respects your selected games. Switching decisions use rewards you can still earn, and checking another stream keeps the current channel visible.</li>

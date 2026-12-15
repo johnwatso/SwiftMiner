@@ -5,6 +5,46 @@ import XCTest
 final class DropsMinerCampaignFilterTests: XCTestCase {
     private let now = Date()
 
+    func testCampaignCountsIncludeOverlappingFiltersOnlyOnceInAll() {
+        var counts = DropsFilterCounts()
+        counts.record([.prioritised, .needsSetup])
+        counts.record([.prioritised, .active])
+        counts.record([.ended])
+        counts.record([])
+
+        XCTAssertEqual(counts.total, 3)
+        XCTAssertEqual(counts[.prioritised], 2)
+        XCTAssertEqual(counts[.active], 1)
+        XCTAssertEqual(counts[.needsSetup], 1)
+        XCTAssertEqual(counts[.ended], 1)
+        XCTAssertEqual(counts[.upcoming], 0)
+        XCTAssertEqual(counts[.completed], 0)
+    }
+
+    func testCampaignCountsMatchIndividualFiltersAcrossMinerSelections() {
+        let mixed = makeCampaign(id: "mixed", gameName: "ARC Raiders", accountStates: [
+            AccountState(accountId: "a", username: "A", initials: "A", miningStatus: .claimed),
+            AccountState(accountId: "b", username: "B", initials: "B", miningStatus: .blocked)
+        ])
+        for miner in [nil, "a", "b"] {
+            let filters = DropsCampaignFilterRules.filters(
+                for: mixed, selectedAccountId: miner, isPrioritised: true, now: now
+            )
+            var counts = DropsFilterCounts()
+            counts.record(filters)
+            XCTAssertEqual(counts.total, 1)
+            XCTAssertEqual(counts[.prioritised], 1)
+            XCTAssertEqual(counts[.completed], miner == "a" ? 1 : 0)
+            XCTAssertEqual(counts[.needsSetup], miner == "a" ? 0 : 1)
+            for filter in DropFilter.allCases {
+                let matches = DropsCampaignFilterRules.matchesSelectedFilters(
+                    campaignFilters: filters, selectedFilters: [filter]
+                )
+                XCTAssertEqual(counts[filter], matches ? 1 : 0)
+            }
+        }
+    }
+
     func testEmptyFilterSelectionMatchesNoCampaigns() {
         XCTAssertFalse(
             DropsCampaignFilterRules.matchesSelectedFilters(
@@ -144,7 +184,7 @@ final class DropsMinerCampaignFilterTests: XCTestCase {
                 campaign,
                 selectedAccountId: "selected",
                 currentCampaignId: nil,
-                priorityGames: []
+                isPrioritised: false
             )
         )
     }
@@ -163,9 +203,22 @@ final class DropsMinerCampaignFilterTests: XCTestCase {
                 campaign,
                 selectedAccountId: "selected",
                 currentCampaignId: nil,
-                priorityGames: ["priority game"]
+                isPrioritised: DropsCampaignFilterRules.matchesPrioritised(campaign, priorityGameNames: ["priority game"])
             )
         )
+    }
+
+    func testSelectedMinerKeepsIdlePriorityMatchedByID() {
+        let campaign = makeCampaign(
+            id: "renamed", gameName: "Renamed Game",
+            accountStates: [AccountState(accountId: "a", username: "A", initials: "A", miningStatus: .idle)]
+        )
+        let priority = DropsCampaignFilterRules.matchesPrioritised(
+            campaign, priorityGameNames: ["Old Game"], priorityGameIDs: ["game-renamed"]
+        )
+        XCTAssertTrue(DropsMinerCampaignFilter.matches(
+            campaign, selectedAccountId: "a", currentCampaignId: nil, isPrioritised: priority
+        ))
     }
 
     func testSelectedMinerFilterIncludesSelectedProgressWithoutPriority() {
@@ -189,7 +242,7 @@ final class DropsMinerCampaignFilterTests: XCTestCase {
                 campaign,
                 selectedAccountId: "selected",
                 currentCampaignId: nil,
-                priorityGames: []
+                isPrioritised: false
             )
         )
     }
@@ -206,7 +259,7 @@ final class DropsMinerCampaignFilterTests: XCTestCase {
                 campaign,
                 selectedAccountId: "selected",
                 currentCampaignId: "campaign-current",
-                priorityGames: []
+                isPrioritised: false
             )
         )
     }
@@ -227,22 +280,7 @@ final class DropsMinerCampaignFilterTests: XCTestCase {
             ]
         )
 
-        XCTAssertTrue(DropsCampaignFilterRules.matchesNeedsSetup(campaign, now: now))
-        XCTAssertTrue(
-            DropsCampaignFilterRules.preservesCampaignOutsideCuratedFeed(
-                campaign,
-                selectedFilters: [.needsSetup],
-                now: now
-            )
-        )
-        XCTAssertFalse(
-            DropsCampaignFilterRules.preservesCampaignOutsideCuratedFeed(
-                campaign,
-                selectedFilters: [.active],
-                now: now
-            ),
-            "Unlinked public campaigns should only bypass curation for Needs Setup"
-        )
+        XCTAssertEqual(DropsCampaignFilterRules.filters(for: campaign, now: now), [.needsSetup])
     }
 
     func testNeedsSetupDoesNotPreserveEndedUnlinkedCampaign() {
@@ -262,14 +300,77 @@ final class DropsMinerCampaignFilterTests: XCTestCase {
             ]
         )
 
-        XCTAssertFalse(DropsCampaignFilterRules.matchesNeedsSetup(campaign, now: now))
-        XCTAssertFalse(
-            DropsCampaignFilterRules.preservesCampaignOutsideCuratedFeed(
-                campaign,
-                selectedFilters: [.needsSetup],
-                now: now
-            )
+        XCTAssertTrue(DropsCampaignFilterRules.filters(for: campaign, now: now).isEmpty)
+    }
+
+    @MainActor
+    func testPrioritisedAloneKeepsARCRaidersWhenItsGameCardNeedsSetup() throws {
+        let blocked = AccountState(accountId: "a", username: "A", initials: "A", miningStatus: .blocked)
+        let arc = makeCampaign(
+            id: "winter", gameName: "ARC Raiders", isAccountConnected: false,
+            relevance: .irrelevant, accountStates: [blocked]
         )
+        let other = makeCampaign(id: "other", gameName: "Other Game", accountStates: [blocked])
+        let matches = [arc, other].filter { campaign in
+            let priority = DropsCampaignFilterRules.matchesPrioritised(campaign, priorityGameNames: ["ARC Raiders"])
+            return DropsCampaignFilterRules.matchesSelectedFilters(
+                campaignFilters: DropsCampaignFilterRules.filters(for: campaign, isPrioritised: priority, now: now),
+                selectedFilters: [.prioritised]
+            )
+        }
+        let cards = DropsListView.groupedCampaigns(from: matches, now: now)
+        XCTAssertEqual(cards.map(\.gameName), ["ARC Raiders"])
+        XCTAssertEqual(try XCTUnwrap(cards.first).aggregateState, .actionRequired)
+    }
+
+    func testOneClaimedTierDoesNotCompleteAnUnfinishedCampaign() {
+        let claimed = DropViewData(
+            id: "tier-1", name: "First", description: nil, imageURL: nil, rewardType: .inGame,
+            requiredMinutes: 60, currentMinutes: 60, progress: 1, isClaimed: true,
+            isClaimable: false, isEarnable: false
+        )
+        let campaign = CampaignViewData(
+            id: "creator", gameName: "Battlefield 6", campaignName: "Creator Drops", artworkURL: nil,
+            progress: 0.85, isClaimed: false, dropsClaimed: 1, totalDrops: 4,
+            startDate: now.addingTimeInterval(-60), endDate: now.addingTimeInterval(60),
+            drops: [claimed], accountStates: [
+                AccountState(accountId: "a", username: "A", initials: "A", miningStatus: .mining,
+                             claimedDropCount: 1, progressFraction: 0.83),
+                AccountState(accountId: "b", username: "B", initials: "B", miningStatus: .mining,
+                             claimedDropCount: 1, progressFraction: 0.85)
+            ]
+        )
+        XCTAssertEqual(campaign.combinedProgressFraction, 1)
+        XCTAssertEqual(DropsCampaignFilterRules.filters(for: campaign, now: now), [.active])
+    }
+
+    func testFiltersRespectSelectedMinerAndUnlinkedClaims() {
+        let campaign = makeCampaign(
+            id: "mixed", gameName: "Mixed", accountStates: [
+                AccountState(accountId: "a", username: "A", initials: "A", miningStatus: .claimed),
+                AccountState(accountId: "b", username: "B", initials: "B", miningStatus: .ready, progressFraction: 1),
+                AccountState(accountId: "c", username: "C", initials: "C", miningStatus: .claimedUnlinked)
+            ]
+        )
+        XCTAssertEqual(DropsCampaignFilterRules.filters(for: campaign, now: now), [.active, .needsSetup])
+        XCTAssertEqual(DropsCampaignFilterRules.filters(for: campaign, selectedAccountId: "a", now: now), [.completed])
+        XCTAssertEqual(DropsCampaignFilterRules.filters(for: campaign, selectedAccountId: "b", now: now), [.active])
+        XCTAssertEqual(DropsCampaignFilterRules.filters(for: campaign, selectedAccountId: "c", now: now), [.needsSetup])
+    }
+
+    func testUpcomingPriorityDoesNotCountAsActiveOrNeedSetupYet() {
+        let campaign = makeCampaign(
+            id: "future", gameName: "Future Game", isAccountConnected: false,
+            accountStates: [AccountState(accountId: "a", username: "A", initials: "A", miningStatus: .blocked)]
+        )
+        let before = campaign.startDate.addingTimeInterval(-1)
+        XCTAssertEqual(DropsCampaignFilterRules.filters(for: campaign, isPrioritised: true, now: before),
+                       [.prioritised, .upcoming])
+    }
+
+    func testPriorityDoesNotBringEndedCampaignsBackIntoTheLiveList() {
+        let ended = makeCampaign(id: "ended", gameName: "Past", endDate: now, accountStates: [])
+        XCTAssertEqual(DropsCampaignFilterRules.filters(for: ended, isPrioritised: true, now: now), [.ended])
     }
 
     @MainActor
@@ -290,6 +391,7 @@ final class DropsMinerCampaignFilterTests: XCTestCase {
             endDate: now.addingTimeInterval(3600)
         )
 
+        XCTAssertEqual(DropsCampaignFilterRules.filters(for: pendingClaim, now: now), [.active])
         XCTAssertFalse(
             NavigationProjectionStateProvider.shouldIncludeInCompletedCampaigns(
                 pendingClaim,

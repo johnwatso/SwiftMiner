@@ -6,7 +6,7 @@ enum DropsMinerCampaignFilter {
         _ campaign: CampaignViewData,
         selectedAccountId: String?,
         currentCampaignId: String?,
-        priorityGames: [String]
+        isPrioritised: Bool
     ) -> Bool {
         guard let selectedAccountId else { return true }
 
@@ -25,17 +25,8 @@ enum DropsMinerCampaignFilter {
         switch account.miningStatus {
         case .mining, .claimed, .claimedUnlinked, .needsAuth, .blocked:
             return true
-        case .ready:
-            return matchesPriority(campaign, priorityGames: priorityGames)
-        case .idle:
-            return false
+        case .ready, .idle:
+            return isPrioritised
         }
-    }
-
-    private static func matchesPriority(_ campaign: CampaignViewData, priorityGames: [String]) -> Bool {
-        PriorityGameMatcher(priorityGames).matches(
-            gameId: campaign.gameId ?? "",
-            gameName: campaign.gameName
-        )
     }
 }

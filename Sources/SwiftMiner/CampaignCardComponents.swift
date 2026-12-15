@@ -118,7 +118,7 @@ struct CampaignMinerInspectorPopover: View {
                     .foregroundStyle(.secondary)
                     .padding(.vertical, 4)
             } else {
-                VStack(spacing: 6) {
+                let rows = VStack(spacing: 6) {
                     ForEach(miners) { account in
                         HStack(spacing: 8) {
                             Group {
@@ -169,10 +169,16 @@ struct CampaignMinerInspectorPopover: View {
                         .background(.secondary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     }
                 }
+                if miners.count > 6 {
+                    ScrollView { rows }
+                        .frame(height: 286)
+                } else {
+                    rows
+                }
             }
         }
         .padding(12)
-        .frame(width: 220)
+        .frame(width: 240)
     }
 
     private func statusIcon(for status: AccountMiningStatus) -> String {

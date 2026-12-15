@@ -29,17 +29,10 @@ struct DropsListView: View {
     @State private var searchText: String = ""
     @State private var selectedMinerFilterId: String = DropsListView.allMinersFilterId
     @State private var visibleGroupLimit = 24
-    private var settings: Settings { .shared }
+    @State private var stackMinerDetails = false
+    @Bindable private var settings = Settings.shared
 
     fileprivate static let allMinersFilterId = "__all_miners__"
-
-    private var selectedFilters: Set<DropFilter> {
-        get { settings.selectedDropsFilters }
-        nonmutating set { settings.selectedDropsFilters = newValue }
-    }
-    private var allFiltersSelected: Bool {
-        DropsCampaignFilterRules.allFiltersSelected(in: selectedFilters)
-    }
 
     private var miners: [MinerManager.ManagedMiner] { navigation.minerManager.miners }
 
@@ -81,17 +74,18 @@ struct DropsListView: View {
                 )
             } else {
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 18) {
+                    LazyVStack(alignment: .leading, spacing: 12) {
                         searchAndMinerControls
-                        filterChipsRow
+                        DropsFilterBar(selection: $settings.selectedDropsFilters, counts: context.filterCounts)
 
-                        if context.renderedCampaigns.isEmpty {
+                        if context.groupedCampaigns.isEmpty {
                             fallbackBanner(emptyFilterMessage)
                         } else {
                             ForEach(context.visibleGroupedCampaigns) { group in
                                 GameCampaignDeckCard(
                                     group: group,
                                     selectedAccountId: selectedMinerAccountId,
+                                    stackMinerDetails: stackMinerDetails,
                                     activityProvider: { campaign in
                                         context.activityByCampaignId[campaign.id] ?? activity(for: campaign)
                                     }
@@ -110,10 +104,18 @@ struct DropsListView: View {
                     }
                     .padding(24)
                 }
+                // Measure the available width once for the feed, not for every scrolling card.
+                .onGeometryChange(for: Bool.self) { proxy in
+                    proxy.size.width < 880
+                } action: { stackMinerDetails = $0 }
                 .animation(.easeInOut(duration: 0.28), value: context.renderSignature)
             }
         }
         .navigationTitle("Drops")
+        .task(id: accountSignature) {
+            guard hasAccounts else { return }
+            await TwitchAvatarStore.shared.refreshIfNeeded(miners: miners, manager: navigation.minerManager)
+        }
         .task(id: accountSignature) {
             applyRequestedDropsFilter()
             if campaigns.isEmpty {
@@ -142,7 +144,7 @@ struct DropsListView: View {
             else { return }
             selectedMinerFilterId = Self.allMinersFilterId
         }
-        .onChange(of: selectedFilters) { _, _ in resetVisibleGroups() }
+        .onChange(of: settings.selectedDropsFilters) { _, _ in resetVisibleGroups() }
         .onChange(of: selectedMinerFilterId) { _, _ in resetVisibleGroups() }
         .onChange(of: searchText) { _, _ in resetVisibleGroups() }
     }
@@ -227,7 +229,7 @@ struct DropsListView: View {
 
         switch intent {
         case .upcoming:
-            selectedFilters = [.upcoming]
+            settings.selectedDropsFilters = [.upcoming]
         }
     }
 
@@ -275,90 +277,6 @@ struct DropsListView: View {
         .background(.ultraThinMaterial.opacity(0.75), in: RoundedRectangle(cornerRadius: GlassRadius.medium, style: .continuous))
     }
 
-    private var filterChipsRow: some View {
-        FlowLayout(spacing: 8) {
-            Button {
-                withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
-                    selectedFilters = DropsCampaignFilterRules.togglingAllFilters(in: selectedFilters)
-                }
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: allFiltersSelected ? "checklist.checked" : "checklist")
-                        .font(.caption.weight(.semibold))
-                    Text("All")
-                        .font(.subheadline.weight(.medium))
-                }
-                .foregroundStyle(allFiltersSelected ? .primary : .secondary)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
-                .background(
-                    Group {
-                        if allFiltersSelected {
-                            Capsule().fill(.thinMaterial.opacity(0.95))
-                        } else {
-                            Capsule().fill(Color.clear)
-                        }
-                    }
-                )
-                .overlay(
-                    Capsule()
-                        .stroke(allFiltersSelected ? Color.primary.opacity(0.20) : Color.secondary.opacity(0.18), lineWidth: 1)
-                )
-            }
-            .buttonStyle(.plain)
-            .help(allFiltersSelected ? "Turn all filters off" : "Turn all filters on")
-            .accessibilityLabel("All campaign filters")
-            .accessibilityValue(allFiltersSelected ? "Selected" : "Not selected")
-
-            Divider().frame(width: 1, height: 24)
-
-            ForEach(DropFilter.allCases) { option in
-                let isSelected = selectedFilters.contains(option)
-                Button {
-                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
-                        var current = selectedFilters
-                        if isSelected {
-                            current.remove(option)
-                        } else {
-                            current.insert(option)
-                        }
-                        selectedFilters = current
-                    }
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: option.symbol)
-                            .font(.caption.weight(.semibold))
-                        Text(option.title)
-                            .font(.subheadline.weight(.medium))
-                    }
-                    .foregroundStyle(isSelected ? .primary : .secondary)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
-                    .background(
-                        Group {
-                            if isSelected {
-                                Capsule().fill(.thinMaterial.opacity(0.95))
-                            } else {
-                                Capsule().fill(Color.clear)
-                            }
-                        }
-                    )
-                    .overlay(
-                        Capsule()
-                            .stroke(isSelected ? Color.primary.opacity(0.20) : Color.secondary.opacity(0.18), lineWidth: 1)
-                    )
-                }
-                .buttonStyle(.plain)
-                .help("Toggle \(option.title) campaigns")
-                .accessibilityLabel(option.title)
-                .accessibilityValue(isSelected ? "Selected" : "Not selected")
-            }
-        }
-        .padding(.horizontal, 1)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Campaign filters")
-    }
-
     // MARK: - Data
 
     private func makeRenderContext() -> DropsListRenderContext {
@@ -379,79 +297,46 @@ struct DropsListView: View {
             now: now
         )
 
-        let feedCampaigns = customizedCampaigns
-            .filter { shouldIncludeInDropsFeed($0, now: now, games: games) }
-            .sorted {
-                campaignSort(lhs: $0, rhs: $1, activityByCampaignId: activityByCampaignId)
-            }
+        let selection = settings.selectedDropsFilters
+        var filterCounts = DropsFilterCounts()
+        let priorityNames = effectivePriorityGameNames
+        let priorityIDs = effectivePriorityGameIDs(for: priorityNames)
+        let renderedCampaigns = customizedCampaigns.filter { campaign in
+            guard !games.isExcluded(gameName: campaign.gameName, gameId: campaign.gameId),
+                  matchesSearch(campaign) else { return false }
 
-        let renderedCampaigns = feedCampaigns.filter { campaign in
-            guard let activity = activityByCampaignId[campaign.id] else { return false }
-            return matchesSelectedFilters(campaign, activity: activity, now: now)
-                && matchesSelectedMiner(campaign)
-                && matchesSearch(campaign)
+            let isPrioritised = DropsCampaignFilterRules.matchesPrioritised(
+                campaign, priorityGameNames: priorityNames, priorityGameIDs: priorityIDs
+            )
+            guard matchesSelectedMiner(campaign, isPrioritised: isPrioritised) else { return false }
+            let filters = DropsCampaignFilterRules.filters(
+                for: campaign,
+                selectedAccountId: selectedMinerAccountId,
+                isPrioritised: isPrioritised,
+                now: now
+            )
+            // Counts follow search, exclusions and miner scope, independent of chip selection.
+            filterCounts.record(filters)
+            return DropsCampaignFilterRules.matchesSelectedFilters(
+                campaignFilters: filters, selectedFilters: selection
+            )
+        }.sorted {
+            campaignSort(lhs: $0, rhs: $1, activityByCampaignId: activityByCampaignId)
         }
 
-        let groupedCampaigns = groupedCampaigns(from: renderedCampaigns, now: now)
+        let groupedCampaigns = Self.groupedCampaigns(from: renderedCampaigns, now: now)
         let visibleGroupedCampaigns = Array(groupedCampaigns.prefix(visibleGroupLimit))
-        let renderSignature = feedCampaigns.map { campaign in
+        let renderSignature = renderedCampaigns.map { campaign in
             let snapshot = activityByCampaignId[campaign.id]
             return "\(campaign.id)-\(snapshot?.state.rawValue ?? "unknown")-\(snapshot?.claimableDropCount ?? 0)-\(snapshot?.claimedRewardCount ?? 0)"
         }
 
         return DropsListRenderContext(
-            feedCampaigns: feedCampaigns,
-            renderedCampaigns: renderedCampaigns,
+            filterCounts: filterCounts,
             groupedCampaigns: groupedCampaigns,
             visibleGroupedCampaigns: visibleGroupedCampaigns,
             activityByCampaignId: activityByCampaignId,
             renderSignature: renderSignature
-        )
-    }
-
-    private func shouldIncludeInDropsFeed(
-        _ campaign: CampaignViewData,
-        now: Date,
-        games: GameMatchIndex
-    ) -> Bool {
-        guard !games.isExcluded(gameName: campaign.gameName) else { return false }
-        if campaign.relevance != .irrelevant {
-            return true
-        }
-
-        // Completed is a history view. Once a campaign has completed during
-        // its current window, retain it here even when it has fallen outside
-        // the curated mining feed. This keeps the native and web dashboards
-        // consistent and lets people see every campaign their account has
-        // completed, not only games currently selected for mining.
-        if selectedFilters.contains(.completed),
-           !campaign.isExpired(now: now),
-           (campaign.combinedProgressFraction >= 0.995 || campaign.isCompleted) {
-            return true
-        }
-
-        if DropsCampaignFilterRules.preservesCampaignOutsideCuratedFeed(
-            campaign,
-            selectedFilters: selectedFilters,
-            now: now
-        ) {
-            return true
-        }
-
-        // A game the user prioritised stays in the feed for its whole run, even
-        // once every reward is claimed. Previously the obtainable-rewards gate
-        // made a prioritised campaign vanish the moment it completed, which
-        // reads as data loss rather than as "finished" — the filter chips are
-        // what should decide where it lands, not whether it appears at all.
-        guard isPrioritisedCampaign(campaign) else { return false }
-        return campaign.startDate <= now && campaign.endDate > now
-    }
-
-    private func isPrioritisedCampaign(_ campaign: CampaignViewData) -> Bool {
-        DropsCampaignFilterRules.matchesPrioritised(
-            campaign,
-            priorityGameNames: effectivePriorityGameNames,
-            priorityGameIDs: effectivePriorityGameIDs
         )
     }
 
@@ -464,8 +349,8 @@ struct DropsListView: View {
         return settings.priorityGames + miners.flatMap { navigation.priorityGames(for: $0) }
     }
 
-    private var effectivePriorityGameIDs: Set<String> {
-        let effectiveNames = Set(effectivePriorityGameNames.map(comparableGameName))
+    private func effectivePriorityGameIDs(for names: [String]) -> Set<String> {
+        let effectiveNames = Set(names.map(comparableGameName))
         return Set(settings.gamePreferences.compactMap { preference in
             guard preference.state == .preferred,
                   effectiveNames.contains(comparableGameName(preference.gameName)),
@@ -504,7 +389,7 @@ struct DropsListView: View {
         return snapshots
     }
 
-    private func matchesSelectedMiner(_ campaign: CampaignViewData) -> Bool {
+    private func matchesSelectedMiner(_ campaign: CampaignViewData, isPrioritised: Bool) -> Bool {
         guard let selectedMinerAccountId else { return true }
         guard let miner = miners.first(where: { $0.accountId == selectedMinerAccountId }) else {
             return false
@@ -514,7 +399,7 @@ struct DropsListView: View {
             campaign,
             selectedAccountId: selectedMinerAccountId,
             currentCampaignId: miner.currentCampaignId,
-            priorityGames: navigation.priorityGames(for: miner)
+            isPrioritised: isPrioritised
         )
     }
 
@@ -526,24 +411,16 @@ struct DropsListView: View {
         return haystack.localizedCaseInsensitiveContains(query)
     }
 
-    private func groupedCampaigns(from renderedCampaigns: [CampaignViewData], now: Date) -> [GameAggregate] {
+    // Group only the campaigns that passed the filters. A group's display
+    // state (such as Needs Setup) must never veto a Prioritised match.
+    static func groupedCampaigns(from renderedCampaigns: [CampaignViewData], now: Date) -> [GameAggregate] {
         let activeCampaigns = renderedCampaigns.filter { !$0.isExpired(now: now) }
         let endedCampaigns = renderedCampaigns.filter { $0.isExpired(now: now) }
 
         let activeGroups = GameAggregateBuilder.buildDrops(from: activeCampaigns, now: now)
-            .map { normalizedDisplayGroup($0, now: now) }
         let endedGroups = endedCampaigns.map { endedCampaignGroup(for: $0, now: now) }
 
         return (activeGroups + endedGroups)
-            .filter { group in
-                if group.aggregateState == .unavailable {
-                    return selectedFilters.contains(.ended)
-                }
-                if group.aggregateState == .actionRequired {
-                    return selectedFilters.contains(.needsSetup)
-                }
-                return true
-            }
             .sorted { lhs, rhs in
                 if lhs.aggregateState.priority != rhs.aggregateState.priority {
                     return lhs.aggregateState.priority < rhs.aggregateState.priority
@@ -556,7 +433,7 @@ struct DropsListView: View {
         visibleGroupLimit = 24
     }
 
-    private func endedCampaignGroup(for campaign: CampaignViewData, now: Date) -> GameAggregate {
+    private static func endedCampaignGroup(for campaign: CampaignViewData, now: Date) -> GameAggregate {
         GameAggregate(
             id: "\(campaign.aggregateGameGroupKey):ended:\(campaign.id)",
             gameName: campaign.gameName,
@@ -573,54 +450,6 @@ struct DropsListView: View {
             ],
             aggregateState: campaign.gameAggregateState(now: now)
         )
-    }
-
-    private func normalizedDisplayGroup(_ group: GameAggregate, now: Date) -> GameAggregate {
-        let campaigns = group.campaigns.map { item in
-            GameAggregateCampaign(
-                campaign: item.campaign,
-                state: displayAggregateState(for: item.campaign, now: now)
-            )
-        }
-
-        return GameAggregate(
-            id: group.id,
-            gameName: group.gameName,
-            artworkURL: group.artworkURL,
-            totalDrops: group.totalDrops,
-            earnedDrops: group.earnedDrops,
-            claimedDrops: group.claimedDrops,
-            claimableDrops: group.claimableDrops,
-            campaigns: campaigns,
-            aggregateState: resolveDisplayAggregateState(from: campaigns.map(\.state))
-        )
-    }
-
-    private func displayAggregateState(for campaign: CampaignViewData, now: Date) -> GameAggregateState {
-        if campaign.isExpired(now: now) {
-            return .unavailable
-        }
-        if campaign.isCompleted {
-            return .completed
-        }
-        if campaign.startDate > now {
-            return .ready
-        }
-        if campaign.accountStates.contains(where: { $0.miningStatus == .needsAuth || $0.miningStatus == .blocked }) && campaign.hasObtainableRewards {
-            return .actionRequired
-        }
-        if campaign.combinedProgressFraction > 0 {
-            return .inProgress
-        }
-        return .ready
-    }
-
-    private func resolveDisplayAggregateState(from states: [GameAggregateState]) -> GameAggregateState {
-        if states.contains(.actionRequired) { return .actionRequired }
-        if states.contains(.inProgress) { return .inProgress }
-        if states.contains(.ready) { return .ready }
-        if states.contains(.completed) { return .completed }
-        return .unavailable
     }
 
     private func applyingCustomArtwork(
@@ -647,6 +476,7 @@ struct DropsListView: View {
             return "No campaigns for \(miner.displayName) match the selected filters."
         }
 
+        let selectedFilters = settings.selectedDropsFilters
         if selectedFilters.isEmpty {
             return "No campaign filters are selected."
         }
@@ -749,79 +579,6 @@ struct DropsListView: View {
         return lhs.gameName < rhs.gameName
     }
 
-    private func matchesActiveFilter(_ campaign: CampaignViewData, activity: CampaignActivitySnapshot, now: Date) -> Bool {
-        guard !matchesCompletedFilter(campaign, activity: activity, now: now) else {
-            return false
-        }
-        guard !isBlockedCampaign(campaign, activity: activity) else {
-            return false
-        }
-
-        guard campaign.startDate <= now, campaign.endDate > now else {
-            return false
-        }
-
-        switch activity.state {
-        case .active, .inProgress, .claimable, .ready, .waiting, .idle:
-            return true
-        case .blocked, .claimed, .expired:
-            return false
-        }
-    }
-
-    private func matchesNeedsSetupFilter(_ campaign: CampaignViewData, now: Date) -> Bool {
-        DropsCampaignFilterRules.matchesNeedsSetup(campaign, now: now)
-    }
-
-    private func matchesUpcomingFilter(_ campaign: CampaignViewData, activity: CampaignActivitySnapshot, now: Date) -> Bool {
-        guard campaign.startDate > now else {
-            return false
-        }
-        return !matchesCompletedFilter(campaign, activity: activity, now: now) && !matchesEndedFilter(campaign, activity: activity, now: now)
-    }
-
-    private func matchesCompletedFilter(_ campaign: CampaignViewData, activity: CampaignActivitySnapshot, now: Date) -> Bool {
-        return !campaign.isExpired(now: now) && (activity.state == .claimed || campaign.isCompleted)
-    }
-
-    private func matchesEndedFilter(_ campaign: CampaignViewData, activity: CampaignActivitySnapshot, now: Date) -> Bool {
-        return campaign.isExpired(now: now)
-    }
-
-    private func isBlockedCampaign(_ campaign: CampaignViewData, activity: CampaignActivitySnapshot) -> Bool {
-        !activity.needsAuthAccounts.isEmpty || !activity.blockedAccounts.isEmpty
-    }
-
-    private func filters(for campaign: CampaignViewData, activity: CampaignActivitySnapshot, now: Date) -> Set<DropFilter> {
-        var filters: Set<DropFilter> = []
-        if isPrioritisedCampaign(campaign) {
-            filters.insert(.prioritised)
-        }
-        if matchesNeedsSetupFilter(campaign, now: now) {
-            filters.insert(.needsSetup)
-        }
-        if matchesActiveFilter(campaign, activity: activity, now: now) {
-            filters.insert(.active)
-        }
-        if matchesUpcomingFilter(campaign, activity: activity, now: now) {
-            filters.insert(.upcoming)
-        }
-        if matchesCompletedFilter(campaign, activity: activity, now: now) {
-            filters.insert(.completed)
-        }
-        if matchesEndedFilter(campaign, activity: activity, now: now) {
-            filters.insert(.ended)
-        }
-        return filters
-    }
-
-    private func matchesSelectedFilters(_ campaign: CampaignViewData, activity: CampaignActivitySnapshot, now: Date) -> Bool {
-        DropsCampaignFilterRules.matchesSelectedFilters(
-            campaignFilters: filters(for: campaign, activity: activity, now: now),
-            selectedFilters: selectedFilters
-        )
-    }
-
     private func activity(
         for campaign: CampaignViewData,
         activeMinerCandidates: [MinerManager.ManagedMiner]? = nil,
@@ -847,7 +604,7 @@ struct DropsListView: View {
             state = .expired
         } else if campaign.startDate > now {
             state = .ready
-        } else if combinedProgress >= 0.995 || campaign.isCompleted {
+        } else if campaign.isCompleted {
             state = .claimed
         } else if hasBlockedAccount && campaign.hasObtainableRewards {
             state = .blocked
@@ -887,12 +644,93 @@ struct CampaignActivitySnapshot {
 }
 
 struct DropsListRenderContext {
-    let feedCampaigns: [CampaignViewData]
-    let renderedCampaigns: [CampaignViewData]
+    let filterCounts: DropsFilterCounts
     let groupedCampaigns: [GameAggregate]
     let visibleGroupedCampaigns: [GameAggregate]
     let activityByCampaignId: [String: CampaignActivitySnapshot]
     let renderSignature: [String]
+}
+
+private extension DropFilter {
+    var tint: Color {
+        switch self {
+        case .active: .green
+        case .prioritised: .purple
+        case .needsSetup: .orange
+        case .upcoming: .blue
+        case .completed: .teal
+        case .ended: .gray
+        }
+    }
+}
+
+struct DropsFilterBar: View {
+    @Binding var selection: Set<DropFilter>
+    let counts: DropsFilterCounts
+
+    var body: some View {
+        let allSelected = DropsCampaignFilterRules.allFiltersSelected(in: selection)
+        FlowLayout(spacing: 8) {
+            chip(
+                title: "All", symbol: allSelected ? "checklist.checked" : "checklist",
+                tint: .accentColor, count: counts.total, selected: allSelected
+            ) {
+                selection = DropsCampaignFilterRules.togglingAllFilters(in: selection)
+            }
+            .help(allSelected ? "Turn all filters off" : "Turn all filters on")
+            .accessibilityLabel("All campaign filters")
+
+            Rectangle().fill(.separator).frame(width: 1, height: 20).padding(.vertical, 4)
+                .accessibilityHidden(true)
+
+            ForEach(DropFilter.allCases) { option in
+                chip(
+                    title: option.title, symbol: option.symbol, tint: option.tint,
+                    count: counts[option], selected: selection.contains(option)
+                ) {
+                    selection = selection.symmetricDifference([option])
+                }
+                .help("Toggle \(option.title) campaigns")
+            }
+        }
+        .padding(.horizontal, 1)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Campaign filters")
+    }
+
+    private func chip(
+        title: String, symbol: String, tint: Color, count: Int, selected: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button {
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.85), action)
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: symbol)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(selected ? tint : Color.secondary)
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                Text(count, format: .number)
+                    .font(.caption.weight(.semibold).monospacedDigit())
+                    .padding(.horizontal, 5)
+                    .frame(minWidth: 18, minHeight: 18)
+                    .background((selected ? tint : Color.secondary).opacity(selected ? 0.19 : 0.09), in: Capsule())
+            }
+            .foregroundStyle(selected ? Color.primary : Color.secondary)
+            .padding(.leading, 10)
+            .padding(.trailing, 6)
+            .padding(.vertical, 5)
+            .background(tint.opacity(selected ? 0.13 : 0), in: Capsule())
+            .overlay {
+                Capsule().strokeBorder(selected ? tint.opacity(0.62) : Color.secondary.opacity(0.22), lineWidth: 1)
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityValue("\(selected ? "Selected" : "Not selected"), \(count) \(count == 1 ? "campaign" : "campaigns")")
+    }
 }
 
 struct DropsLoadingSplash: View {

@@ -239,6 +239,64 @@ final class AccountLinkDeliveryTests: XCTestCase {
         XCTAssertTrue(isDropsCardCompleted(legacy))
     }
 
+    private func cardAccount(_ id: String, _ status: AccountMiningStatus, progress: Double? = nil) -> AccountState {
+        AccountState(accountId: id, username: id, initials: "A", miningStatus: status, progressFraction: progress)
+    }
+
+    func testCardShowsOneRowPerMinerAndKeepsUnfinishedCampaignsVisible() {
+        let accounts = [
+            cardAccount("a", .claimed), cardAccount("b", .claimed), cardAccount("a", .mining, progress: 0.38),
+            cardAccount("a", .mining, progress: 0.72), cardAccount("c", .idle), cardAccount("c", .claimed)
+        ]
+        let summary = DropsMinerSummary(accounts: accounts, selectedAccountID: nil)
+        XCTAssertEqual(summary.accounts.map(\.accountId), ["a", "c", "b"])
+        XCTAssertEqual(summary.accounts.first?.progressFraction, 0.72)
+        XCTAssertEqual(summary.completionText, "1 of 3 completed")
+        XCTAssertFalse(summary.isComplete)
+        XCTAssertEqual(DropsMinerSummary(accounts: accounts.reversed(), selectedAccountID: nil).accounts, summary.accounts)
+    }
+
+    func testCardCollapsesOnlyForConfirmedClaimsInSelectedAccounts() {
+        let accounts = [cardAccount("a", .claimed), cardAccount("b", .ready, progress: 1)]
+        let selected = DropsMinerSummary(accounts: accounts, selectedAccountID: "a")
+        XCTAssertTrue(selected.isComplete)
+        XCTAssertEqual(selected.completionText, "Completed")
+        XCTAssertFalse(DropsMinerSummary(accounts: accounts, selectedAccountID: nil).isComplete)
+        XCTAssertFalse(DropsMinerSummary(accounts: accounts, selectedAccountID: "missing").isComplete)
+        XCTAssertFalse(DropsMinerSummary(accounts: [], selectedAccountID: nil).isComplete)
+        let all = DropsMinerSummary(accounts: [accounts[0], cardAccount("b", .claimed)], selectedAccountID: nil)
+        XCTAssertTrue(all.isComplete)
+        XCTAssertEqual(all.completionText, "All 2 completed")
+    }
+
+    func testCardNeverCollapsesAClaimThatStillNeedsLinkingOrAuthentication() {
+        for status in [AccountMiningStatus.claimedUnlinked, .blocked, .needsAuth] {
+            let summary = DropsMinerSummary(
+                accounts: [cardAccount("done", .claimed), cardAccount("attention", status, progress: 1)],
+                selectedAccountID: nil
+            )
+            XCTAssertFalse(summary.isComplete)
+            XCTAssertEqual(summary.completionText, "1 of 2 completed")
+            XCTAssertEqual(summary.visibleAccounts.first?.accountId, "attention")
+        }
+    }
+
+    func testCardLimitsInlineRowsWithoutLosingInspectorAccountsOrMiscountingCompletions() {
+        let accounts = (1...7).map { cardAccount("miner-\($0)", .claimed) } + [cardAccount("watching", .mining)]
+        let summary = DropsMinerSummary(accounts: accounts, selectedAccountID: nil)
+        XCTAssertEqual(summary.visibleAccounts.first?.accountId, "watching")
+        XCTAssertEqual(summary.visibleAccounts.count, 6)
+        XCTAssertEqual(summary.hiddenCount, 2)
+        XCTAssertEqual(summary.accounts.count, 8)
+        XCTAssertEqual(summary.completionText, "7 of 8 completed")
+    }
+
+    func testRewardTileDurationsUseHoursAndMinutes() {
+        XCTAssertEqual(BeautifulRewardCard.duration(minutes: 30), "30m")
+        XCTAssertEqual(BeautifulRewardCard.duration(minutes: 60), "1h")
+        XCTAssertEqual(BeautifulRewardCard.duration(minutes: 150), "2h 30m")
+    }
+
     func testGroupedDropsMergeClaimStateFromLaterDuplicateCampaign() throws {
         let rewards = dropsCardDisplayRewards(
             from: [

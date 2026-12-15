@@ -35,6 +35,22 @@ public enum DropFilter: String, CaseIterable, Identifiable, Hashable, Codable {
     }
 }
 
+/// Each campaign contributes once to All, even when several chips match it.
+struct DropsFilterCounts {
+    private(set) var total = 0
+    private var counts: [DropFilter: Int] = [:]
+
+    subscript(filter: DropFilter) -> Int { counts[filter, default: 0] }
+
+    mutating func record(_ filters: Set<DropFilter>) {
+        guard !filters.isEmpty else { return }
+        total += 1
+        for filter in filters {
+            counts[filter, default: 0] += 1
+        }
+    }
+}
+
 /// Drops-filter rules that must remain independent of the miner scheduler.
 /// An unlinked campaign remains actionable in Drops because linking the game
 /// account is a setup task, even when an explicit priority lets mining proceed.
@@ -83,30 +99,64 @@ enum DropsCampaignFilterRules {
             || PriorityGameMatcher(priorityGameNames).matches(gameId: campaign.gameId ?? "", gameName: campaign.gameName)
     }
 
-    static func matchesNeedsSetup(_ campaign: CampaignViewData, now: Date) -> Bool {
-        guard campaign.startDate <= now,
-              !campaign.isExpired(now: now),
-              campaign.endDate > now,
-              !campaign.isCompleted,
-              campaign.hasObtainableRewards
-        else {
-            return false
+    /// Classify each campaign before grouping by game. A merged reward can
+    /// reach 100% as soon as one miner earns one tier.
+    static func filters(
+        for campaign: CampaignViewData,
+        selectedAccountId: String? = nil,
+        isPrioritised: Bool = false,
+        now: Date
+    ) -> Set<DropFilter> {
+        let curated = campaign.relevance != .irrelevant
+        if campaign.isExpired(now: now) { return curated ? [.ended] : [] }
+
+        var result: Set<DropFilter> = isPrioritised ? [.prioritised] : []
+        if campaign.startDate > now {
+            if curated || isPrioritised { result.insert(.upcoming) }
+            return result
         }
 
-        return campaign.accountStates.contains {
-            $0.miningStatus == .needsAuth || $0.miningStatus == .blocked
+        let accounts = campaign.accountStates.filter {
+            selectedAccountId == nil || $0.accountId == selectedAccountId
         }
+        // Older snapshots have only inventory. A selected live miner can
+        // also arrive before its row, in which case ignore other miners.
+        let completed = campaign.accountStates.isEmpty
+            ? campaign.isCompleted
+            : !accounts.isEmpty && accounts.allSatisfy { $0.miningStatus == .claimed }
+        if completed {
+            result.insert(.completed)
+            return result
+        }
+
+        // Public, unlinked games can be outside the curated feed. They still
+        // belong in Needs Setup, including claims awaiting a game link.
+        if accounts.contains(where: { needsSetup($0, in: campaign) }) {
+            result.insert(.needsSetup)
+        }
+        if (curated || isPrioritised) && (accounts.isEmpty || accounts.contains(where: {
+            $0.miningStatus == .mining || $0.miningStatus == .ready || $0.miningStatus == .idle
+        })) {
+            result.insert(.active)
+        }
+        return result
     }
 
-    /// Public unlinked campaigns are intentionally `.irrelevant` to the normal
-    /// curated feed. Preserve them when Needs Setup is selected so the filter
-    /// can surface the account-link work it exists to show.
-    static func preservesCampaignOutsideCuratedFeed(
-        _ campaign: CampaignViewData,
-        selectedFilters: Set<DropFilter>,
-        now: Date
-    ) -> Bool {
-        selectedFilters.contains(.needsSetup) && matchesNeedsSetup(campaign, now: now)
+    private static func needsSetup(_ account: AccountState, in campaign: CampaignViewData) -> Bool {
+        switch account.miningStatus {
+        case .claimedUnlinked, .needsAuth:
+            return true
+        case .blocked:
+            // Global claim counts include other miners. Check this miner's
+            // rewards before deciding that nothing remains to be earned.
+            if campaign.drops.isEmpty { return account.claimedDropCount < campaign.totalDrops }
+            return campaign.drops.contains {
+                let drop = $0.projected(forAccountID: account.accountId)
+                return !drop.isClaimed && (!drop.isSubscriptionRequired || drop.currentMinutes > 0)
+            }
+        default:
+            return false
+        }
     }
 
     private static func normalizedID(_ value: String?) -> String {
