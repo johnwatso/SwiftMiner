@@ -26,13 +26,17 @@
 <body>
   <main>
     <h1>SwiftMiner 1.46.8</h1>
-    <p class="meta">Version 1.46.8 &middot; Build 2026121613 &middot; Updated 16 December 2026</p>
+    <p class="meta">Version 1.46.8 &middot; Build 2026121700 &middot; Updated 17 December 2026</p>
     <p class="intro">SwiftMiner 1.46.8 makes miners easier to manage in smaller windows and adds colour and counts to Drops filters.</p>
 
     <section>
       <h2>Safer account connections</h2>
       <ul>
-        <li>Friend invitations now require a code from a separate call with the host. Enter that code on the setup page and again on Twitch. The link contains no code or sender name.</li>
+        <li>In Settings, Integrations shows SwiftBot’s icon and connection status. Select SwiftBot to manage pairing or check the connection. Discord notification choices stay on the main tab.</li>
+        <li>Create a single-use link in Requests to invite a friend. The link expires after 30 minutes. Review their Twitch name before they connect.</li>
+        <li>The dashboard fills your window and keeps navigation in place as you switch miners or open Drops. The pickaxe animation appears only on slower loads. The dashboard opens as soon as it’s ready.</li>
+        <li>The Web Dashboard puts campaign artwork, progress and the next reward together. Hosts can switch miners in the sidebar, and friends get a simpler view of their own miner on desktop and phone.</li>
+        <li>The dashboard keeps exclusions with the correct miner, shows stalled miners consistently and lets you retry interrupted setup, refreshes and sign-out.</li>
         <li>SwiftMiner keeps Host sign-in credentials out of web page scripts and warns you when Keychain cannot save a change.</li>
         <li>Discord activation preserves existing account ownership. Safari query updates now accept results only during an update started in SwiftMiner.</li>
       </ul>
@@ -41,6 +45,7 @@
     <section>
       <h2>Managing your miners</h2>
       <ul>
+        <li>Look for the silver pickaxe and amethyst on your Mac, in the Web Dashboard, in Safari and on the SwiftMiner website.</li>
         <li>Overview refreshes campaigns and inventory without restarting miners. In Drops, a rotating arrow beside search shows when campaigns are refreshing without moving the list. To restart them, choose Restart All Miners from the Miner Actions menu and confirm.</li>
         <li>In smaller windows, Miners keeps names, priorities and progress readable. A picker replaces the account list when space is tight, and filters wrap in Drops and Activity Log.</li>
         <li>Clearing activity now asks for confirmation and explains that it removes all miners’ history, including archived logs and filtered entries.</li>

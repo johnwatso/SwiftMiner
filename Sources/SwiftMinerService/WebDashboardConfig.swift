@@ -79,13 +79,14 @@ public struct WebDashboardConfig: Sendable {
     /// recovered from the one-time `state` — so only one redirect URL needs to
     /// be registered with Discord and Twitch.
     public static let callbackPath = "/oauth/callback"
+    public static let invitePath = "/invite"
     public static let loginPath = "/login"
     public static let logoutPath = "/logout"
     public static let appPath = "/app"
     public static let rootPath = "/"
 
     public static let publicPrefixes = ["/oauth", "/me", loginPath, logoutPath, appPath]
-    public static let publicExactPaths: Set<String> = [rootPath, "/favicon.ico"]
+    public static let publicExactPaths: Set<String> = [rootPath, invitePath, "/favicon.ico"]
 
     public static let sessionCookieName = "__Host-sm_session"
     public static let localSessionCookieName = "sm_session"

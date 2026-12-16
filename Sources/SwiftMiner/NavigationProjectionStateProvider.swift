@@ -356,6 +356,8 @@ final class NavigationProjectionStateProvider: ProjectionStateProvider, @uncheck
         let totalRequired = aggregate?.requiredMinutes ?? 0
         let totalCurrent = aggregate?.currentMinutes ?? 0
         let pct = aggregate?.percent ?? 0
+        // The host's campaign list can belong to another Twitch account.
+        let next = campaign.earnableDrops.first
         return DiscordUserProjection.ActiveCampaign(
             campaignId: campaign.id,
             game: campaign.game.name,
@@ -368,7 +370,11 @@ final class NavigationProjectionStateProvider: ProjectionStateProvider, @uncheck
             endsAt: campaign.endDate,
             boxArtURL: campaign.game.boxArtURL?.absoluteString,
             currentChannelName: currentChannelName,
-            currentChannelId: currentChannelId
+            currentChannelId: currentChannelId,
+            campaignName: campaign.name,
+            nextDropName: next.map { $0.name.isEmpty ? ($0.reward?.name ?? "") : $0.name },
+            nextDropImageURL: WebCampaignReward.artworkURL(next?.imageURL)
+                ?? WebCampaignReward.artworkURL(next?.reward?.imageURL)
         )
     }
 

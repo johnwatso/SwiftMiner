@@ -35,28 +35,9 @@ extension WebDashboardAssets {
     var accountRemovalNotice = '';
     const pendingExclusions = new Set();
     let OPERATOR_MINERS = [];
-    let OPERATOR_STATE = { selectedMinerId: null };
+    let OPERATOR_STATE = { host: false, selectedMinerId: null };
 
     \(routingJS)
-
-    function startLoadingCopy() {
-      const target = $('loading-copy');
-      if (!target) return;
-      const lines = [
-        'Checking miner link',
-        'Syncing campaign state',
-        'Reading drop progress',
-        'Finding the next best stream',
-        'Polishing the control room'
-      ];
-      let idx = 0;
-      window.setInterval(() => {
-        const live = $('loading-copy');
-        if (!live) return;
-        idx = (idx + 1) % lines.length;
-        live.textContent = lines[idx];
-      }, 1800);
-    }
 
     async function api(path, opts = {}) {
       const timeoutMs = opts.timeoutMs || 15000;
@@ -132,7 +113,11 @@ extension WebDashboardAssets {
     function boxart(name, w = 144, h = 192) {
       return 'https://static-cdn.jtvnw.net/ttv-boxart/' + encodeURIComponent(name) + '-' + w + 'x' + h + '.jpg';
     }
-    function hideOnError(img) { img.addEventListener('error', () => img.removeAttribute('src')); }
+    function hideOnError(img) {
+      const hide = () => img.removeAttribute('src');
+      img.addEventListener('error', hide);
+      if (img.hasAttribute('src') && img.complete && !img.naturalWidth) hide();
+    }
     function pillClass(state) {
       if (state === 'active') return 'active';
       if (state === 'blocked' || state === 'notConfigured') return 'blocked';
@@ -267,17 +252,15 @@ extension WebDashboardAssets {
       `;
     }
 
-    /// Reward-bearing detail for the campaign in progress. `ActiveCampaign`
-    /// only carries the game, so the campaign's own name comes from the
-    /// campaign list when it has loaded and is skipped when it has not.
-    function activeCampaignTitle(p) {
-      const c = p.activeCampaign;
-      if (!c) return '';
-      const match = CAMPAIGNS.find(item => String(item.campaignId || '') === String(c.campaignId || ''));
-      const name = match && match.campaignName;
-      return name && String(name).toLowerCase() !== String(c.game).toLowerCase()
-        ? `${esc(c.game)} — ${esc(name)}`
-        : esc(c.game);
+    function activeCampaignSubtitle(c) {
+      const name = c.campaignName || CAMPAIGNS.find(item => item.campaignId === c.campaignId)?.campaignName;
+      const campaign = name && name.toLowerCase() !== c.game.toLowerCase() ? name : '';
+      return [campaign, c.currentChannelName ? 'Watching ' + c.currentChannelName : ''].filter(Boolean).join(' · ');
+    }
+
+    function rewardArt(url) {
+      if (typeof url !== 'string' || !url.toLowerCase().startsWith('https://')) return '';
+      return `<img alt="" referrerpolicy="no-referrer" data-reward-art="${esc(url)}">`;
     }
 
     /// "34 min remaining" when the campaign is measured in minutes, and the raw
@@ -362,31 +345,29 @@ extension WebDashboardAssets {
         const pr = c.progress || {};
         const pct = Math.max(0, Math.min(100, Number(pr.pct || 0)));
         const done = pct >= 100;
-        const channel = c.currentChannelName ? `Watching ${esc(c.currentChannelName)}` : '';
         const ends = endsInPhrase(c.endsAt);
         const next = upNextDecision(p);
-        const then = next.kind === 'campaign' ? `<div class="state-detail">Then: ${esc(next.campaign.game)}</div>` : '';
+        const subtitle = activeCampaignSubtitle(c);
+        const reward = !done && c.nextDropName;
         return `${open}
-          <div class="state-head">
-            <span class="state-eyebrow live">Currently mining</span>
-            ${refresh}
-          </div>
-          <div class="state-feature" data-campaign-id="${esc(c.campaignId || '')}">
+          <div class="state-feature mining-feature" data-campaign-id="${esc(c.campaignId || '')}">
             <img class="state-art" alt="" data-game="${esc(c.game)}" data-art="${esc(c.boxArtURL || '')}">
             <div class="state-feature-copy">
-              <div class="state-title">${activeCampaignTitle(p)}</div>
-              <div class="state-bar-row">
-                <div class="bar"><i style="width:${pct}%${done ? ';background:linear-gradient(90deg, var(--green), #30d158);box-shadow:0 0 12px rgba(52,199,89,0.45);' : ''}"></i></div>
-                <span class="state-pct${done ? ' done' : ''}">${pct}%</span>
-              </div>
+              <div class="state-head"><span class="state-eyebrow live">Mining</span>${refresh}</div>
+              <div class="state-title">${esc(c.game)}</div>
+              ${subtitle ? `<div class="state-detail">${esc(subtitle)}</div>` : ''}
+            </div>
+            <div class="campaign-progress">
               <div class="state-meta">
-                <div>
-                  <div class="state-progress${done ? ' done' : ''}">${esc(progressSummary(pr))}</div>
-                  ${ends ? `<div class="state-detail">${esc(ends)}</div>` : ''}
-                  ${then}
-                </div>
-                ${channel ? `<span class="state-watching">${channel}</span>` : ''}
+                <span class="state-pct${done ? ' done' : ''}">${pct}%</span>
+                <span class="state-progress${done ? ' done' : ''}">${esc(progressSummary(pr))}</span>
               </div>
+              <div class="bar" role="progressbar" aria-label="Campaign progress" aria-valuenow="${pct}"><i style="width:${pct}%"></i></div>
+              <div class="state-reward">
+                ${reward ? `${rewardArt(c.nextDropImageURL)}<span>Next drop</span><strong>${esc(reward)}</strong>` : ''}
+                ${ends ? `<span class="campaign-end">${esc(ends)}</span>` : ''}
+              </div>
+              ${next.kind === 'campaign' ? `<div class="state-detail">Up next · ${esc(next.campaign.game)}</div>` : ''}
             </div>
           </div>
         </section>`;
@@ -440,9 +421,7 @@ extension WebDashboardAssets {
         </section>`;
       }
 
-      // Nothing to mine and nothing waiting: status information rather than a
-      // feature section, so it is one slim strip — headline, one line of
-      // detail, and the way back to a fresh reading.
+      // Keep the idle summary compact within the same space as active mining.
       const checked = agoText(
         (p.diagnostics && (p.diagnostics.lastCampaignRefreshAt || p.diagnostics.lastSuccessfulPollAt)) || ''
       );
@@ -495,9 +474,10 @@ extension WebDashboardAssets {
         const needs = attention === 1 ? 'needs' : 'need';
         return `${attention} of ${total} ${miners} ${needs} attention`;
       }
+      if (total === 1) return active ? '1 miner active' : '1 miner waiting';
       if (active === total) return `All ${total} ${miners} operational`;
       if (active > 0) return `${active} of ${total} ${miners} mining, ${idle} waiting`;
-      return `All ${total} ${miners} up to date, none mining right now`;
+      return `${total} ${miners} idle or waiting`;
     }
 
     // The app's miner list leads with the nickname and keeps the Twitch login
@@ -524,9 +504,9 @@ extension WebDashboardAssets {
       const acc = p.account || {};
       const twitchIcon = `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M11.571 4.714h1.715v5.143h-1.715Zm4.715 0H18v5.143h-1.714ZM6 0 1.714 4.286V19.714H6.857V24l4.286-4.286h3.428L22.286 12V0Zm14.571 11.143-3.428 3.428h-3.429l-3 3v-3H6.857V1.714h13.714ZM11.571 4.714h1.715v5.143h-1.715Zm4.715 0H18v5.143h-1.714Z"/></svg>`;
       const profileImageURL = accountProfileImageURL(acc);
-      const twitchAvatar = profileImageURL
+      const twitchAvatar = twitchIcon + (profileImageURL
         ? `<img src="${esc(profileImageURL)}" alt="" referrerpolicy="no-referrer">`
-        : twitchIcon;
+        : '');
       // A row rather than a centred portrait: the account still leads the page,
       // but the status card now starts within the first screen.
       return `
@@ -537,6 +517,7 @@ extension WebDashboardAssets {
             ${accountSecondaryName(acc) ? `<p class="miner-handle">${esc(accountSecondaryName(acc))}${twitchIcon}</p>` : ''}
             <p class="miner-linked${acc.twitchAccountId ? '' : ' unlinked'}">${acc.twitchAccountId ? 'Twitch connected' : 'Twitch not connected'}</p>
           </div>
+          ${OPERATOR_MINERS.length ? '<button type="button" id="switchminer" aria-label="Switch miner" title="All miners"><!-- @license lucide-static v0.460.0 - ISC --> <svg aria-hidden="true" class="lucide lucide-chevrons-up-down" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" > <path d="m7 15 5 5 5-5" /> <path d="m7 9 5-5 5 5" /> </svg></button>' : ''}
         </section>
       `;
     }
@@ -549,7 +530,7 @@ extension WebDashboardAssets {
       PROJ = p;
       notificationModalOpen = false;
       setNotificationsButton(false);
-      setNavBack('');
+      clearMinerNavigation();
       $('app').innerHTML = setupHTML(SESSION);
       wireAccess();
     }
@@ -747,7 +728,7 @@ extension WebDashboardAssets {
       const state = LINK_WARNINGS.get(String(accountId || ''));
       if (!state) return '<p class="notification-note">Loading hidden reminders…</p>';
       const list = state.suppressed || [];
-      if (!list.length) return '<p class="notification-note">No hidden reminders. Games you snooze or dismiss from the account-link banner appear here.</p>';
+      if (!list.length) return '<p class="notification-note">You haven’t snoozed or dismissed any reminders to link a game account.</p>';
       const describe = s => {
         if (s.kind === 'game') return "Hidden for this game";
         if (s.kind === 'campaign') return 'Hidden until a new campaign starts';
@@ -887,7 +868,7 @@ extension WebDashboardAssets {
 
     function priorityFollowSwitch(p) {
       const following = prioritySourceOf(p) === 'global';
-      return `<div class="priority-follow"><div><span id="priorityfollowlabel">Follow shared priorities</span><p>${following ? 'Uses the shared game list.' : 'Mines any eligible campaign.'}</p></div><button class="priority-switch" id="followsharedpriorities" type="button" role="switch" aria-checked="${following}" aria-labelledby="priorityfollowlabel"><span aria-hidden="true"></span></button></div><p class="savemsg" id="prioritysavemsg" role="status"></p>`;
+      return `<div class="priority-follow"><div><span id="priorityfollowlabel">Follow shared priorities</span>${following ? '' : '<p>Mines any eligible campaign.</p>'}</div><button class="priority-switch" id="followsharedpriorities" type="button" role="switch" aria-checked="${following}" aria-labelledby="priorityfollowlabel"><span aria-hidden="true"></span></button></div><p class="savemsg" id="prioritysavemsg" role="status"></p>`;
     }
 
     /// The games this miner's configuration actually queues, so the preview
@@ -939,7 +920,7 @@ extension WebDashboardAssets {
       const games = priorityPreviewGames(p);
       if (!games.length) return '<div class="empty-activity">No priority games selected.</div>';
       const tiles = games.slice(0, PRIORITY_PREVIEW_LIMIT).map((g, i) =>
-        `<figure><img alt="" data-game="${esc(priorityLabel(p, g))}"${priorityFamily(p, g) ? ' data-family="1"' : ''} data-art="${esc(priorityArtworkURL(p, g))}"><figcaption>${i + 1}. ${esc(priorityLabel(p, g))}</figcaption></figure>`
+        `<figure><span class="priority-rank">${i + 1}</span><img alt="" data-game="${esc(priorityLabel(p, g))}"${priorityFamily(p, g) ? ' data-family="1"' : ''} data-art="${esc(priorityArtworkURL(p, g))}"><figcaption>${esc(priorityLabel(p, g))}</figcaption></figure>`
       ).join('');
       const extra = Math.max(0, games.length - PRIORITY_PREVIEW_LIMIT);
       const source = prioritySourceOf(p);
@@ -1027,7 +1008,7 @@ extension WebDashboardAssets {
     function closeGlobalPrioritiesModal() {
       globalPrioritiesModalOpen = false;
       render(PROJ);
-      $('viewglobalpriorities')?.focus();
+      $('viewglobalpriorities')?.focus({ preventScroll: true });
     }
 
     function wireGlobalPrioritiesModal() {
@@ -1060,11 +1041,8 @@ extension WebDashboardAssets {
         ? `${games.length} ${games.length === 1 ? 'game' : 'games'} excluded`
         : 'No games excluded for this miner.';
       return `<div class="priority-exclusions">
-        <div class="priority-exclusions-head">
-          <span class="priority-personal-label">Excluded games</span>
-          ${canEdit ? '<button class="text-action" id="manageexclusions" type="button">Manage</button>' : '<span class="muted">Read only</span>'}
-        </div>
-        <div class="priority-exclusions-detail" title="${esc(games.join(', '))}">${esc(summary)}</div>
+        <span title="${esc(games.join(', '))}">${summary}</span>
+        ${canEdit ? '<button class="text-action" id="manageexclusions" type="button">Manage</button>' : '<span class="muted">Read only</span>'}
       </div>`;
     }
 
@@ -1073,31 +1051,16 @@ extension WebDashboardAssets {
     /// cards describing one decision.
     function prioritiesCard(p) {
       const source = prioritySourceOf(p);
-      // Both positions of the switch share one layout so flipping it doesn't
-      // reflow the page: a one-line explainer, the art strip, exclusions, a footer.
       const following = source === 'global';
-      const explainer = following
-        ? 'Your next games, in shared priority order.'
-        : 'Games this miner has earned drops in.';
-      const preview = priorityPreview(p);
-      const viewLink = `
-        <div class="section-foot">
-          <button class="text-action" id="viewglobalpriorities" type="button">${following ? 'View all priorities →' : 'View all mined games →'}</button>
-        </div>`;
+      const title = following ? 'View all priorities →' : 'View all mined games →';
       return `<section class="card section-card priorities-card" id="route-priorities" aria-label="Priorities">
         <div class="section-head">
-          <span class="section-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"></path></svg>
-          </span>
-          <div class="section-title"><h3>Priorities</h3></div>
+          <div class="section-title"><h3>${following ? 'Priorities' : 'Mined games'}</h3></div>
+          <button class="text-action" id="viewglobalpriorities" type="button" aria-label="${title}">View all →</button>
         </div>
         ${priorityFollowSwitch(p)}
-        <div class="priorities-body">
-          <p class="priorities-explainer">${explainer}</p>
-          ${preview}
-        </div>
+        ${priorityPreview(p)}
         ${exclusionsRow(p)}
-        ${viewLink}
       </section>`;
     }
 
@@ -1108,7 +1071,7 @@ extension WebDashboardAssets {
       return `<div class="modal-backdrop" id="notificationsmodal" data-notification-account="${esc(accountId)}">
         <section class="modal-card notification-modal" role="dialog" aria-modal="true" aria-labelledby="notificationstitle" tabindex="-1">
           <div class="modal-header">
-            <div class="copy"><div class="modal-title" id="notificationstitle">Notification settings</div><div class="modal-subtitle">Choose which Discord direct messages this miner sends you.</div></div>
+            <div class="copy"><div class="modal-title" id="notificationstitle">Notification settings</div><div class="modal-subtitle">Choose when SwiftMiner sends you a direct message on Discord.</div></div>
             <button class="modal-close" id="closenotifications" type="button" aria-label="Close notification settings"><!-- @license lucide-static v0.460.0 - ISC --><svg class="lucide lucide-x" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg></button>
           </div>
           <div id="notificationsbody" class="notification-body">${settings ? notificationSettingsForm(accountId, settings) : '<p class="muted">Loading notification preferences…</p>'}</div>
@@ -1128,13 +1091,15 @@ extension WebDashboardAssets {
       return `<div class="notification-settings" data-notification-form="${esc(accountId)}">
         ${s.discordAvailable ? '' : '<p class="notification-note">Alerts are sent as Discord direct messages, which need a linked Discord account and SwiftBot. Your choices are kept for when that is set up.</p>'}
         ${eventRow('campaignClaimed', 'Campaign complete', 'Every reward in a campaign has been claimed.')}
-        ${eventRow('accountLinking', 'Game account linking needed', 'A priority game needs its game account linked on Twitch before drops can be earned or delivered.')}
+        ${eventRow('accountLinking', 'Account linking required', 'You need to link a game account to Twitch to receive drops for a priority game.')}
         ${eventRow('campaignDetected', 'Priority campaign found', 'A new campaign matches your priority games.')}
         ${eventRow('signInRequired', 'Sign-in required', 'Mining pauses until you sign in again. Always sent.', true)}
-        <p class="notification-message" data-notification-message role="status"></p>
-        <div class="notification-actions"><button class="btn-primary notification-save" type="button" data-notification-save><!-- @license lucide-static v0.460.0 - ISC --><svg class="lucide lucide-save" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" /><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7" /><path d="M7 3v4a1 1 0 0 0 1 1h7" /></svg><span>Save</span></button></div>
+        <div class="notification-actions">
+          <p class="notification-message" data-notification-message role="status"></p>
+          <button class="btn-primary notification-save" type="button" data-notification-save>Save changes</button>
+        </div>
         <section class="suppressed-reminders" aria-labelledby="suppressedtitle">
-          <h4 id="suppressedtitle">Hidden account-link reminders</h4>
+          <h4 id="suppressedtitle">Hidden reminders</h4>
           <div id="suppressedreminders" data-account-id="${esc(accountId)}">${suppressedRemindersHTML(accountId)}</div>
         </section>
       </div>`;
@@ -1233,7 +1198,7 @@ extension WebDashboardAssets {
     function closeExclusionsModal() {
       exclusionsModalOpen = false;
       render(PROJ);
-      $('manageexclusions')?.focus();
+      $('manageexclusions')?.focus({ preventScroll: true });
     }
 
     function wireExclusions() {
@@ -1381,7 +1346,7 @@ extension WebDashboardAssets {
       campaignsModalOpen = false;
       campaignsModalFocusId = null;
       render(PROJ);
-      $('viewcampaigns')?.focus();
+      $('viewcampaigns')?.focus({ preventScroll: true });
     }
 
     function wireCampaignsModal() {
@@ -1499,7 +1464,7 @@ extension WebDashboardAssets {
         <img class="completed-art" alt="" loading="lazy" data-game="${esc(c.game)}" data-art="${esc(c.boxArtURL || '')}">
         <div class="completed-copy">
           <h3 class="completed-title">${completedTitle(c)}</h3>
-          <div class="completed-when">${claimed} / ${total} rewards claimed${timing ? ' · ' + esc(timing) : ''}</div>
+          <div class="completed-when">${claimed} / ${total} ${total === 1 ? 'reward' : 'rewards'} claimed${timing ? ' · ' + esc(timing) : ''}</div>
         </div>
         <span class="completion-state${complete ? ' is-complete' : ''}">${complete ? `<svg class="completion-check" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg>Completed` : 'Partially claimed'}</span>
         ${completedRewards(c)}
@@ -1522,7 +1487,7 @@ extension WebDashboardAssets {
       completedDropsPage = 0;
       render(PROJ);
       const selected = document.querySelector('[data-completed-filter="' + completedDropsFilter + '"]');
-      if (selected) selected.focus();
+      if (selected) selected.focus({ preventScroll: true });
     }
 
     /// Completions for the games this miner is actually prioritising — the same
@@ -1556,8 +1521,18 @@ extension WebDashboardAssets {
       const view = completedDropsView(p);
       const recents = view.rows;
       const dropsThisWeek = Number(p.dropsClaimedThisWeek || 0);
-      const shown = recents.slice(0, 4);
-      const rows = shown.map(completedRow).join('');
+      const rows = recents.slice(0, 4).map(c => {
+        const claimed = (c.rewards || []).filter(r => r.isClaimed);
+        const reward = claimed.length === 1 ? claimed[0] : null;
+        const art = reward && rewardArt(reward.imageURL);
+        const count = Number(c.claimedDrops || 0) + ' / ' + Number(c.totalDrops || 0) + ' claimed';
+        return `<article class="recent-drop">
+          ${art || `<img alt="" data-game="${esc(c.game)}" data-art="${esc(c.boxArtURL || '')}">`}
+          <div><strong>${reward?.name ? esc(reward.name) : completedTitle(c)}</strong>
+            <small>${reward?.name ? esc(c.game) + ' · ' : ''}${count}</small></div>
+          <small>${esc(agoText(c.completedAt))}</small>
+        </article>`;
+      }).join('');
       const countLabel = `${dropsThisWeek} ${dropsThisWeek === 1 ? 'drop' : 'drops'} this week`;
       const countTitle = `${dropsThisWeek} ${dropsThisWeek === 1 ? 'drop' : 'drops'} claimed this week`;
       const emptyCopy = view.prioritiesOnly
@@ -1566,14 +1541,12 @@ extension WebDashboardAssets {
       const empty = rows ? '' : `<div class="empty-activity">${emptyCopy}</div>`;
       return `<section class="card section-card" id="route-drops" aria-label="Recent completed drops">
         <div class="section-head">
-          <span class="section-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="m9 12 2 2 4-4"></path></svg>
-          </span>
-          <div class="section-title"><h3>Completed Drops</h3><p class="section-subtitle" title="${esc(countTitle)}">${esc(countLabel)}</p></div>
-          ${view.filterable ? completedDropsChooser(view) : ''}
+          <div class="section-title"><h3>Recent drops</h3></div>
+          <button class="text-action" id="viewalldrops" type="button" aria-label="View all completed drops">View all →</button>
         </div>
-        <div class="completed-list">${rows || empty}</div>
-        <div class="section-foot"><button class="text-action" id="viewalldrops" type="button">View all completed drops →</button></div>
+        ${view.filterable ? completedDropsChooser(view) : ''}
+        <div class="recent-list">${rows || empty}</div>
+        <div class="weekly-count" title="${esc(countTitle)}"><!-- @license lucide-static v0.460.0 - ISC --> <svg aria-hidden="true" class="lucide lucide-gift" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" > <rect x="3" y="8" width="18" height="4" rx="1" /> <path d="M12 8v13" /> <path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7" /> <path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5" /> </svg>${esc(countLabel)}</div>
       </section>`;
     }
 
@@ -1585,7 +1558,7 @@ extension WebDashboardAssets {
       return `<section class="drops-page" id="route-drops" aria-labelledby="completed-title">
         <div class="drops-page-heading"><div><p class="eyebrow">Your rewards</p><h2 id="completed-title" tabindex="-1">Completed Drops</h2><p class="muted">Campaign rewards claimed by this miner.</p></div>
         ${view.filterable ? completedDropsChooser(view) : ''}</div>
-        <div class="weekly-summary card"><span class="section-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg></span><div><span class="muted">This week</span><strong>${Number(p.dropsClaimedThisWeek || 0)} drops claimed</strong><span class="muted">Across all games</span></div></div>
+        <div class="weekly-summary card"><span class="section-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg></span><div><span class="muted">This week</span><strong>${Number(p.dropsClaimedThisWeek || 0)} ${Number(p.dropsClaimedThisWeek) === 1 ? 'drop' : 'drops'} claimed</strong><span class="muted">Across all games</span></div></div>
         <div class="card completed-list">${rows || `<div class="empty-activity">${view.prioritiesOnly ? 'No priority games completed yet.' : 'No campaign rewards to show yet.'}</div>`}</div>
         <p class="history-retention muted">Only campaigns currently retained by SwiftMiner are shown.</p>
         ${pages > 1 ? `<nav class="history-pagination" aria-label="Campaign history pages"><button class="btn-secondary" id="dropsprevious" ${completedDropsPage === 0 ? 'disabled' : ''}>Previous</button><span role="status">Page ${completedDropsPage + 1} of ${pages}</span><button class="btn-secondary" id="dropsnext" ${completedDropsPage === pages - 1 ? 'disabled' : ''}>Next</button></nav>` : ''}
@@ -1598,26 +1571,13 @@ extension WebDashboardAssets {
         button.addEventListener('click', () => setCompletedDropsFilter(button.dataset.completedFilter));
       });
       const open = $('viewalldrops');
-      if (open) open.addEventListener('click', () => {
-        completedDropsPage = 0;
-        setRoute({ name: 'drops', id: minerId(PROJ) });
-        render(PROJ);
-        $('completed-title').focus();
-        window.scrollTo({ top: 0 });
-      });
-      const back = $('backdashboard');
-      if (back) back.addEventListener('click', () => {
-        setRoute({ name: 'miner', id: minerId(PROJ) });
-        render(PROJ);
-        const trigger = $('viewalldrops');
-        if (trigger) trigger.focus();
-      });
+      if (open) open.addEventListener('click', () => openMinerPage('drops'));
       ['dropsprevious', 'dropsnext'].forEach((id, index) => {
         const button = $(id);
         if (button) button.addEventListener('click', () => {
           completedDropsPage += index === 0 ? -1 : 1;
           render(PROJ);
-          $('completed-title').focus();
+          $('completed-title').focus({ preventScroll: true });
         });
       });
     }
@@ -1772,15 +1732,17 @@ extension WebDashboardAssets {
       includeGlobalPriorities = prioritySource !== 'personal';
       const isDropsPage = ROUTE.name === 'drops';
       const checked = agoText((p.diagnostics && (p.diagnostics.lastCampaignRefreshAt || p.diagnostics.lastSuccessfulPollAt)) || '');
-      const dashboard = `<div class="account-status-header">${minerIdentity(p)}<div class="account-status-body">${minerStateCard(p)}${checked && (p.activeCampaign || ['offline', 'error', 'blocked', 'notConfigured', 'waiting'].includes(getStatusConfig(p).kind) || ['campaign', 'unranked'].includes(upNextDecision(p).kind)) ? `<p class="last-checked muted">Checked ${esc(checked)}</p>` : ''}</div></div>${p.account && p.account.twitchAccountId ? `<div id="linkwarnings" class="link-warnings-slot" data-account-id="${esc(p.account.twitchAccountId)}">${linkWarningsBanner(p.account.twitchAccountId)}</div>` : ''}<div class="dashboard-grid">${prioritiesCard(p)}${dropsCard(p)}</div>${issuesCard(p)}${subscriptionRequiredCard()}`;
-      $('app').innerHTML = `<main class="miner-detail">${isDropsPage ? completedDropsPageHTML(p) : dashboard}${notificationModalOpen ? notificationSettingsModal(p) : ''}${globalPrioritiesModalOpen ? globalPrioritiesModal(p) : ''}${campaignsModalOpen ? campaignsModal(p) : ''}${exclusionsModalOpen ? exclusionsModal(p) : ''}${accountRemovalModalOpen ? accountRemovalModal() : ''}</main>`;
+      const dashboard = `<div class="account-status-header">${minerIdentity(p)}<div class="account-status-body">${minerStateCard(p)}<p class="last-checked muted">${checked && (p.activeCampaign || ['offline', 'error', 'blocked', 'notConfigured', 'waiting'].includes(getStatusConfig(p).kind) || ['campaign', 'unranked'].includes(upNextDecision(p).kind)) ? `Checked ${esc(checked)}` : ''}</p></div></div>${p.account && p.account.twitchAccountId ? `<div id="linkwarnings" class="link-warnings-slot" data-account-id="${esc(p.account.twitchAccountId)}">${linkWarningsBanner(p.account.twitchAccountId)}</div>` : ''}<div class="dashboard-grid">${prioritiesCard(p)}${dropsCard(p)}</div>${issuesCard(p)}${subscriptionRequiredCard()}`;
+      $('app').innerHTML = `<main class="miner-detail">${isDropsPage ? minerIdentity(p) + completedDropsPageHTML(p) : dashboard}${notificationModalOpen ? notificationSettingsModal(p) : ''}${globalPrioritiesModalOpen ? globalPrioritiesModal(p) : ''}${campaignsModalOpen ? campaignsModal(p) : ''}${exclusionsModalOpen ? exclusionsModal(p) : ''}${accountRemovalModalOpen ? accountRemovalModal() : ''}</main>`;
       for (const id of ['removeaccount', 'backoverview']) {
         const old = $(id);
         if (old) old.remove();
       }
       $('accountmenu').insertAdjacentHTML('beforeend', accountRemovalMenuItem(p));
       $('accountmenu').insertAdjacentHTML('afterbegin', operatorBackMenuItem(p));
-      setNavBack(isDropsPage ? '<button class="detail-back" id="backdashboard" type="button">‹ Dashboard</button>' : '');
+      renderNavigation(isDropsPage ? 'drops' : 'overview');
+      const switcher = $('switchminer');
+      if (switcher) switcher.onclick = () => openHostPage('home');
       hydrateArt();
       wireOperatorBack();
       wireIssues();
@@ -1810,10 +1772,98 @@ extension WebDashboardAssets {
       applyRoute();
     }
 
-    /// "All Miners" belongs to the page chrome, not the content column.
-    function setNavBack(html) {
-      const slot = $('navback');
-      if (slot) slot.innerHTML = html || '';
+    // Only the operator projection contains a roster, even on a one-account host.
+    function renderNavigation(view) {
+      const listScroll = document.querySelector('.miner-list')?.scrollTop || 0;
+      const host = OPERATOR_STATE.host;
+      document.querySelector('.shell').dataset.layout = host ? 'host' : view === 'setup' ? 'setup' : 'single';
+      const nav = $('dashboardnav');
+      const roster = $('roster');
+      nav.replaceChildren();
+      roster.replaceChildren();
+      if (view === 'setup') return;
+
+      const current = name => view === name ? ' aria-current="page"' : '';
+      const pending = (SESSION.requests || []).filter(item => item.status === 'pending').length;
+      if (PROJ || OPERATOR_MINERS.length) {
+        nav.innerHTML = `<button type="button" id="backdashboard"${current('overview')}><!-- @license lucide-static v0.460.0 - ISC --> <svg aria-hidden="true" class="lucide lucide-panels-top-left" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" > <rect width="18" height="18" x="3" y="3" rx="2" /> <path d="M3 9h18" /> <path d="M9 21V9" /> </svg>Overview</button>
+          <button type="button" id="navdrops"${current('drops')}><!-- @license lucide-static v0.460.0 - ISC --> <svg aria-hidden="true" class="lucide lucide-gift" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" > <rect x="3" y="8" width="18" height="4" rx="1" /> <path d="M12 8v13" /> <path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7" /> <path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5" /> </svg>Drops</button>`;
+        $('backdashboard').onclick = () => openMinerPage('miner');
+        $('navdrops').onclick = () => openMinerPage('drops');
+      }
+      if (!host) return;
+      if (PROJ) OPERATOR_STATE.selectedMinerId = minerId(PROJ);
+      if (!OPERATOR_MINERS.length) {
+        nav.innerHTML = `<button type="button" id="navfleet"${current('fleet')}>All miners</button>`;
+        $('navfleet').onclick = () => openHostPage('home');
+      }
+      nav.insertAdjacentHTML('beforeend', `<button type="button" id="navrequests"${current('requests')}><!-- @license lucide-static v0.460.0 - ISC --> <svg aria-hidden="true" class="lucide lucide-inbox" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" > <polyline points="22 12 16 12 14 15 10 15 8 12 2 12" /> <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" /> </svg>Requests${pending ? `<span class="request-count">${pending}</span>` : ''}</button>`);
+      $('navrequests').onclick = () => openHostPage('requests');
+      roster.innerHTML = `<button type="button" id="allminers"${current('fleet')}>All miners <!-- @license lucide-static v0.460.0 - ISC --> <svg aria-hidden="true" class="lucide lucide-chevron-right" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" > <path d="m9 18 6-6-6-6" /> </svg></button>
+        <div class="miner-list">${OPERATOR_MINERS.map(miner => {
+          const id = minerId(miner);
+          const account = miner.account || {};
+          const name = accountDisplayName(account) || 'Account';
+          const profile = accountProfileImageURL(account);
+          const cfg = getStatusConfig(miner);
+          const mining = cfg.kind === 'mining' && miner.activeCampaign;
+          const warning = ['blocked','offline','error','notConfigured'].includes(cfg.kind);
+          return `<button type="button" data-switch-miner="${esc(id)}"${PROJ && id === minerId(PROJ) ? ' aria-current="true"' : ''}>
+            <span class="roster-avatar">${esc(Array.from(name)[0].toUpperCase())}${profile ? `<img src="${esc(profile)}" alt="" referrerpolicy="no-referrer">` : ''}</span>
+            <span class="roster-copy"><strong>${esc(name)}</strong><small>${esc(mining ? mining.game : cfg.headline)}</small></span>
+            ${warning ? '<!-- @license lucide-static v0.460.0 - ISC --> <svg aria-hidden="true" class="lucide lucide-triangle-alert" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" > <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" /> </svg>' : `<span class="miner-dot${mining ? ' live' : ''}" title="${esc(cfg.headline)}"></span>`}
+          </button>`;
+        }).join('')}</div>`;
+      $('allminers').onclick = () => openHostPage('home');
+      roster.querySelectorAll('[data-switch-miner]').forEach(button => {
+        button.onclick = () => showOperatorMiner(button.dataset.switchMiner);
+      });
+      roster.querySelectorAll('img').forEach(hideOnError);
+      roster.querySelector('.miner-list').scrollTop = listScroll;
+    }
+
+    function defaultMiner() {
+      return OPERATOR_MINERS.find(m => minerId(m) === OPERATOR_STATE.selectedMinerId)
+        || OPERATOR_MINERS.find(m => getStatusConfig(m).kind === 'mining') || OPERATOR_MINERS[0];
+    }
+
+    // The bare dashboard opens a miner. The explicit #/ route is the fleet.
+    // A missing deep link must never silently open another account.
+    function renderHostRoute() {
+      const explicit = (ROUTE.name === 'miner' || ROUTE.name === 'drops') && ROUTE.id;
+      const selected = explicit ? OPERATOR_MINERS.find(m => minerId(m) === ROUTE.id)
+        : ROUTE.name === 'requests' || (ROUTE.name === 'home' && location.hash) ? null : defaultMiner();
+      if (selected) render(selected);
+      else renderOverview(OPERATOR_MINERS);
+    }
+
+    function resetPageScroll() {
+      document.querySelector('.workspace').scrollTop = 0;
+      if (window.scrollY) window.scrollTo({ top: 0 });
+    }
+
+    function openMinerPage(name, p = PROJ || defaultMiner()) {
+      if (!p) return;
+      completedDropsPage = 0;
+      setRoute({ name, id: minerId(p) });
+      render(p);
+      resetPageScroll();
+      if (name === 'drops') $('completed-title').focus({ preventScroll: true });
+    }
+
+    function openHostPage(name) {
+      setRoute({ name });
+      renderHostRoute();
+      resetPageScroll();
+    }
+
+    function clearMinerNavigation() {
+      OPERATOR_STATE = { host: false, selectedMinerId: null };
+      OPERATOR_MINERS.length = 0;
+      setNotificationsButton(false);
+      for (const id of ['removeaccount', 'backoverview']) $(id)?.remove();
+      lastPayload = null;
+      renderNavigation('setup');
     }
 
     function showGameInitial(img) {
@@ -1826,6 +1876,7 @@ extension WebDashboardAssets {
     }
 
     function hydrateArt(root = document) {
+      root.querySelectorAll('.miner-avatar img, .operator-miner-avatar img').forEach(hideOnError);
       root.querySelectorAll('img[data-reward-art]').forEach(img => {
         hideOnError(img);
         img.src = img.dataset.rewardArt;
@@ -1842,6 +1893,15 @@ extension WebDashboardAssets {
           img.src = fallback;
           fallback = '';
         });
+        if (img.classList.contains('state-art')) {
+          img.addEventListener('load', () => {
+            const tint = document.createElement('img');
+            tint.alt = '';
+            tint.className = 'art-tint';
+            tint.src = img.currentSrc || img.src;
+            img.closest('.status-card')?.prepend(tint);
+          }, { once: true });
+        }
         img.src = real || guess;
       });
     }
@@ -1874,7 +1934,7 @@ extension WebDashboardAssets {
           if (message) { message.textContent = error.message; message.className = 'savemsg err'; }
         } finally {
           toggle.disabled = false;
-          if ($('followsharedpriorities')) $('followsharedpriorities').focus();
+          if ($('followsharedpriorities')) $('followsharedpriorities').focus({ preventScroll: true });
         }
       };
     }
@@ -1910,53 +1970,60 @@ extension WebDashboardAssets {
       const profile = accountProfileImageURL(acc);
       const name = accountDisplayName(acc) || 'Account';
       const initials = Array.from(name).slice(0, 2).join('').toUpperCase();
-      return `<article class="card operator-miner-card" data-miner-id="${esc(id)}">
+      const detail = campaign
+        ? `<div class="operator-progress"><span>${esc(campaign.game)} · ${pct}%</span>
+            <div class="bar"><i style="width:${pct}%"></i></div></div>`
+        : `<div class="operator-resting">${esc(cfg.subtitle || cfg.headline)}</div>`;
+      return `<article class="operator-miner-card" data-miner-id="${esc(id)}">
         <div class="operator-miner-heading">
-          <div class="operator-miner-avatar">${profile ? `<img src="${esc(profile)}" alt="" referrerpolicy="no-referrer">` : esc(initials)}</div>
-          <div class="operator-miner-name"><h3>${esc(name)}</h3>${accountSecondaryName(acc) ? `<p>${esc(accountSecondaryName(acc))}</p>` : '<p>Twitch account</p>'}</div>
-          <span class="operator-status ${campaign ? 'is-mining' : cfg.kind === 'blocked' || cfg.kind === 'error' || cfg.kind === 'offline' ? 'needs-attention' : ''}">${campaign ? 'Mining' : esc(cfg.headline)}</span>
+          <div class="operator-miner-avatar">${esc(initials)}${profile ? `<img src="${esc(profile)}" alt="" referrerpolicy="no-referrer">` : ''}</div>
+          <div class="operator-miner-name"><h3>${esc(name)}</h3>
+            <p>${esc([accountSecondaryName(acc), cfg.headline].filter(Boolean).join(' · '))}</p>
+          </div>
         </div>
-        <div class="operator-miner-state">
-          ${campaign ? `<div class="operator-game"><img alt="" loading="lazy" data-game="${esc(campaign.game)}" data-art="${esc(campaign.boxArtURL || '')}"><div><span class="eyebrow">Currently mining</span><h4>${esc(campaign.game)}</h4><p>${campaign.currentChannelName ? 'Watching ' + esc(campaign.currentChannelName) : esc(progressSummary(pr))}</p></div></div><div class="state-bar-row"><div class="bar"><i style="width:${pct}%"></i></div><strong class="state-percent">${pct}%</strong></div>` : `<div class="operator-resting"><span class="section-icon" aria-hidden="true">${cfg.icon}</span><div><h4>${esc(cfg.headline)}</h4><p>${esc(cfg.subtitle || 'Open this miner for its campaign details.')}</p></div></div>`}
+        ${detail}
+        <div class="operator-miner-foot">
+          <span>${Number(p.dropsClaimedThisWeek || 0)} ${Number(p.dropsClaimedThisWeek) === 1 ? 'drop' : 'drops'} this week</span>
+          <button class="btn-secondary refresh-btn" data-account-id="${esc(id)}" type="button"><span class="refresh-label">Refresh</span></button>
+          <button class="text-action" data-open-miner="${esc(id)}" type="button">Open miner →</button>
         </div>
-        <div class="operator-miner-foot"><span>${Number(p.dropsClaimedThisWeek || 0)} drops this week</span><div><button class="btn-secondary refresh-btn" data-account-id="${esc(id)}" type="button"><span class="refresh-label">Refresh</span></button><button class="text-action" data-open-miner="${esc(id)}" type="button">Open miner →</button></div></div>
       </article>`;
     }
 
     \(accessJS)
 
-    function renderOverview(miners, data = {}) {
+    function fleetHTML(miners) {
+      const active = miners.filter(m => getStatusConfig(m).kind === 'mining').length;
+      const attention = miners.filter(m => ['blocked','error','offline','notConfigured'].includes(getStatusConfig(m).kind)
+        || ['blocked','needsAuth','stalled','attention'].includes(m.diagnostics?.health)).length;
+      const idle = Math.max(0, miners.length - active - attention);
+      const notice = accountRemovalNotice ? `<div class="removal-notice" role="status"><strong>Account removed</strong> ${esc(accountRemovalNotice)}</div>` : '';
+      return `<section aria-labelledby="operator-miners-title">
+        <h2 id="operator-miners-title">All miners</h2>
+        <p class="muted">${esc(fleetSummary(miners.length, active, attention, idle))}</p>
+        ${notice}
+        <div class="operator-grid card">${miners.map(operatorMinerCard).join('') || '<p>Open Accounts in SwiftMiner on your Mac and choose Add Account.</p>'}</div>
+      </section>`;
+    }
+
+    function renderOverview(miners) {
       exclusionsModalOpen = notificationModalOpen = globalPrioritiesModalOpen = campaignsModalOpen = false;
-      OPERATOR_MINERS.splice(0, OPERATOR_MINERS.length, ...miners);
-      notificationModalOpen = false;
       setNotificationsButton(false);
-      const totalMiners = data.totalMiners || miners.length;
-      const activeMiners = miners.filter(m => getStatusConfig(m).kind === 'mining').length;
-      const claimsToday = data.claimsToday || 0;
-      const attentionCount = miners.filter(m => ['blocked','error','offline'].includes(getStatusConfig(m).kind) || (m.diagnostics && ['blocked','needsAuth','stalled','attention'].includes(String(m.diagnostics.health || '')))).length;
-      const idleCount = Math.max(0, totalMiners - activeMiners - attentionCount);
-      // Every miner is listed. The counts live in the headline sentence instead of a
-      // stats row and a filter bar, which cost a third of the first screen to say what
-      // the cards below already show.
-      const visibleMiners = miners;
-
-      const guidance = !miners.length ? 'Add your first account on the Mac to get started.'
-        : SESSION.twitchSetup ? 'Friends sign in with Twitch at this dashboard. Their requests will appear here.'
-        : 'Enable Twitch sign-in in Web settings to accept remote requests.';
-      let html = `<section class="operator-hero card"><div><p class="eyebrow">Your control room</p><h2>Host Overview</h2><p>${esc(fleetSummary(totalMiners, activeMiners, attentionCount, idleCount))}</p></div><p class="operator-guidance">${guidance}</p></section>
-        ${accessQueue()}
-        <section class="operator-section" aria-labelledby="operator-miners-title"><div class="operator-section-head"><div><h2 id="operator-miners-title">Your miners <span>${Number(totalMiners)}</span></h2><p class="muted">Open a miner to manage its priorities and rewards.</p></div>${attentionCount ? `<span class="operator-attention">${attentionCount} ${attentionCount === 1 ? 'needs' : 'need'} attention</span>` : ''}</div>`;
-      if (accountRemovalNotice) html += `<div class="removal-notice" role="status"><strong>Account removed</strong> ${esc(accountRemovalNotice)}</div>`;
-      html += `<div class="operator-grid">${visibleMiners.map(operatorMinerCard).join('') || '<div class="card operator-empty"><h3>Start with your first miner</h3><p class="muted">Open Accounts in SwiftMiner on your Mac and choose Add Account.</p></div>'}</div></section>`;
-
-      if (accountRemovalModalOpen) html += accountRemovalModal();
       PROJ = null;
-      for (const id of ['removeaccount', 'backoverview']) {
-        const item = $(id);
-        if (item) item.remove();
+      for (const id of ['removeaccount', 'backoverview']) $(id)?.remove();
+      const requests = ROUTE.name === 'requests';
+      // A background poll must not discard a link while its host is copying it.
+      const invitation = requests && SESSION.canInvite ? document.querySelector('.invite-share') : null;
+      const guidance = SESSION.canInvite ? 'New requests will appear here after your friend signs in and asks to join.'
+        : 'Enable Twitch sign-in and set a public HTTPS dashboard address to create invitations.';
+      const page = requests
+        ? inviteShare() + (accessQueue() || `<section class="card access-queue"><h2>Access requests</h2><p>No requests to review.</p><p class="muted">${guidance}</p></section>`)
+        : fleetHTML(miners);
+      renderNavigation(requests ? 'requests' : 'fleet');
+      $('app').innerHTML = `<main>${page}${accountRemovalModalOpen ? accountRemovalModal() : ''}</main>`;
+      if (invitation && inviteOwner === SESSION.csrfToken) {
+        document.querySelector('.invite-share')?.replaceWith(invitation);
       }
-      setNavBack('');
-      $('app').innerHTML = html;
       hydrateArt();
       wireOperatorOverview();
       wireAccess();
@@ -1965,12 +2032,8 @@ extension WebDashboardAssets {
     }
 
     function showOperatorMiner(id) {
-      const p = OPERATOR_MINERS.find(m => minerId(m) === String(id));
-      if (!p) return;
-      OPERATOR_STATE.selectedMinerId = String(id);
-      setRoute({ name: 'miner', id: String(id) });
-      render(p);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      const selected = OPERATOR_MINERS.find(m => minerId(m) === String(id));
+      if (selected) openMinerPage('miner', selected);
     }
 
     function wireOperatorOverview() {
@@ -1984,10 +2047,7 @@ extension WebDashboardAssets {
       if (!back) return;
       back.addEventListener('click', () => {
         if (accountMenuClose) accountMenuClose();
-        OPERATOR_STATE.selectedMinerId = null;
-        setRoute({ name: 'home' });
-        renderOverview(OPERATOR_MINERS);
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        openHostPage('home');
       });
     }
 
@@ -2096,13 +2156,14 @@ extension WebDashboardAssets {
           return;
         }
         if (!GAMES.length) loadGames();
-        const campaignsReady = loadCampaigns();
+        const previousCampaigns = CAMPAIGNS;
+        const campaignsReady = loadCampaigns(generation);
         const pr = await api('/me/projection');
         if (!pr || generation !== loadGeneration || accessBusy) return;
         if (pr.status === 404) {
           lastPayload = null;
           PROJ = null;
-          OPERATOR_MINERS.length = 0;
+          clearMinerNavigation();
           $('app').innerHTML = '<div class="card muted">No miner found for your account yet.</div>';
           dashboardNotice('No miner data available.');
           return;
@@ -2115,40 +2176,32 @@ extension WebDashboardAssets {
         accessFailures = 0;
         scheduleAccess(session);
         lastSuccess = new Date();
+        // Campaign metadata often arrives before the projection. Only redraw if
+        // the list changes after this paint, while the same load is still current.
+        const displayedCampaigns = CAMPAIGNS;
+        campaignsReady.then(() => {
+          if (generation !== loadGeneration || displayedCampaigns === CAMPAIGNS || !PROJ || ROUTE.name === 'drops'
+              || needsOnboarding(PROJ) || editingNow() || document.querySelector('[aria-modal="true"]')) return;
+          render(PROJ);
+        });
         // Background refresh with identical data: leave the DOM alone entirely.
         // The link-warning banner has its own state, so it still refreshes.
-        if (soft && !sessionChanged && text === lastPayload) {
+        if (soft && !sessionChanged && text === lastPayload && previousCampaigns === CAMPAIGNS) {
           const slot = $('linkwarnings');
           if (slot) loadLinkWarnings(slot.dataset.accountId);
           return;
         }
         lastPayload = text;
-        if (data.miners) {
-          const miners = data.miners || [];
-          OPERATOR_MINERS.splice(0, OPERATOR_MINERS.length, ...miners);
-          // A #/miner/<twitchAccountId> deep link chooses the miner before the
-          // default view does, so a DM lands on the account it is about.
-          if ((ROUTE.name === 'miner' || ROUTE.name === 'drops') && ROUTE.id && miners.some(m => minerId(m) === ROUTE.id)) {
-            OPERATOR_STATE.selectedMinerId = ROUTE.id;
-          }
-          if (OPERATOR_STATE.selectedMinerId) {
-            const selected = miners.find(m => minerId(m) === OPERATOR_STATE.selectedMinerId);
-            if (selected) render(selected);
-            else {
-              OPERATOR_STATE.selectedMinerId = null;
-              renderOverview(miners, data);
-            }
-          } else {
-            renderOverview(miners, data);
-          }
+        if (Array.isArray(data.miners)) {
+          OPERATOR_MINERS = data.miners;
+          OPERATOR_STATE.host = true;
+          renderHostRoute();
         } else {
+          OPERATOR_MINERS = [];
+          OPERATOR_STATE = { host: false, selectedMinerId: null };
           render(data);
         }
         document.body.classList.add('loaded');
-        campaignsReady.then(() => {
-          if (!PROJ || editingNow() || document.querySelector('[aria-modal="true"]')) return;
-          render(PROJ);
-        }).catch(() => {});
       } catch (err) {
         lastPayload = null;
         accessFailures++;
@@ -2208,14 +2261,15 @@ extension WebDashboardAssets {
         console.warn('Could not load the game list:', err);
       }
     }
-    async function loadCampaigns() {
+    async function loadCampaigns(generation) {
       try {
         const r = await api('/me/campaigns');
         if (!r || !r.ok) {
           console.warn('Could not load the campaign list:', r && r.status);
           return;
         }
-        CAMPAIGNS = (await r.json()).campaigns || [];
+        const updated = (await r.json()).campaigns || [];
+        if (generation === loadGeneration && JSON.stringify(updated) !== JSON.stringify(CAMPAIGNS)) CAMPAIGNS = updated;
       } catch (err) {
         console.warn('Could not load the campaign list:', err);
       }
@@ -2275,22 +2329,13 @@ extension WebDashboardAssets {
     window.addEventListener('hashchange', () => {
       if (suppressHashChange) { suppressHashChange = false; return; }
       ROUTE = parseRoute();
+      resetPageScroll();
+      completedDropsPage = 0;
       lastAppliedRouteKey = null;
-      // Only an operator session has a miner list to switch between. A
-      // single-miner user is already on the page the link refers to, so it
-      // falls through to applyRoute() rather than being dropped.
-      if ((ROUTE.name === 'miner' || ROUTE.name === 'drops') && ROUTE.id
-          && OPERATOR_MINERS.some(m => minerId(m) === ROUTE.id)) {
-        OPERATOR_STATE.selectedMinerId = ROUTE.id;
-        render(OPERATOR_MINERS.find(m => minerId(m) === ROUTE.id));
-        return;
-      }
-      if (ROUTE.name === 'home' && OPERATOR_STATE.selectedMinerId && OPERATOR_MINERS.length > 0) {
-        OPERATOR_STATE.selectedMinerId = null;
-        renderOverview(OPERATOR_MINERS);
-        return;
-      }
-      if (PROJ) render(PROJ);
+      if (OPERATOR_STATE.host) {
+        if (!location.hash) OPERATOR_STATE.selectedMinerId = null;
+        renderHostRoute();
+      } else if (PROJ) render(PROJ);
       else applyRoute();
     });
 
@@ -2302,7 +2347,6 @@ extension WebDashboardAssets {
     wireAccountMenu();
     const notificationsButton = $('notificationsbtn');
     if (notificationsButton) notificationsButton.addEventListener('click', openNotificationSettingsModal);
-    startLoadingCopy();
     ROUTE = parseRoute();
     load();
     // Keep progress fresh without being chatty.

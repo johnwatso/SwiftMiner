@@ -63,7 +63,7 @@ targets:
         PRODUCT_NAME: SwiftMinerSafariExtension
         PRODUCT_BUNDLE_IDENTIFIER: com.swiftminer.app.SafariQueryHash
         MARKETING_VERSION: "1.46.8"
-        CURRENT_PROJECT_VERSION: "2026121613"
+        CURRENT_PROJECT_VERSION: "2026121700"
         SWIFT_VERSION: "6.0"
         SWIFT_STRICT_CONCURRENCY: complete
         CODE_SIGN_STYLE: Automatic
@@ -92,6 +92,18 @@ targets:
           - SwiftMiner.entitlements
           - SwiftMinerRelease.entitlements
       - path: SwiftMiner.icon
+        type: file
+        buildPhase: resources
+      - path: Website/public/assets/landing/swiftbot-icon-light.png
+        type: file
+        buildPhase: resources
+      - path: Website/public/assets/landing/swiftbot-icon-dark.png
+        type: file
+        buildPhase: resources
+      - path: Sources/SwiftMiner/WebAssets/loading-pickaxe.webp
+        type: file
+        buildPhase: resources
+      - path: Sources/SwiftMiner/WebAssets/loading-gem.webp
         type: file
         buildPhase: resources
       - path: Sources/SwiftMiner/WebAssets/web-logo-dark.png
@@ -138,7 +150,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.swiftminer.app
         MACOSX_DEPLOYMENT_TARGET: "14.0"
         MARKETING_VERSION: "1.46.8"
-        CURRENT_PROJECT_VERSION: "2026121613"
+        CURRENT_PROJECT_VERSION: "2026121700"
         INFOPLIST_KEY_CFBundleDisplayName: SwiftMiner
         INFOPLIST_KEY_CFBundleName: SwiftMiner
         CODE_SIGN_STYLE: Automatic

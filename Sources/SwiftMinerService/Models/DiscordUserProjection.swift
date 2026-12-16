@@ -206,6 +206,9 @@ public struct DiscordUserProjection: Codable, Sendable {
         public let boxArtURL: String?
         public let currentChannelName: String?
         public let currentChannelId: String?
+        public let campaignName: String?
+        public let nextDropName: String?
+        public let nextDropImageURL: String?
 
         public init(
             campaignId: String,
@@ -214,7 +217,10 @@ public struct DiscordUserProjection: Codable, Sendable {
             endsAt: Date,
             boxArtURL: String? = nil,
             currentChannelName: String? = nil,
-            currentChannelId: String? = nil
+            currentChannelId: String? = nil,
+            campaignName: String? = nil,
+            nextDropName: String? = nil,
+            nextDropImageURL: String? = nil
         ) {
             self.campaignId = campaignId
             self.game = game
@@ -223,6 +229,9 @@ public struct DiscordUserProjection: Codable, Sendable {
             self.boxArtURL = boxArtURL
             self.currentChannelName = currentChannelName
             self.currentChannelId = currentChannelId
+            self.campaignName = campaignName
+            self.nextDropName = nextDropName
+            self.nextDropImageURL = nextDropImageURL
         }
     }
 

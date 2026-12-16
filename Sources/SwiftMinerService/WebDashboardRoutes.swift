@@ -49,7 +49,8 @@ public actor WebDashboardRoutes {
         logoDarkPNG: Data? = nil,
         logoLightPNG: Data? = nil,
         audit: (@Sendable (String) async -> Void)? = nil,
-        localCredentialsProvider: (@Sendable () async -> WebLocalCredentials?)? = nil
+        localCredentialsProvider: (@Sendable () async -> WebLocalCredentials?)? = nil,
+        oauthSession: URLSession? = nil
     ) {
         self.config = config
         self.localCredentialsProvider = localCredentialsProvider
@@ -62,7 +63,7 @@ public actor WebDashboardRoutes {
         self.audit = audit
         let cfg = URLSessionConfiguration.ephemeral
         cfg.timeoutIntervalForRequest = 10
-        self.urlSession = URLSession(configuration: cfg)
+        self.urlSession = oauthSession ?? URLSession(configuration: cfg)
     }
 
     /// Current SwiftBot SSO config, or nil when unavailable. Requires a public
@@ -121,6 +122,9 @@ public actor WebDashboardRoutes {
 
         await router.register(HTTPRoute(method: "GET", pattern: "/") { req, _ in
             await me.handleRoot(req)
+        })
+        await router.register(HTTPRoute(method: "GET", pattern: WebDashboardConfig.invitePath) { req, _ in
+            await me.handleInvitation(req)
         })
         await router.register(HTTPRoute(method: "GET", pattern: WebDashboardConfig.loginPath) { req, _ in
             await me.handleLoginChooser(req)
@@ -190,11 +194,14 @@ public actor WebDashboardRoutes {
             })
         }
 #endif
-        for (path, data) in [("/app/logo-dark.png", logoDarkPNG), ("/app/logo-light.png", logoLightPNG)] {
-            guard let data else { continue }
+        var images = WebDashboardAssets.loadingLayers
+        images["/app/logo-dark.png"] = logoDarkPNG
+        images["/app/logo-light.png"] = logoLightPNG
+        for (path, data) in images {
+            let contentType = path.hasSuffix(".webp") ? "image/webp" : "image/png"
             await router.register(HTTPRoute(method: "GET", pattern: path) { _, _ in
                 HTTPResponse(statusCode: 200,
-                             headers: ["Content-Type": "image/png",
+                             headers: ["Content-Type": contentType,
                                        "Cache-Control": "public, max-age=86400",
                                        "Content-Length": "\(data.count)"],
                              body: data)
@@ -297,6 +304,11 @@ public actor WebDashboardRoutes {
                 guard let accountId = params["accountId"], let actionStr = params["action"],
                       let action = MinerControlAction(rawValue: actionStr) else { return .badRequest }
                 return await me.controlMiner(for: s, accountId: accountId, action: action)
+            }
+        })
+        await router.register(HTTPRoute(method: "POST", pattern: "/me/invites") { req, _ in
+            await me.withSession(req, requireCSRF: true) { session in
+                await me.createInvitation(for: session)
             }
         })
         await router.register(HTTPRoute(method: "POST", pattern: "/me/access") { req, _ in
@@ -563,6 +575,32 @@ public actor WebDashboardRoutes {
         return .redirect(to: WebDashboardConfig.loginPath)
     }
 
+    private var unavailableInvitation: HTTPResponse {
+        .html(WebDashboardAssets.statusMessage(title: "Invitation unavailable",
+            text: "This link is invalid, expired or already used. Ask your host for a new invitation.",
+            linkText: "Already connected? Sign in"), statusCode: 410)
+    }
+
+    private func handleInvitation(_ req: HTTPRequest) async -> HTTPResponse {
+        guard await currentTwitchCredentials() != nil, let access = await apiRoutes.webAccess else {
+            return .redirect(to: WebDashboardConfig.loginPath)
+        }
+        guard let code = req.queryParams["code"], await access.validInvitation(code) != nil else {
+            return unavailableInvitation
+        }
+        if let session = await currentSession(req) {
+            if let identity = SetupIdentity(session: session) {
+                let status = await access.current(session.id, identity: identity).status
+                if status.open || status == .ready || status == .connected { return .redirect(to: WebDashboardConfig.appPath) }
+            } else if session.principalType != "discord" {
+                return .redirect(to: WebDashboardConfig.appPath)
+            } else if await manager.firstTwitchAccountId(ownerDiscordId: session.principalId) != nil {
+                return .redirect(to: WebDashboardConfig.appPath)
+            }
+        }
+        return .html(WebDashboardAssets.invitePage(code: code))
+    }
+
     private func handleLoginChooser(_ req: HTTPRequest) async -> HTTPResponse {
         if await currentSession(req) != nil { return .redirect(to: WebDashboardConfig.appPath) }
         let accountWasRemoved = req.queryParams["account_removed"] == "1"
@@ -692,10 +730,13 @@ public actor WebDashboardRoutes {
             return .html(WebDashboardAssets.message("Discord sign-in is handled through SwiftBot so server membership can be verified.", linkToLogin: true), statusCode: 403)
         }
         var transactionType = provider.rawValue
-        if req.queryParams["setup"] == "discord" {
-            guard let session = await currentSession(req), session.principalType == "discord",
-                  await manager.firstTwitchAccountId(ownerDiscordId: session.principalId) == nil else { return .badRequest }
-            transactionType = "setup-discord-" + session.id
+        if let token = req.queryParams["invite"] {
+            guard let key = await apiRoutes.webAccess?.validInvitation(token) else { return unavailableInvitation }
+            transactionType = "invite:" + key
+            if let session = await currentSession(req), session.principalType == "discord" {
+                guard await manager.firstTwitchAccountId(ownerDiscordId: session.principalId) == nil else { return .badRequest }
+                transactionType += ":" + session.id
+            }
         }
         guard let transaction = await startLoginTransaction(provider: transactionType) else {
             return .error(code: "internal_error", message: "Could not start login.", statusCode: 500)
@@ -714,7 +755,7 @@ public actor WebDashboardRoutes {
         }
         // One-time state consumption returns the provider it was minted for.
         guard let providerRaw = await manager.consumeOAuthState(state, now: Date().timeIntervalSince1970),
-              let provider = WebProvider(rawValue: providerRaw.hasPrefix("setup-discord-") ? "twitch" : providerRaw),
+              let provider = WebProvider(rawValue: providerRaw.hasPrefix("invite:") ? "twitch" : providerRaw),
               let creds = await currentCredentials(for: provider) else {
             return .html(WebDashboardAssets.message("Login session expired. Please try again.", linkToLogin: true), statusCode: 400)
         }
@@ -738,20 +779,23 @@ public actor WebDashboardRoutes {
                 return .html(WebDashboardAssets.message("Could not complete Twitch login.", linkToLogin: true), statusCode: 400)
             }
             let id = twitchUser.id
+            let invitation = providerRaw.split(separator: ":", maxSplits: 2)
             var discordID: String?
-            if providerRaw.hasPrefix("setup-discord-") {
+            if invitation.first == "invite", invitation.count == 3 {
                 guard let session = await currentSession(req), session.principalType == "discord",
-                      providerRaw == "setup-discord-" + session.id,
+                      invitation[2] == session.id,
                       await manager.firstTwitchAccountId(ownerDiscordId: session.principalId) == nil else { return .badRequest }
                 discordID = session.principalId
             }
             guard let account = await manager.twitchAccount(twitchId: id) else {
-                let identity = SetupIdentity(twitchID: id, login: twitchUser.login, discordID: discordID)
-                guard await apiRoutes.webAccess != nil,
-                      let encoded = try? JSONEncoder().encode(identity) else {
-                    return .html(WebDashboardAssets.message("Remote setup is unavailable. Contact the host.", linkToLogin: true), statusCode: 403)
+                guard invitation.first == "invite", invitation.count >= 2 else {
+                    return .html(WebDashboardAssets.statusMessage(title: "Invitation required",
+                        text: "Ask your host for a one-time invitation, then open it to connect your Twitch account."), statusCode: 403)
                 }
-                return await issueSession(principalType: "setup", principalId: String(decoding: encoded, as: UTF8.self))
+                let identity = SetupIdentity(twitchID: id, login: twitchUser.login, discordID: discordID)
+                guard let encoded = try? JSONEncoder().encode(identity) else { return .badRequest }
+                return await issueSession(principalType: "setup", principalId: String(decoding: encoded, as: UTF8.self),
+                                          invitation: (String(invitation[1]), identity))
             }
             if discordID != nil {
                 return .html(WebDashboardAssets.message("This miner already exists. Ask the host to link your Discord account.", linkToLogin: true), statusCode: 409)
@@ -857,12 +901,15 @@ public actor WebDashboardRoutes {
         return Data(base64Encoded: s)
     }
 
-    private func issueSession(principalType: String, principalId: String, secureCookie: Bool? = nil, localCredentialFingerprint: String? = nil) async -> HTTPResponse {
+    private func issueSession(principalType: String, principalId: String, secureCookie: Bool? = nil,
+                              localCredentialFingerprint: String? = nil,
+                              invitation: (key: String, identity: SetupIdentity)? = nil) async -> HTTPResponse {
         let now = Date().timeIntervalSince1970
         await manager.purgeExpiredWebSessions(now: now)
         let sessionId = WebSecurity.randomToken()
         let storedSessionId = Self.sessionStorageID(for: sessionId)
         let csrf = WebSecurity.randomToken()
+        let ttl: TimeInterval = principalType == "setup" ? 3600 : WebDashboardConfig.sessionTTL
         do {
             try await manager.createWebSession(
                 id: storedSessionId,
@@ -870,16 +917,23 @@ public actor WebDashboardRoutes {
                 principalId: principalId,
                 csrfToken: csrf,
                 createdAt: now,
-                expiresAt: now + WebDashboardConfig.sessionTTL,
+                expiresAt: now + ttl,
                 localCredentialFingerprint: localCredentialFingerprint
             )
         } catch {
             return .html(WebDashboardAssets.message("Could not create your session.", linkToLogin: true), statusCode: 500)
         }
+        if principalType == "setup" {
+            guard let invitation, let access = await apiRoutes.webAccess,
+                  await access.claimInvitation(invitation.key, session: storedSessionId, identity: invitation.identity) else {
+                await manager.deleteWebSession(id: storedSessionId)
+                return unavailableInvitation
+            }
+        }
         let cookie = WebCookie.sessionCookie(
             name: (secureCookie ?? config.useSecureCookies) ? WebDashboardConfig.sessionCookieName : WebDashboardConfig.localSessionCookieName,
             value: sessionId,
-            maxAge: WebDashboardConfig.sessionTTL,
+            maxAge: ttl,
             secure: secureCookie ?? config.useSecureCookies
         )
         webLogger.info("Web session issued (\(principalType, privacy: .public))")
@@ -918,7 +972,7 @@ public actor WebDashboardRoutes {
             switch action {
             case "request":
                 guard await currentTwitchCredentials() != nil else { return .notFound }
-                accepted = await access.request(session.id, identity: identity)
+                accepted = await access.request(session.id, identity: identity, deadline: Date(timeIntervalSince1970: session.expiresAt))
             case "activate":
                 guard await currentTwitchCredentials() != nil else { return .notFound }
                 accepted = await access.activate(session.id, id: id)
@@ -928,7 +982,8 @@ public actor WebDashboardRoutes {
                 let view = await access.current(session.id, identity: identity)
                 guard view.id == id, view.status == .connected,
                       let account = await manager.twitchAccount(twitchId: identity.twitchID),
-                      identity.discordID == nil || account.ownerDiscordId == identity.discordID else { return .badRequest }
+                      identity.discordID == nil || account.ownerDiscordId == identity.discordID,
+                      await access.consume(session.id, id: id) else { return .badRequest }
                 await manager.deleteWebSession(id: session.id)
                 return await issueSession(principalType: identity.discordID == nil ? "twitch" : "discord",
                                           principalId: identity.discordID ?? identity.twitchID)
@@ -981,6 +1036,26 @@ public actor WebDashboardRoutes {
         }
     }
 
+    /// Share only the configured HTTPS origin, even when the host is signed in locally.
+    private func createInvitation(for session: WebSessionRecord) async -> HTTPResponse {
+        guard await isOperatorSession(session) else {
+            return .error(code: "host_only", message: "Only the host can create invitations.", statusCode: 403)
+        }
+        guard config.useSecureCookies, let base = config.baseURL, let host = base.host,
+              await currentTwitchCredentials() != nil, let access = await apiRoutes.webAccess else { return .notFound }
+        guard let code = await access.createInvitation() else {
+            return .error(code: "invite_limit", message: "Too many unused invitations. Try again later.", statusCode: 429)
+        }
+        var origin = URLComponents()
+        origin.scheme = "https"
+        origin.host = host
+        origin.port = base.port
+        origin.path = WebDashboardConfig.invitePath
+        origin.queryItems = [URLQueryItem(name: "code", value: code)]
+        guard let url = origin.url else { return .badRequest }
+        return .json(["inviteURL": url.absoluteString])
+    }
+
     private func handleSessionInfo(_ s: WebSessionRecord) async -> HTTPResponse {
         struct Info: Encodable {
             let provider: String
@@ -993,6 +1068,7 @@ public actor WebDashboardRoutes {
             let twitchSetup: Bool
             let editableExclusions: [String]?
             let host: String?
+            let canInvite: Bool
 
             enum CodingKeys: String, CodingKey {
                 case provider
@@ -1000,7 +1076,7 @@ public actor WebDashboardRoutes {
                 case allowsOperatorAccountRemoval = "allows_operator_account_removal"
                 case appVersion = "app_version"
                 case engineVersion = "engine_version"
-                case setup, requests, twitchSetup, editableExclusions, host
+                case setup, requests, twitchSetup, editableExclusions, host, canInvite
             }
         }
         #if DEBUG
@@ -1032,7 +1108,8 @@ public actor WebDashboardRoutes {
             requests: hostSession ? await access?.queue() : nil,
             twitchSetup: enabled,
             editableExclusions: editable,
-            host: config.normalisedBase
+            host: setup == nil ? nil : await manager.operatorAccount()?.username,
+            canInvite: hostSession && enabled && config.useSecureCookies
         ))
     }
 
@@ -1177,7 +1254,7 @@ public actor WebDashboardRoutes {
                 await audit?(errorMsg)
                 return nil
             }
-            let login = (user["display_name"] as? String) ?? (user["login"] as? String) ?? "id \(id)"
+            guard let login = user["login"] as? String, !login.isEmpty, !id.isEmpty else { return nil }
             return (id, login)
         } catch {
             let errorMsg = "Twitch fetch user connection error: \(error.localizedDescription)"

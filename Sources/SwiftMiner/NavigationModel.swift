@@ -227,7 +227,7 @@ public final class NavigationModel {
                 }
             }
         )
-        // This service starts the device sign-ins Discord invitations hand out, so it uses the
+        // The service uses the
         // sign-in client. Refresh and revocation resolve each account's own issuing client.
         let clientId = Settings.shared.resolvedSignInClientId
         let authService = TwitchAuthService(clientId: clientId, tokenStore: minerManager.tokenStore)

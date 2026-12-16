@@ -615,6 +615,12 @@ public actor DiscordAPIRoutes {
     }
 
     private func handleStartActivation(request: HTTPRequest, params: [String: String]) async -> HTTPResponse {
+        // The embedded app requires verified Twitch identity and host approval.
+        // Older SwiftBot clients must not mint a parallel shareable device grant.
+        guard webAccess == nil else {
+            return .error(code: "dashboard_setup_required",
+                          message: "Ask your host for a one-time invitation from the Web Dashboard.", statusCode: 410)
+        }
         guard let discordUserId = params["discordUserId"],
               discordUserId.count >= 17, discordUserId.count <= 19,
               discordUserId.allSatisfy({ $0.isNumber }) else {

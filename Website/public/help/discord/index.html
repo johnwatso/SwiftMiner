@@ -211,32 +211,11 @@
 
 
                 <ol class="steps-list">
-                    <li>
-                        <strong>Register your profile:</strong>
-                        <p>In any Discord server where SwiftBot is installed (or by messaging the bot directly), send the <code>/miner</code> command. For example, type <code>/miner action:status</code>.</p>
-                    </li>
-                    <li>
-                        <strong>Connect Discord to SwiftMiner:</strong>
-                        <p>After your first command, SwiftBot will send you a direct message welcoming you and explaining how to authorize your account.</p>
-                    </li>
-                    <li>
-                        <strong>Link Twitch account:</strong>
-                        <p>Send <code>/miner action:setup</code>. SwiftBot will reply with an 8-character activation code.</p>
-                    </li>
-                    <li>
-                        <strong>Authenticate on Twitch:</strong>
-                        <p>Open <a href="https://twitch.tv/activate" target="_blank" rel="noopener noreferrer">twitch.tv/activate</a> in your web browser. Make sure you are logged in to the Twitch profile you want to mine on, enter the activation code, and click <strong>Authorize</strong>.</p>
-                    </li>
-                    <li>
-                        <strong>Confirmation:</strong>
-                        <p>SwiftBot will send you a DM confirming the link. The SwiftMiner application will automatically start tracking campaigns for your Twitch account.</p>
-                    </li>
+                    <li>Confirm the Web Dashboard address with your host. Open the dashboard and sign in with Discord through SwiftBot.</li>
+                    <li>Open your host’s one-time invitation in that same browser. Sign in with Twitch and choose <strong>Ask host to add me</strong>.</li>
+                    <li>When the host approves, start authorisation in your own dashboard. Enter your private code directly on Twitch.</li>
+                    <li>Open your dashboard to check the new miner. For an existing miner, ask the host to link Discord or reconnect the account on the Mac.</li>
                 </ol>
-
-                <div class="callout info">
-                    <strong>Twitch Token Renewal</strong>
-                    <p>Twitch authentication tokens expire occasionally. When this happens, SwiftBot will DM you a warning. Simply run the <code>/miner action:setup</code> command again to quickly renew the token.</p>
-                </div>
 
                 <h2 id="slash-commands">Slash Commands</h2>
                 <p>You can use these commands in a Discord server channels or in direct messages with the bot:</p>
@@ -247,10 +226,7 @@
                             <div><strong><code>/miner</code></strong></div>
                             <div style="color: var(--muted); font-size: 0.92rem;">Displays a detailed dashboard card of your active miners and progress.</div>
                         </div>
-                        <div class="command-row">
-                            <div><strong><code>/miner action:setup</code></strong></div>
-                            <div style="color: var(--muted); font-size: 0.92rem;">Generates a new Twitch device-code activation flow to link or renew a profile.</div>
-                        </div>
+
                         <div class="command-row">
                             <div><strong><code>/miner action:status</code></strong></div>
                             <div style="color: var(--muted); font-size: 0.92rem;">Returns a quick, single-line text summary of what your miners are currently watching.</div>
@@ -303,8 +279,8 @@
                     <li>Toggle <strong>Allow direct messages from server members</strong> to ON.</li>
                 </ol>
 
-                <h3>Activation code expired</h3>
-                <p>Twitch activation codes are only valid for 10 minutes. If yours expires, simply request a new one by running <code>/miner action:setup</code> again.</p>
+                <h3>Request expired</h3>
+                <p>Open the dashboard and choose <strong>Start again</strong>. Never use a code from a message.</p>
 
                 <h2 id="privacy">Privacy Principles</h2>
                 <ul>

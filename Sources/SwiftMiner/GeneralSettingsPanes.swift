@@ -46,9 +46,8 @@ struct GeneralSettingsView: View {
 
                 Toggle("Run in background when closed", isOn: $settings.runInBackground)
                 Toggle("Start at login", isOn: startAtLoginBinding)
-                    .onAppear {
-                        loginItemSettings.refresh()
-                    }
+                    .disabled(loginItemSettings.isRefreshing)
+                    .task { await loginItemSettings.refresh() }
                 if loginItemSettings.isEnabled {
                     Toggle("Start minimised", isOn: $settings.startMinimized)
                     SettingsSecondaryText("Only applies to login launches. Manual launches from the Dock or Finder always show the window.")

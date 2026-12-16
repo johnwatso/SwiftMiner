@@ -30,7 +30,6 @@ incrementally.
 | `issue_kind` | string? | The specific problem behind a broad message type. |
 | `campaign_id` | string? | The campaign this DM is about, where one applies. |
 | `help_url` | string? | Public help article on swiftminer.app covering this situation. |
-| `inviter_display_name` | string? | Who is inviting the recipient, already formatted as `@name`. Only on `friend_invitation`. |
 | `activation_expires_at` | string? | Absolute expiry as an **ISO 8601 string**, so SwiftBot can render Discord's `<t:UNIX:R>` live countdown instead of a minute count frozen at send time. |
 
 ### Dates on the wire
@@ -153,42 +152,9 @@ Informational. A button is fine; they must not read as errors.
 | `linked` | `dashboard` | Sent when a Twitch account finishes activating. |
 | `web_dashboard_available` | `dashboard` | One time ever, to every registered user. |
 
-### Invitation
+### Remote setup
 
-| Type | `portal_destination` | Key fields |
-|---|---|---|
-| `friend_invitation` | none | `activation_url`, `activation_expires_in_minutes`, `inviter_display_name` |
-
-Sent by hand from **Add a Miner › Share With a Friend › Share via SwiftBot…**, to
-a Discord member the operator picks. Unlike every other DM this one is about the
-*recipient's* Twitch account, which they have not connected yet — so there is no
-miner to name and no portal to link.
-
-`activation_url` is a `swiftminer.app/setup/` link that carries the Twitch device
-code inside its URL fragment. Render it as the one primary button ("Connect to
-SwiftMiner"). Do not surface a Twitch activation code or a `twitch.tv/activate`
-URL: the setup page owns that fallback.
-
-Suggested embed: title "You've been invited to SwiftMiner", body
-"`inviter_display_name` has invited you to connect your Twitch account.", the
-reassurance that they sign in directly with Twitch and their credentials are
-never shared with the inviter, and the expiry from
-`activation_expires_in_minutes`.
-
-**Status: implemented on both sides.** SwiftBot renders the invitation as its
-own embed, with the setup link as the primary button and `help_url` as a
-secondary "What is SwiftMiner?" — the only DM where a help link appears without
-a portal button, because a recipient who cannot open the invitation is exactly
-the one who needs to know what they were sent.
-
-Two behaviours are specific to this type. SwiftBot's per-type notification
-preferences do not apply: they describe ongoing mining alerts for an existing
-miner, and none of them should silence a one-off invitation an operator sent by
-hand. And a `friend_invitation` never falls back to advertising the operator's
-dashboard, which the recipient cannot sign in to.
-
-`inviter_display_name` is a display hint. The invitation payload is encoded, not
-signed, so it must not be used for any authorisation decision.
+The Mac app no longer emits `friend_invitation`. Present the host dashboard address without an activation code. The embedded service returns HTTP 410 for legacy activation starts. For a new account, the host creates a one-time invitation in Requests. The user opens the link in the same browser as their Discord session, verifies their Twitch identity and completes authorisation after host approval.
 
 ### Not sent by SwiftMiner
 

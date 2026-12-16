@@ -782,11 +782,58 @@ struct TwitchGlyphShape: Shape {
     }
 }
 
+struct SwiftBotIcon: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    static func image(for scheme: ColorScheme) -> NSImage? {
+        NSImage(named: scheme == .dark ? "swiftbot-icon-dark" : "swiftbot-icon-light")
+    }
+
+    var body: some View {
+        Group {
+            if let image = Self.image(for: colorScheme) {
+                Image(nsImage: image).renderingMode(.original).resizable()
+            } else {
+                Image(systemName: "app.connected.to.app.below.fill").resizable()
+            }
+        }
+        .scaledToFit()
+        .accessibilityHidden(true)
+    }
+}
+
+struct SwiftBotIntegrationStatus {
+    let title: String
+    let symbol: String
+    let color: Color
+    let needsPairing: Bool
+
+    init(enabled: Bool, connection: SwiftBotConnectionState) {
+        needsPairing = enabled && connection != .connected
+        guard enabled else {
+            (title, symbol, color) = ("Off", "minus.circle", .secondary)
+            return
+        }
+        switch connection {
+        case .connected:
+            (title, symbol, color) = ("Connected", "checkmark.circle.fill", .green)
+        case .notConfigured:
+            (title, symbol, color) = ("Set Up", "plus.circle", .accentColor)
+        case .disconnected:
+            (title, symbol, color) = ("Not Connected", "exclamationmark.triangle.fill", .orange)
+        case .unpaired:
+            (title, symbol, color) = ("Pairing Required", "link", .accentColor)
+        }
+    }
+}
+
 struct IntegrationsSettingsView: View {
     @Bindable var settings: Settings
     @Environment(NavigationModel.self) private var navigation
+    @State private var showingSwiftBotSettings = false
+    @State private var isHovering = false
     @State private var isTestingConnection = false
-    @State private var connectionTestMessage: String?
+    @State private var testedConnection: SwiftBotConnectionState?
     @State private var pairingActionStatus: PairingActionStatus?
     @State private var debugTargetSelection: String?
     @State private var debugDiscordUsers: [SwiftBotDiscordUser] = []
@@ -798,11 +845,21 @@ struct IntegrationsSettingsView: View {
 
     var body: some View {
         Form {
-            integrationEnableSection
+            Section {
+                swiftBotRow
+                // Keep the action visible when SwiftBot opens this tab via swiftminer://pair.
+                if status.needsPairing {
+                    pairingRow
+                }
+            } header: {
+                Text("Companion Apps")
+            } footer: {
+                if !settings.swiftBotEnabled {
+                    Text("Select SwiftBot to enable Discord integration and pair the apps on this Mac.")
+                }
+            }
 
             if settings.swiftBotEnabled {
-                statusCard
-
                 notificationPresetSection
 
                 if showCustomNotificationSettings || dmNotificationPreset == .custom {
@@ -811,135 +868,150 @@ struct IntegrationsSettingsView: View {
                     activitySection
                 }
 
-                onboardingInfoSection
-
 #if DEBUG
                 dmDebugSection
 #endif
-            } else {
-                Section {
-                    SettingsSecondaryText("Enable the Discord integration to pair with SwiftBot and send account recovery, drop claim, and campaign update DMs.")
-                } header: {
-                    Text("Discord")
-                }
             }
         }
         .formStyle(.grouped)
         .padding(.horizontal, 24)
         .padding(.bottom, 20)
         .padding(.top, 10)
+        .sheet(isPresented: $showingSwiftBotSettings) {
+            swiftBotSettings
+        }
         .onChange(of: settings.webDashboardBaseURL) { _, _ in
             // DM deep links are built from this URL, so they have to follow it.
             navigation.refreshDMPortalBase()
         }
     }
 
-    private var integrationEnableSection: some View {
-        Section {
-            Toggle("Enable Discord Integration", isOn: $settings.swiftBotEnabled)
-            SettingsSecondaryText("Connects SwiftMiner to SwiftBot for Discord account linking, recovery messages, and miner updates.")
-        } header: {
-            Text("Discord Integration")
-        }
+    private var status: SwiftBotIntegrationStatus {
+        SwiftBotIntegrationStatus(enabled: settings.swiftBotEnabled, connection: displayedSwiftBotState)
     }
 
-    // MARK: - Status Card
-
-    private var statusCard: some View {
-        Section {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 10) {
-                    ZStack {
-                        Circle()
-                            .fill(statusColor.opacity(0.12))
-                            .frame(width: 34, height: 34)
-                        Image(systemName: statusIcon)
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundStyle(statusColor)
-                    }
-
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(statusTitle)
-                            .font(.system(size: 13, weight: .semibold))
-                        Text(statusSubtitle)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    Spacer()
-
-                    Button {
-                        Task {
-                            connectionTestMessage = nil
-                            isTestingConnection = true
-                            await navigation.checkSwiftBotConnection()
-                            connectionTestMessage = connectionTestDescription(for: navigation.swiftBotState)
-                            isTestingConnection = false
-                        }
-                    } label: {
-                        if isTestingConnection {
-                            ProgressView()
-                                .controlSize(.mini)
-                        } else {
-                            Image(systemName: "arrow.clockwise")
-                                .font(.system(size: 11))
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .buttonStyle(.borderless)
-                    .controlSize(.mini)
-                    .disabled(isTestingConnection)
-                    .help("Re-check SwiftBot connection")
-                }
-
-                Text("Sends Discord DMs for account recovery, drop claims, and campaign updates.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineSpacing(1)
-
-                if isTestingConnection {
-                    Text("Checking SwiftBot…")
-                        .font(.caption)
+    private var swiftBotRow: some View {
+        Button {
+            testedConnection = nil
+            showingSwiftBotSettings = true
+        } label: {
+            HStack(spacing: 14) {
+                SwiftBotIcon().frame(width: 36, height: 36)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("SwiftBot").font(.body.weight(.medium))
+                    Text("Send account and mining updates via Discord.")
+                        .font(.callout)
                         .foregroundStyle(.secondary)
-                } else if let connectionTestMessage {
-                    Text(connectionTestMessage)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
+                Spacer(minLength: 8)
+                statusLabel
+                Image(systemName: "chevron.right")
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(isHovering ? .secondary : .tertiary)
+            }
+            .frame(minHeight: 40)
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovering = $0 }
+        .listRowBackground(Color.primary.opacity(isHovering ? 0.05 : 0))
+        .accessibilityLabel("SwiftBot")
+        .accessibilityValue(status.title)
+        .accessibilityHint("Opens SwiftBot settings")
+    }
 
-                if displayedSwiftBotState != .connected {
-                    Divider()
-                        .padding(.vertical, 2)
+    private var statusLabel: some View {
+        HStack(spacing: 6) {
+            Image(systemName: status.symbol)
+                .font(.caption)
+                .foregroundStyle(status.color)
+                .accessibilityHidden(true)
+            Text(status.title)
+                .font(.callout)
+                .foregroundStyle(status.needsPairing ? .primary : .secondary)
+        }
+        .fixedSize()
+    }
 
-                    HStack(spacing: 10) {
-                        Button {
-                            pairWithSwiftBot()
-                        } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: pairingActionStatus == nil ? "link" : "checkmark.circle.fill")
-                                Text(pairingButtonTitle)
+    private var swiftBotSettings: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 14) {
+                SwiftBotIcon().frame(width: 44, height: 44)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("SwiftBot")
+                        .font(.title2.weight(.semibold))
+                        .accessibilityAddTraits(.isHeader)
+                    Text("Link Discord accounts and send direct messages about account recovery, drop claims and campaigns.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(20)
+            Divider()
+            Form {
+                Section {
+                    Toggle("Enable Discord Integration", isOn: $settings.swiftBotEnabled)
+                    if settings.swiftBotEnabled {
+                        HStack {
+                            statusLabel
+                            Spacer()
+                            if isTestingConnection {
+                                ProgressView().controlSize(.small)
                             }
+                            Button("Check Connection") {
+                                isTestingConnection = true
+                                testedConnection = nil
+                                Task {
+                                    await navigation.checkSwiftBotConnection()
+                                    testedConnection = navigation.swiftBotState
+                                    isTestingConnection = false
+                                }
+                            }
+                            .disabled(isTestingConnection)
                         }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.regular)
-
-                        Text(pairingHelperText)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-
-                        Spacer(minLength: 0)
+                        if status.needsPairing {
+                            pairingRow
+                        }
+                    }
+                } footer: {
+                    if settings.swiftBotEnabled, let testedConnection, testedConnection == displayedSwiftBotState {
+                        Text(connectionTestDescription(for: testedConnection))
                     }
                 }
             }
+            .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
+            .toggleStyle(.switch)
+            .onChange(of: settings.swiftBotEnabled) { _, _ in testedConnection = nil }
+            Divider()
+            HStack {
+                Spacer()
+                Button("Done") { showingSwiftBotSettings = false }
+                    .keyboardShortcut(.defaultAction)
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 14)
         }
-        .listRowBackground(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(.ultraThinMaterial)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .stroke(statusColor.opacity(0.14), lineWidth: 0.5)
-                )
-        )
+        .frame(width: 540, height: settings.swiftBotEnabled ? 360 : 240)
+    }
+
+    private var pairingRow: some View {
+        HStack(spacing: 12) {
+            Text(pairingHelperText)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button(action: pairWithSwiftBot) {
+                Label(pairingButtonTitle, systemImage: pairingActionStatus == nil ? "link" : "checkmark.circle.fill")
+            }
+            .buttonStyle(.borderedProminent)
+            .fixedSize()
+        }
     }
 
     private enum PairingActionStatus {
@@ -960,9 +1032,9 @@ struct IntegrationsSettingsView: View {
         case .opened:
             return "SwiftBot should finish pairing automatically."
         case .copied:
-            return "SwiftBot was not opened, so the pairing link was copied."
+            return "Paste the copied link in SwiftBot within 60 seconds."
         case nil:
-            return "Opens SwiftBot and applies the pairing automatically."
+            return "Open SwiftBot to finish pairing on this Mac."
         }
     }
 
@@ -974,42 +1046,6 @@ struct IntegrationsSettingsView: View {
 #else
         return navigation.swiftBotState
 #endif
-    }
-
-    private var statusTitle: String {
-        switch displayedSwiftBotState {
-        case .connected: return "Connected to SwiftBot"
-        case .notConfigured: return "Discord Integration"
-        case .disconnected: return "Not Connected"
-        case .unpaired: return "Pairing Required"
-        }
-    }
-
-    private var statusSubtitle: String {
-        switch displayedSwiftBotState {
-        case .connected: return "Messages will be delivered to Discord"
-        case .notConfigured: return "Enable Discord integration to get started"
-        case .disconnected: return "SwiftBot is not responding"
-        case .unpaired: return "SwiftBot is running but has not been paired yet"
-        }
-    }
-
-    private var statusIcon: String {
-        switch displayedSwiftBotState {
-        case .connected: return "checkmark.circle.fill"
-        case .notConfigured: return "app.badge.checkmark"
-        case .disconnected: return "exclamationmark.triangle.fill"
-        case .unpaired: return "link.badge.plus"
-        }
-    }
-
-    private var statusColor: Color {
-        switch displayedSwiftBotState {
-        case .connected: return .green
-        case .notConfigured: return .secondary
-        case .disconnected: return .orange
-        case .unpaired: return .accentColor
-        }
     }
 
     // MARK: - Pairing
@@ -1097,7 +1133,7 @@ struct IntegrationsSettingsView: View {
         case .notConfigured:
             return "No valid localhost endpoint is configured."
         case .unpaired:
-            return "SwiftBot is reachable but not paired — paste the pairing bundle into SwiftBot."
+            return "SwiftBot is running. Choose Pair with SwiftBot to connect."
         }
     }
 
@@ -1144,6 +1180,8 @@ struct IntegrationsSettingsView: View {
             SettingsSecondaryText(dmNotificationPreset.detail)
         } header: {
             Text("Notifications")
+        } footer: {
+            Text("SwiftBot always sends welcome messages and instructions for linking or reconnecting accounts.")
         }
     }
 
@@ -1299,37 +1337,6 @@ struct IntegrationsSettingsView: View {
         }
     }
 
-    // MARK: - Onboarding Info
-
-    private var onboardingInfoSection: some View {
-        Section {
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: "info.circle.fill")
-                    .font(.system(size: 14))
-                    .foregroundStyle(.blue)
-                    .padding(.top, 1)
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Setup messages are always enabled")
-                        .font(.caption.weight(.medium))
-                    Text("Welcome, linking, and reconnection instructions are always sent so users can complete setup and recover accounts.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineSpacing(2)
-                }
-            }
-            .padding(.vertical, 2)
-        }
-        .listRowBackground(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.blue.opacity(0.04))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .stroke(Color.blue.opacity(0.10), lineWidth: 0.5)
-                )
-        )
-    }
-
     // MARK: - Notification Toggle Row
 
     private func notificationToggleRow(
@@ -1403,87 +1410,91 @@ struct IntegrationsSettingsView: View {
 
     private var dmDebugSection: some View {
         Section {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 8) {
-                    Text("Target")
-                        .font(.callout)
+            DisclosureGroup("Test Discord Messages") {
+                debugControls
+                    .task { await loadDebugDiscordUsers() }
+            }
+        } header: {
+            Text("Debug")
+        }
+    }
 
-                    Picker("", selection: debugTargetBinding) {
-                        if debugTargetCandidates.isEmpty {
-                            Text("No linked Discord users").tag(String?.none)
-                        } else {
-                            ForEach(debugTargetCandidates, id: \.id) { user in
-                                Text(user.displayName).tag(Optional(user.id))
-                            }
+    private var debugControls: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Text("Target")
+                    .font(.callout)
+
+                Picker("", selection: debugTargetBinding) {
+                    if debugTargetCandidates.isEmpty {
+                        Text("No linked Discord users").tag(String?.none)
+                    } else {
+                        ForEach(debugTargetCandidates, id: \.id) { user in
+                            Text(user.displayName).tag(Optional(user.id))
                         }
                     }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
-                    .disabled(debugTargetCandidates.isEmpty)
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .disabled(debugTargetCandidates.isEmpty)
 
-                    Button {
-                        Task { await loadDebugDiscordUsers() }
-                    } label: {
-                        if isLoadingDebugUsers {
-                            ProgressView().controlSize(.mini)
-                        } else {
-                            Image(systemName: "arrow.clockwise")
-                                .font(.system(size: 11))
-                                .foregroundStyle(.secondary)
-                        }
+                Button {
+                    Task { await loadDebugDiscordUsers() }
+                } label: {
+                    if isLoadingDebugUsers {
+                        ProgressView().controlSize(.mini)
+                    } else {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
                     }
-                    .buttonStyle(.borderless)
-                    .controlSize(.mini)
-                    .disabled(isLoadingDebugUsers)
-                    .help("Refresh Discord user list from SwiftBot")
+                }
+                .buttonStyle(.borderless)
+                .controlSize(.mini)
+                .disabled(isLoadingDebugUsers)
+                .help("Refresh Discord user list from SwiftBot")
 
-                    Spacer()
+                Spacer()
+            }
+
+            HStack(spacing: 10) {
+                Button {
+                    Task { await sendAllDebugDMs() }
+                } label: {
+                    Label("Send All Test DMs", systemImage: "text.bubble")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(debugTargetId == nil)
+
+                if let id = debugTargetId {
+                    SettingsSecondaryText("Sending to \(displayName(for: id))")
+                } else {
+                    SettingsSecondaryText("No linked Discord account found.", tint: .orange)
                 }
 
+                Spacer()
+            }
+
+            Divider().padding(.vertical, 2)
+
+            ForEach(SwiftBotDMMessageType.debugPreviewOrder) { type in
                 HStack(spacing: 10) {
+                    Text(type.displayName)
+                        .font(.callout)
+
+                    Spacer()
+
                     Button {
-                        Task { await sendAllDebugDMs() }
+                        Task { await sendOneDebugDM(type: type) }
                     } label: {
-                        Label("Send All Test DMs", systemImage: "text.bubble")
+                        Label("Send", systemImage: "paperplane")
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
                     .disabled(debugTargetId == nil)
-
-                    if let id = debugTargetId {
-                        SettingsSecondaryText("Sending to \(displayName(for: id))")
-                    } else {
-                        SettingsSecondaryText("No linked Discord account found.", tint: .orange)
-                    }
-
-                    Spacer()
-                }
-
-                Divider().padding(.vertical, 2)
-
-                ForEach(SwiftBotDMMessageType.debugPreviewOrder) { type in
-                    HStack(spacing: 10) {
-                        Text(type.displayName)
-                            .font(.callout)
-
-                        Spacer()
-
-                        Button {
-                            Task { await sendOneDebugDM(type: type) }
-                        } label: {
-                            Label("Send", systemImage: "paperplane")
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .disabled(debugTargetId == nil)
-                    }
                 }
             }
-        } header: {
-            Text("Debug Testing")
-        }
-        .task {
-            await loadDebugDiscordUsers()
         }
     }
 

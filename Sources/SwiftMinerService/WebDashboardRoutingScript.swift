@@ -30,6 +30,7 @@ extension WebDashboardAssets {
         case 'miner':     return parts[1] ? { name: parts[2] === 'drops' ? 'drops' : 'miner', id: parts[1] } : { name: 'home' };
         case 'campaign':  return parts[1] ? { name: 'campaign', id: parts[1] } : { name: 'campaigns' };
         case 'campaigns': return { name: 'campaigns' };
+        case 'requests':  return { name: 'requests' };
         case 'drops':     return { name: 'drops' };
         case 'account':   return { name: 'account', section: parts[1] || 'overview' };
         default:          return { name: 'home' };
@@ -77,14 +78,15 @@ extension WebDashboardAssets {
     /// Called after every render. Scrolls once per distinct route so a
     /// background refresh never yanks the page out from under the reader.
     function applyRoute() {
-      if (ROUTE.name === 'home') { lastAppliedRouteKey = null; return; }
+      if (['home','miner','drops'].includes(ROUTE.name)) { lastAppliedRouteKey = null; return; }
       const key = routeKey(ROUTE);
       if (key === lastAppliedRouteKey) return;
       const target = routeTarget(ROUTE);
       if (!target) return;
       lastAppliedRouteKey = key;
       window.requestAnimationFrame(() => {
-        target.scrollIntoView({ behavior: 'smooth', block: ROUTE.name === 'drops' ? 'start' : 'center' });
+        if (!target.isConnected) return;
+        target.scrollIntoView({ block: 'nearest' });
         target.classList.add('route-focus');
         window.setTimeout(() => target.classList.remove('route-focus'), 2600);
       });
@@ -97,7 +99,7 @@ extension WebDashboardAssets {
       lastAppliedRouteKey = routeKey(next);
       const hash = next.id && (next.name === 'miner' || next.name === 'drops')
         ? '#/miner/' + encodeURIComponent(next.id) + (next.name === 'drops' ? '/drops' : '')
-        : next.name === 'drops' ? '#/drops' : '#/';
+        : next.name === 'drops' ? '#/drops' : next.name === 'requests' ? '#/requests' : '#/';
       if (location.hash !== hash) {
         suppressHashChange = true;
         location.hash = hash;

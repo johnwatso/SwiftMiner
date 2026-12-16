@@ -101,8 +101,8 @@
                 <div class="decision-note">
                     <i aria-hidden="true"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="/help/assets/icons.svg#shield-warning"/></svg></i>
                     <div>
-                        <strong>Only accept an invitation you expected.</strong>
-                        <p>Call the person using contact details you already trust. Ask them to read the code on their Mac, then enter it on the setup page. Ignore codes sent with the link. Only proceed if you trust the person and the Mac that will hold your access token. If either is uncertain, close the invitation. It expires after 30 minutes.</p>
+                        <strong>Confirm the dashboard address with your host.</strong>
+                        <p>Use contact details you already trust. Your one-time invitation opens the dashboard’s <code>/invite</code> page. Never enter an activation code from a message. Only enter a code you started yourself in your dashboard.</p>
                     </div>
                 </div>
 
@@ -113,7 +113,8 @@
                 <h2 id="what-you-approve">What you're approving</h2>
                 <p>You sign in on <strong>twitch.tv</strong>, not inside SwiftMiner. Your password is never entered into, seen by, or stored by the app.</p>
                 <ol class="steps-list compact-steps">
-                    <li><strong>You approve the sign-in on Twitch.</strong> SwiftMiner never sees what you type there.</li>
+                    <li><strong>Verify your identity.</strong> Open the invitation, sign in with Twitch and choose <strong>Ask host to add me</strong>. The link expires after 30 minutes or once a new account signs in. To link Discord, sign in with Discord first and open the invitation in the same browser.</li>
+                    <li><strong>Wait for your host to approve your account.</strong> Start authorisation yourself. Check the account and permissions on Twitch before approving.</li>
                     <li><strong>Twitch issues an access token.</strong> SwiftMiner stores it in the inviter's macOS Keychain and uses it to run your miner.</li>
                     <li><strong>The token stays active until it expires or you revoke it.</strong> It represents your account on a computer you do not control, even though it is not your password.</li>
                 </ol>
@@ -126,10 +127,10 @@
                 <ul class="consideration-list">
                     <li><strong>Trust matters.</strong> Your token lives on the inviter's Mac. If that Mac is compromised, the token may be exposed with it.</li>
                     <li><strong>Your Twitch activity will change.</strong> Your account appears as a viewer from their internet connection. Watch history, recommendations, and channel points may be affected.</li>
-                    <li><strong>Keep the link private.</strong> It connects one account, but anyone holding it can use it before the 30-minute expiry.</li>
-                    <li><strong>You may not have a dashboard.</strong> Unless the operator gives you access to the optional <a href="../web-dashboard/">web dashboard</a>, you will need to ask them what it is doing—or disconnect.</li>
+                    <li><strong>Keep the code private.</strong> It belongs to your request. Your host never needs to know it.</li>
+                    <li><strong>You can cancel.</strong> Your request expires after at most 30 minutes.</li>
                 </ul>
-                <p><strong>Decline</strong> if you do not know who sent the invitation, did not expect it, or feel pressured to act quickly. Declining costs you nothing; the link simply expires.</p>
+                <p>Stop if you do not know the host or feel pressured to act quickly.</p>
 
                 <h2 id="limitations">What SwiftMiner can't do</h2>
                 <ul>

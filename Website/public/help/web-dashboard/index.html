@@ -66,7 +66,10 @@
                 <p>By default, SwiftMiner is controlled via the macOS app window. When you enable the Web Dashboard, SwiftMiner spins up a lightweight, embedded web server on your Mac. You can interact with the app locally through a username and password, or externally via secure authentication protocols.</p>
 
                 <h3 id="member-view">What friends see</h3>
-                <p>A friend who signs in sees their own miner: what it is mining now, recent completed Drops, and the priority list it follows. They can keep following your shared list, add their own games ahead of it, or use only their own. <strong>View priorities</strong> opens the full shared list, and a series wildcard carries a <em>Wildcard</em> badge with the newest game's artwork, just as in the app.</p>
+                <p><strong>Overview</strong> shows the current campaign, progress, the next available reward and recent Drops for their own miner. <strong>Drops</strong> opens their claim history. They can follow your shared priorities or switch them off to mine any eligible campaign. <strong>View all</strong> in Priorities opens the full list, including series marked <em>Wildcard</em>.</p>
+
+                <h3>Switching miners as a host</h3>
+                <p>Select a miner in the sidebar or open <strong>All miners</strong> to check the whole list. On a small screen, use the switch beside the miner’s name. <strong>Requests</strong> shows Twitch accounts waiting for your review.</p>
                 <div class="screenshot-wrap">
                     <picture>
                         <source srcset="../assets/img/webui-priorities-dark.webp" media="(prefers-color-scheme: dark)">
@@ -102,7 +105,7 @@
                 <p>To update these details later, choose <strong>Change Credentials</strong>. Enter a new password only when you want to replace it; leaving the new-password field blank keeps the current password.</p>
 
                 <h2 id="internet-access">Internet Access & Twitch OAuth</h2>
-                <p>You can expose the Web Dashboard over the internet using a secure connection, including on a server with only one miner. This lets you and your friends log in using your own Twitch accounts, enter device activation codes, and check your miners without needing direct access to your Mac.</p>
+                <p>Enable Twitch sign-in on a public HTTPS dashboard. Existing users open their own miner. New users need a one-time invitation, host approval and Twitch authorisation. Discord is optional.</p>
 
                 <div class="callout warning">
                     <strong>Public Address</strong>
@@ -137,7 +140,9 @@
                     <li>In the Web settings tab under <em>Internet Access</em>, click <strong>Set Up Internet Access</strong>.</li>
                     <li>Choose a dashboard subdomain under the custom domain configured in your paired SwiftBot (e.g. <code>swiftminer.example.com</code>), then click <strong>Register on SwiftBot's tunnel</strong>.</li>
                     <li>SwiftMiner asks your SwiftBot to register the route and DNS on its existing Cloudflare tunnel. The dashboard is then available over HTTPS at the public URL shown in Web settings.</li>
-                    <li>Share this URL with your friends. When they visit it, they will see a Twitch sign-in prompt. After signing in, they will only be able to view and manage their own Twitch miners.</li>
+                    <li>In <strong>Requests</strong>, choose <strong>Create invite</strong> and then <strong>Copy link</strong>. Send it privately to one friend. The first successful Twitch sign-in for a new miner uses the link. Unused links expire after 30 minutes. To link Discord too, your friend signs in with Discord before opening the invitation in the same browser.</li>
+                    <li>Open <strong>Requests</strong> in the host dashboard and review their Twitch username. Approve only accounts you recognise. The friend authorises mining on Twitch using the code displayed in their own dashboard.</li>
+                    <li>Reloading in the same browser keeps the request. Requests expire after at most 30 minutes. Restarting SwiftMiner clears requests and unused invitations. Never send activation codes or old invitation links.</li>
                 </ol>
 
                 <h2 id="reverse-proxy">Running behind a Reverse Proxy</h2>

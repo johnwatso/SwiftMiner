@@ -758,6 +758,8 @@ final class WebDashboardSecurityTests: XCTestCase {
         let exact = WebDashboardConfig.publicExactPaths
 
         XCTAssertTrue(HTTPAPIServer.isPublicPath("/", prefixes: prefixes, exactPaths: exact))
+        XCTAssertTrue(HTTPAPIServer.isPublicPath("/invite", prefixes: prefixes, exactPaths: exact))
+        XCTAssertFalse(HTTPAPIServer.isPublicPath("/invite/other", prefixes: prefixes, exactPaths: exact))
         XCTAssertTrue(HTTPAPIServer.isPublicPath("/me/session", prefixes: prefixes, exactPaths: exact))
         XCTAssertTrue(HTTPAPIServer.isPublicPath("/app/app.js", prefixes: prefixes, exactPaths: exact))
         XCTAssertTrue(HTTPAPIServer.isPublicPath("/health", prefixes: prefixes, exactPaths: exact))
@@ -778,11 +780,41 @@ final class WebDashboardSecurityTests: XCTestCase {
         XCTAssertEqual(response.headers["X-Frame-Options"], "DENY")
     }
 
-    func testDashboardHasAnimatedLoadingState() {
-        XCTAssertTrue(WebDashboardAssets.appHTML.contains("Warming up SwiftMiner"))
-        XCTAssertTrue(WebDashboardAssets.appHTML.contains("loading-skeleton"))
-        XCTAssertTrue(WebDashboardAssets.appHTML.contains("prefers-reduced-motion"))
-        XCTAssertTrue(WebDashboardAssets.appJS.contains("startLoadingCopy()"))
+    func testDashboardWaitsForSessionWithoutSimulatedProgressOrAutoScrolling() {
+        let html = WebDashboardAssets.appHTML
+        XCTAssertTrue(html.contains("Loading dashboard…"))
+        XCTAssertTrue(html.contains("prefers-reduced-motion"))
+        XCTAssertFalse(html.contains("Warming up SwiftMiner"))
+        XCTAssertFalse(html.contains("loading-meter"))
+        XCTAssertFalse(WebDashboardAssets.appJS.contains("startLoadingCopy"))
+        XCTAssertFalse(WebDashboardAssets.routingJS.contains("behavior: 'smooth'"))
+        XCTAssertTrue(html.contains("height: 100dvh"))
+        XCTAssertTrue(html.contains("scrollbar-gutter: stable"))
+    }
+
+    func testLoadingAnimationDoesNotHoldTheDashboard() {
+        let html = WebDashboardAssets.appHTML
+        XCTAssertTrue(html.contains("--strike: 2s"))
+        XCTAssertTrue(html.contains("loading-appear .14s ease-out var(--reveal) backwards"))
+        XCTAssertFalse(html.contains("skipintro"))
+        XCTAssertFalse(WebDashboardAssets.appJS.contains("finishIntro"))
+        XCTAssertFalse(WebDashboardAssets.appJS.contains("swiftminer.introSeen"))
+    }
+
+    func testDashboardServesTheLoadingArtworkWithReducedMotionSupport() async throws {
+        let manager = try await openTempManager()
+        let router = try await configuredWebRouter(manager: manager)
+        let html = WebDashboardAssets.appHTML
+        XCTAssertTrue(html.contains(#"class="loading-scene" aria-hidden="true""#))
+        XCTAssertTrue(html.contains("@media (prefers-reduced-motion: no-preference)"))
+        for path in ["/app/loading-pickaxe.webp", "/app/loading-gem.webp"] {
+            XCTAssertTrue(html.contains(path + "?v="))
+            let response = await router.handle(HTTPRequest(method: "GET", path: path,
+                headers: ["host": "swiftminer.example.com"], body: Data()))
+            XCTAssertEqual(response.statusCode, 200)
+            XCTAssertEqual(response.headers["Content-Type"], "image/webp")
+            XCTAssertEqual(String(decoding: response.body.dropFirst(8).prefix(4), as: UTF8.self), "WEBP")
+        }
     }
 
     func testDashboardSeparatesSubscriptionRequiredCampaignsFromUpNext() {
@@ -944,7 +976,7 @@ final class WebDashboardSecurityTests: XCTestCase {
         let js = WebDashboardAssets.appJS
         XCTAssertTrue(js.contains("class=\"account-status-header\""))
         XCTAssertTrue(js.contains("insertAdjacentHTML('beforeend', accountRemovalMenuItem(p))"))
-        XCTAssertTrue(js.contains("<h3>Completed Drops</h3>"))
+        XCTAssertTrue(js.contains("<h3>Recent drops</h3>"))
         // One consolidated Priorities card, not a global card plus a personal card.
         XCTAssertTrue(js.contains("function prioritiesCard(p)"))
         XCTAssertFalse(js.contains("function globalCard(p)"))
@@ -2000,7 +2032,8 @@ final class WebDashboardSecurityTests: XCTestCase {
         XCTAssertTrue(waiting.contains("FAKE-CODE"))
         let expired = context.evaluateScript("item.expiresAt='2000-01-01T00:00:00Z';page()")!.toString()!
         XCTAssertFalse(expired.contains("FAKE-CODE"))
-        XCTAssertTrue(expired.contains("Start again"))
+        XCTAssertTrue(expired.contains("new invitation"))
+        XCTAssertFalse(expired.contains("data-access="))
         XCTAssertNil(context.exception)
     }
 
@@ -2062,6 +2095,100 @@ final class WebDashboardSecurityTests: XCTestCase {
         XCTAssertEqual(response.body, Data(WebDashboardAssets.appJS.utf8))
     }
 
+    func testHostRoutesPreferAnActiveMinerAndKeepDeepLinksScoped() throws {
+        let context = try XCTUnwrap(JSContext())
+        let script = WebDashboardAssets.appJS
+        let start = try XCTUnwrap(script.range(of: "function defaultMiner()"))
+        let end = try XCTUnwrap(script.range(of: "function openMinerPage("))
+        context.evaluateScript("""
+        let OPERATOR_MINERS = [{id:'idle',kind:'idle'}, {id:'live',kind:'mining'}];
+        let OPERATOR_STATE = {}, ROUTE, page, location = {hash:''};
+        function minerId(p) { return p.id; }
+        function getStatusConfig(p) { return p; }
+        function render(p) { page = p.id; }
+        function renderOverview() { page = 'fleet'; }
+        function visit(name, id) { ROUTE = {name,id}; renderHostRoute(); return page; }
+        """)
+        context.evaluateScript(String(script[start.lowerBound..<end.lowerBound]))
+        XCTAssertEqual(context.evaluateScript("visit('home')")?.toString(), "live")
+        XCTAssertEqual(context.evaluateScript("visit('drops', 'idle')")?.toString(), "idle")
+        XCTAssertEqual(context.evaluateScript("OPERATOR_STATE.selectedMinerId='idle'; visit('home')")?.toString(), "idle")
+        XCTAssertEqual(context.evaluateScript("visit('miner', 'removed')")?.toString(), "fleet")
+        XCTAssertEqual(context.evaluateScript("location.hash='#/'; visit('home')")?.toString(), "fleet")
+        XCTAssertEqual(context.evaluateScript("visit('requests')")?.toString(), "fleet")
+        XCTAssertEqual(context.evaluateScript("OPERATOR_MINERS=[]; location.hash=''; visit('home')")?.toString(), "fleet")
+        XCTAssertNil(context.exception)
+    }
+
+    func testSingleMinerNavigationHasNoHostActionsEvenWithOneAccountHosts() throws {
+        let context = try XCTUnwrap(JSContext())
+        let script = WebDashboardAssets.appJS
+        let start = try XCTUnwrap(script.range(of: "function renderNavigation(view)"))
+        let end = try XCTUnwrap(script.range(of: "function defaultMiner()"))
+        context.evaluateScript("""
+        const shell = {dataset:{}}, document = {querySelector: () => shell};
+        const elements = {};
+        function $(id) {
+          return elements[id] ||= {
+            replaceChildren() { this.innerHTML = ''; },
+            insertAdjacentHTML(_, html) { this.innerHTML += html; },
+            querySelectorAll() { return []; }, querySelector() { return {}; }
+          };
+        }
+        const PROJ = {account:{username:'A'}}, SESSION = {requests:[{status:'pending'},{status:'approved'}]};
+        let OPERATOR_STATE = {host:false}, OPERATOR_MINERS = [];
+        function minerId() { return 'one'; }
+        function esc(s) { return s; }
+        function accountDisplayName(a) { return a.username; }
+        function accountProfileImageURL() { return ''; }
+        function getStatusConfig() { return {headline:'Idle',kind:'idle'}; }
+        function hideOnError() {}
+        function nav() { renderNavigation('overview'); return $('dashboardnav').innerHTML + $('roster').innerHTML; }
+        """)
+        context.evaluateScript(String(script[start.lowerBound..<end.lowerBound]))
+        let single = try XCTUnwrap(context.evaluateScript("nav()")?.toString())
+        XCTAssertTrue(single.contains("Overview"))
+        XCTAssertTrue(single.contains("Drops"))
+        XCTAssertFalse(single.contains("Requests"))
+        XCTAssertFalse(single.contains("All miners"))
+        XCTAssertEqual(context.evaluateScript("shell.dataset.layout")?.toString(), "single")
+        let host = try XCTUnwrap(context.evaluateScript("OPERATOR_STATE.host=true; OPERATOR_MINERS=[PROJ]; nav()")?.toString())
+        XCTAssertTrue(host.contains("Requests"))
+        XCTAssertTrue(host.contains("request-count\">1</span>"))
+        XCTAssertTrue(host.contains("data-switch-miner=\"one\""))
+        XCTAssertEqual(context.evaluateScript("shell.dataset.layout")?.toString(), "host")
+        XCTAssertEqual(context.evaluateScript("OPERATOR_STATE.host=false; OPERATOR_MINERS=[]; nav()")?.toString(), single)
+        XCTAssertNil(context.exception)
+    }
+
+    func testFeaturedRewardUsesOnlyTheActiveProjectionAndEscapesItsName() throws {
+        let context = try XCTUnwrap(JSContext())
+        let script = WebDashboardAssets.appJS
+        let start = try XCTUnwrap(script.range(of: "function activeCampaignSubtitle("))
+        let end = try XCTUnwrap(script.range(of: "function allowedProfileImageURL("))
+        context.evaluateScript("""
+        const CAMPAIGNS = [{campaignId:'a', campaignName:'Other', rewards:[{name:'Wrong account'}]}];
+        function esc(s) { return String(s || '').replaceAll('<','&lt;'); }
+        function endsInPhrase() { return ''; }
+        function getStatusConfig() { return {kind:'mining'}; }
+        function upNextDecision() { return {kind:'none'}; }
+        const c = {game:'ARC Raiders', campaignId:'a', campaignName:'Frozen Trail',
+          progress:{pct:25,current:15,required:60,unit:'minutes'}, nextDropName:'<Pack>', nextDropImageURL:'http://invalid'};
+        function card() { return minerStateCard({activeCampaign:c}); }
+        """)
+        context.evaluateScript(String(script[start.lowerBound..<end.lowerBound]))
+        let html = try XCTUnwrap(context.evaluateScript("card()")?.toString())
+        XCTAssertTrue(html.contains("Frozen Trail"))
+        XCTAssertTrue(html.contains("&lt;Pack>"))
+        XCTAssertTrue(html.contains("45 min remaining"))
+        XCTAssertFalse(html.contains("http://invalid"))
+        XCTAssertFalse(html.contains("Wrong account"))
+        let legacy = try XCTUnwrap(context.evaluateScript("delete c.nextDropName; delete c.campaignName; card()")?.toString())
+        XCTAssertFalse(legacy.contains("Next drop"))
+        XCTAssertFalse(legacy.contains("Wrong account"))
+        XCTAssertNil(context.exception)
+    }
+
     func testCompletedDropsRoutesRetainMinerContext() throws {
         let context = try XCTUnwrap(JSContext())
         let script = WebDashboardAssets.appJS
@@ -2069,6 +2196,7 @@ final class WebDashboardSecurityTests: XCTestCase {
         let end = try XCTUnwrap(script.range(of: "function routeKey(r)"))
         context.evaluateScript("var location = { hash: '#/miner/account-2/drops' };")
         context.evaluateScript(String(script[start.lowerBound..<end.lowerBound]))
+        XCTAssertEqual(context.evaluateScript("parseRouteHash('#/requests').name")?.toString(), "requests")
         XCTAssertEqual(context.evaluateScript("parseRouteHash('#/miner/a%20b').id")?.toString(), "a b")
         XCTAssertEqual(context.evaluateScript("parseRoute().name")?.toString(), "drops")
         XCTAssertEqual(context.evaluateScript("parseRoute().id")?.toString(), "account-2")
@@ -2123,17 +2251,18 @@ final class WebDashboardSecurityTests: XCTestCase {
         context.evaluateScript(String(script[start.lowerBound..<end.lowerBound]))
         context.evaluateScript("""
         const document = {createElement: () => ({classList:{add() {}}, setAttribute() {}})};
+        function hideOnError() {}
         function boxart() { return 'guessed'; }
         function image(game, art, family) {
-          return {className:'state-art', dataset:{game, art, family},
-            addEventListener(_, fn) { this.fail = fn; }, replaceWith(tile) { this.tile = tile; }};
+          return {className:'state-art', classList:{contains: name => name === 'state-art'}, dataset:{game, art, family},
+            addEventListener(type, fn) { this[type] = fn; }, replaceWith(tile) { this.tile = tile; }};
         }
         const real = image('Rust', 'preferred'), wildcard = image('Halo', '', '1');
         hydrateArt({querySelectorAll: selector => selector === 'img[data-game]' ? [real, wildcard] : []});
         """)
         XCTAssertEqual(context.evaluateScript("real.src")?.toString(), "preferred")
-        XCTAssertEqual(context.evaluateScript("real.fail(); real.src")?.toString(), "guessed")
-        XCTAssertEqual(context.evaluateScript("real.fail(); real.tile.textContent")?.toString(), "R")
+        XCTAssertEqual(context.evaluateScript("real.error(); real.src")?.toString(), "guessed")
+        XCTAssertEqual(context.evaluateScript("real.error(); real.tile.textContent")?.toString(), "R")
         XCTAssertEqual(context.evaluateScript("wildcard.tile.textContent")?.toString(), "H")
         XCTAssertNil(context.exception)
     }

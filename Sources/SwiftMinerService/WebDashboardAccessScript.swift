@@ -1,6 +1,7 @@
 extension WebDashboardAssets {
     static let accessJS = """
     let accessBusy = false;
+    let inviteOwner = null;
     let accessTimer;
     let accessFailures = 0;
 
@@ -21,27 +22,27 @@ extension WebDashboardAssets {
 
     function setupHTML(session) {
       const item = session.setup;
-      const domain = esc(location.host);
-      let title = 'Verify your Twitch account';
-      let copy = 'Sign in with Twitch to request access for this Discord account.';
-      let actions = session.twitchSetup ? '<a class="btn-primary" href="/login/twitch?setup=discord">Verify with Twitch</a>' : '';
+      const domain = (session.host ? '@' + esc(session.host) + ' · ' : '') + esc(location.host);
+      let title = 'Open your invitation';
+      let copy = 'Open the one-time link from your host in this browser to connect Twitch to your Discord account.';
+      let actions = '';
       let code = '';
       if (item) {
         const id = item.id;
         const name = '@' + esc(item.identity.login);
         const cancel = accessButton('cancel','Cancel request',id,true);
-        const expired = Date.parse(item.expiresAt) <= Date.now() && ['approved','pending','waiting','starting'].includes(item.status);
+        const expired = Date.parse(item.expiresAt) <= Date.now() && ['ready','approved','pending','waiting','starting'].includes(item.status);
         const state = expired ? 'expired' : item.status;
-        title = 'Request access for ' + name;
-        copy = 'The host will see your Twitch identity and can approve or decline your request.';
-        actions = accessButton('request','Request access');
+        title = 'Ask your host to add you';
+        copy = 'Your host will see ' + name + '. Once they approve, you’ll confirm the connection on Twitch.';
+        actions = accessButton('request','Ask host to add me');
         if (state === 'pending') {
           title = 'Waiting for host approval';
-          copy = 'Your request for ' + name + ' is pending. This page updates automatically.';
+          copy = 'Your host can now review ' + name + ' in their dashboard. This page updates automatically.';
           actions = cancel;
         } else if (state === 'approved') {
           title = 'Connect ' + name;
-          copy = 'The host approved your request. Authorising mining gives the host’s Mac a Twitch access token for this account. Continue only if you trust the host.';
+          copy = 'Your host approved your request. Continue to get your private Twitch activation code.';
           actions = accessButton('activate','Start Twitch authorisation',id) + cancel;
         } else if (state === 'waiting' && item.userCode) {
           title = 'Authorise ' + name;
@@ -55,8 +56,8 @@ extension WebDashboardAssets {
           actions = state === 'connected' ? accessButton('finish','Open dashboard',id) : state === 'starting' ? cancel : '';
         } else if (state !== 'ready') {
           title = ({declined:'Request declined', cancelled:'Request cancelled', expired:'Request expired'})[state] || 'Could not connect';
-          copy = 'No connection was made. Check that you use ' + name + ' on Twitch before requesting access again.';
-          actions = accessButton('request','Start again');
+          copy = 'No connection was made. Ask your host for a new invitation to try again.';
+          actions = '';
         }
         if (item.identity.discordID) copy += ' This request includes your Discord account.';
       }
@@ -65,12 +66,75 @@ extension WebDashboardAssets {
         copy = 'Ask the host to enable Twitch sign-in in Web settings.';
         actions = '';
       }
-      return `<section class="onboarding-hero"><p class="eyebrow">Dashboard · ${domain}</p>
-        <h2 class="onboarding-title">${title}</h2><p class="onboarding-copy">${copy}</p>${code}
-        <div class="onboarding-actions">${actions}</div></section>`;
+      return `<section id="route-connection" class="invite">
+        \(invitationIcon)
+        <p class="invite-label">${domain}</p>
+        <div role="status"><h2>${title}</h2><p class="invite-copy">${copy}</p></div>${code}
+        <div class="onboarding-actions">${actions}</div>
+        \(invitationNote)
+      </section>`;
+    }
+
+    function inviteShare() {
+      if (!SESSION.canInvite) return '';
+      return `<section class="card access-queue">
+        <h2>Invite a friend</h2>
+        <p class="muted">Each link works once and expires after 30 minutes. You’ll review their Twitch name before they connect.</p>
+        <div class="invite-share">
+          <button type="button" class="btn-primary" id="createinvite">Create invite</button>
+          <input readonly hidden aria-label="Invitation link" id="inviteurl">
+          <button type="button" hidden class="btn-secondary" id="copyinvite">Copy link</button>
+          <p class="muted" id="invitenotice" role="status"></p>
+        </div>
+      </section>`;
     }
 
     function wireAccess() {
+      const create = $('createinvite');
+      if (create) {
+        inviteOwner = SESSION.csrfToken;
+        const link = $('inviteurl');
+        const copy = $('copyinvite');
+        const notice = $('invitenotice');
+        link.onclick = () => link.select();
+        create.onclick = async () => {
+          if (create.disabled) return;
+          create.disabled = true;
+          link.hidden = copy.hidden = true;
+          link.value = notice.textContent = '';
+          try {
+            const r = await api('/me/invites', {method:'POST'});
+            if (!r) return;
+            const result = await r.json();
+            if (!r.ok || !result.inviteURL) throw new Error(result.message || 'Could not create an invitation.');
+            link.value = result.inviteURL;
+            setTimeout(() => {
+              if (!link.isConnected || link.value !== result.inviteURL) return;
+              link.hidden = copy.hidden = true;
+              link.value = '';
+              notice.textContent = 'This invitation has expired.';
+              create.textContent = 'Create invite';
+            }, 30 * 60 * 1000);
+            link.hidden = copy.hidden = false;
+            create.textContent = 'Create another';
+            notice.textContent = 'Share this link privately with one person.';
+          } catch (error) {
+            notice.textContent = error.message || 'Could not create an invitation.';
+          } finally {
+            create.disabled = false;
+          }
+        };
+        copy.onclick = async () => {
+          try {
+            await navigator.clipboard.writeText(link.value);
+            notice.textContent = 'Link copied. Share it privately with one person.';
+          } catch {
+            link.focus();
+            link.select();
+            notice.textContent = 'Copy the selected link to share it.';
+          }
+        };
+      }
       document.querySelectorAll('[data-access]').forEach(button => {
         button.onclick = async () => {
           if (accessBusy) return;

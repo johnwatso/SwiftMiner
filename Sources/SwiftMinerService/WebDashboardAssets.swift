@@ -11,6 +11,32 @@ enum WebDashboardAssets {
     /// which shows up as a stale "generic" page.
     static let assetVersion = String(Int(Date().timeIntervalSince1970))
 
+    static let sky = "radial-gradient(ellipse at 8% 18%, #514782, transparent 51%), radial-gradient(ellipse at 80% 115%, #444984, transparent 58%), radial-gradient(ellipse at 92% 13%, #402b59, transparent 55%), #10131e"
+
+    // The standalone service can run without the Mac app's resource bundle.
+    static let loadingLayers: [String: Data] = {
+        var layers: [String: Data] = [:]
+        for name in ["loading-pickaxe", "loading-gem"] {
+            guard let url = Bundle.main.url(forResource: name, withExtension: "webp"),
+                  let data = try? Data(contentsOf: url) else { return [:] }
+            layers["/app/\(name).webp"] = data
+        }
+        return layers
+    }()
+
+    private static let loadingGlint = """
+    <!-- @license lucide-static v0.460.0 - ISC --> <svg aria-hidden="true" class="lucide lucide-sparkle" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" > <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z" /> </svg>
+    """
+
+    private static let loadingScene = """
+    <div class="loading-scene" aria-hidden="true">
+      <img class="loading-pick" src="/app/loading-pickaxe.webp?v=\(assetVersion)" alt="" fetchpriority="low">
+      <img class="loading-gem" src="/app/loading-gem.webp?v=\(assetVersion)" alt="" fetchpriority="low">
+      <div class="loading-impact"><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="loading-glints">\(String(repeating: loadingGlint, count: 3))</div>
+    </div>
+    """
+
     static let appHTML = """
     <!doctype html>
     <html lang="en">
@@ -32,23 +58,10 @@ enum WebDashboardAssets {
         body {
           margin: 0; min-height: 100vh; padding: 0 24px 48px;
           font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", system-ui, sans-serif;
-          font-size: 15px; color: var(--text);
+          font-size: 15px; color: var(--text); -webkit-font-smoothing: antialiased;
           background: linear-gradient(135deg, #0f0c29, #302b63, #24243e);
           background-attachment: fixed;
         }
-        /* The shell leaves space for the responsive companion dashboard. */
-        .shell { max-width: 720px; margin: 0 auto; }
-        header {
-          display: flex; align-items: center; gap: 10px; padding: 12px 2px 10px;
-        }
-        /* The detail view's "All Miners" link lives in the chrome, not in the
-           content column: it is navigation, and the column should open with the
-           account it is about. */
-        header #navback { display: inline-flex; align-items: center; margin-left: 4px; }
-        header #navback:empty { display: none; }
-        header img { width: 34px; height: 34px; }
-        header h1 { margin: 0; font-size: 19px; letter-spacing: -0.02em; }
-        header .spacer { flex: 1; }
         /* Account actions stay in a small profile control, out of the page flow. */
         .account-menu { position: relative; z-index: 80; }
         .account-menu-btn {
@@ -63,7 +76,7 @@ enum WebDashboardAssets {
         }
         .account-menu-btn:focus-visible { outline: 2px solid rgba(145,70,255,0.5); outline-offset: 2px; }
         /* Notification settings sit beside the account menu, where they can be found. */
-        .header-icon-btn { padding: 6px; margin-right: -6px; }
+        .header-icon-btn { padding: 6px; }
         .header-icon-btn[hidden] { display: none; }
         .account-menu-pop {
           position: absolute; top: calc(100% + 7px); right: 0; z-index: 80; width: 190px;
@@ -103,103 +116,97 @@ enum WebDashboardAssets {
           box-shadow: 0 12px 30px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.07);
           backdrop-filter: blur(20px) saturate(1.4); -webkit-backdrop-filter: blur(20px) saturate(1.4);
           padding: 17px 20px; margin: 0 0 14px;
-          animation: rise 0.4s cubic-bezier(0.21,1,0.27,1) both;
         }
         .miner-card {
           cursor: pointer;
-          transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+          transition: border-color 0.15s ease, background 0.15s ease;
         }
         .miner-card:hover,
         .miner-card:focus-visible {
-          transform: translateY(-1px);
           border-color: rgba(86, 188, 255, 0.36);
           background: rgba(34, 30, 54, 0.56);
           outline: none;
         }
+        /* Wait for the session before showing either navigation layout. */
+        .shell:has(.loading-card) :is(header, .portal-footer) { display: none; }
         .loading-card {
-          position: relative; overflow: hidden; padding: 22px; min-height: 280px;
-          display: flex; flex-direction: column; gap: 18px;
-        }
-        .loading-card::before {
-          content: ""; position: absolute; inset: -40% -20% auto -20%; height: 220px;
-          background: radial-gradient(circle at 50% 50%, rgba(86,188,255,0.22), rgba(145,70,255,0.12) 45%, transparent 70%);
-          filter: blur(18px); opacity: 0.9; animation: loading-drift 4.8s ease-in-out infinite alternate;
-        }
-        .loading-hero { position: relative; z-index: 1; display: flex; align-items: center; gap: 14px; }
-        .loading-mark {
-          width: 52px; height: 52px; flex: none; border-radius: 16px; display: grid; place-items: center;
-          background: radial-gradient(circle at 35% 30%, #fff, #a78ff2 34%, #6c52d9 70%);
-          box-shadow: 0 14px 30px rgba(124,92,230,0.38), inset 0 1px 0 rgba(255,255,255,0.55);
-          animation: loading-float 1.9s ease-in-out infinite;
-        }
-        .loading-mark::after {
-          content: ""; width: 22px; height: 22px; border-radius: 7px;
-          background: linear-gradient(135deg, rgba(255,255,255,0.95), rgba(86,188,255,0.45));
-          clip-path: polygon(50% 0, 100% 34%, 78% 100%, 22% 100%, 0 34%);
-          box-shadow: 0 0 18px rgba(255,255,255,0.48);
-        }
-        .loading-copy { min-width: 0; }
-        .loading-title { margin: 0 0 5px; font-size: 19px; font-weight: 750; letter-spacing: -0.02em; }
-        .loading-status { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.4; }
-        .loading-dots::after {
-          content: ""; animation: loading-dots 1.2s steps(4, end) infinite;
-        }
-        .loading-skeleton { position: relative; z-index: 1; display: grid; gap: 10px; }
-        .loading-row {
-          height: 64px; border-radius: 14px; border: 1px solid var(--glass-stroke);
+          position: fixed; inset: 0; display: grid; place-content: center; justify-items: center;
+          overflow: hidden; isolation: isolate; text-align: center; color: #cec5e9;
+          font-size: 15px; line-height: 1.45; --reveal: 220ms; --strike: 2s;
           background:
-            linear-gradient(90deg, transparent, rgba(255,255,255,0.09), transparent),
-            linear-gradient(180deg, rgba(255,255,255,0.07), rgba(255,255,255,0.035));
-          background-size: 220px 100%, 100% 100%;
-          background-position: -220px 0, 0 0;
-          animation: loading-shimmer 1.8s ease-in-out infinite;
+            radial-gradient(ellipse at 50% 39%, #7139c050, transparent 46%),
+            radial-gradient(ellipse at 14% 0%, #47256d8c, transparent 58%),
+            radial-gradient(ellipse at 88% 90%, #29347980, transparent 55%), #100e20;
+          animation: loading-appear .14s ease-out var(--reveal) backwards;
         }
-        .loading-row:nth-child(2) { height: 86px; animation-delay: 0.14s; }
-        .loading-row:nth-child(3) { height: 46px; animation-delay: 0.28s; opacity: 0.78; }
-        .loading-meter {
-          position: relative; z-index: 1; height: 8px; border-radius: 999px; overflow: hidden;
-          background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.08);
+        .loading-card strong {
+          color: #fbf9ff; font-size: 34px; font-weight: 640; letter-spacing: -.04em;
+          line-height: 1.15; margin: 16px 0 8px;
         }
-        .loading-meter i {
-          display: block; width: 46%; height: 100%; border-radius: inherit;
-          background: linear-gradient(90deg, var(--blue-a), #a78ff2, var(--green));
-          box-shadow: 0 0 18px rgba(86,188,255,0.45);
-          animation: loading-meter 2.4s ease-in-out infinite;
+        .loading-scene {
+          position: relative; pointer-events: none; width: min(200px, 50vw, 36svh); aspect-ratio: 1;
+          filter: drop-shadow(0 14px 24px #170c3a70);
         }
-        @keyframes loading-drift {
-          from { transform: translate3d(-18px, -8px, 0) scale(0.96); }
-          to { transform: translate3d(18px, 10px, 0) scale(1.04); }
+        .loading-scene::before {
+          content: ""; position: absolute; inset: -65%; z-index: -1;
+          background: radial-gradient(closest-side, #ab78ff6b, #8049e82b 55%, transparent);
         }
-        @keyframes loading-float {
-          0%, 100% { transform: translateY(0) rotate(-2deg); }
-          50% { transform: translateY(-5px) rotate(2deg); }
+        .loading-scene::after {
+          content: ""; position: absolute; inset: 80% 18% 0% -2%;
+          background: radial-gradient(closest-side, #bc84ff78, transparent); z-index: -1;
         }
-        @keyframes loading-shimmer {
-          to { background-position: calc(100% + 220px) 0, 0 0; }
+        .loading-scene img { position: absolute; height: auto; aspect-ratio: 1; }
+        .loading-pick { width: 82%; left: 19%; top: 0; transform-origin: 83% 80%; }
+        .loading-gem { width: 50%; left: 0; top: 42%; }
+        .loading-glints svg {
+          position: absolute; fill: currentColor; color: #dfc7ff; height: auto;
+          filter: drop-shadow(0 0 6px #ca95ff);
         }
-        @keyframes loading-meter {
-          0% { transform: translateX(-100%); }
-          55% { transform: translateX(75%); }
-          100% { transform: translateX(230%); }
+        .loading-glints svg:first-child { left: 4%; top: 24%; width: 9%; }
+        .loading-glints svg:nth-child(2) { right: 1%; top: 18%; width: 6%; color: #b3d7ff; }
+        .loading-glints svg:last-child { right: 33%; bottom: 16%; width: 5%; }
+        .loading-impact { position: absolute; left: 26%; top: 59%; width: 3%; aspect-ratio: 1; opacity: 0; }
+        .loading-impact::before {
+          content: ""; position: absolute; inset: -650%;
+          background: radial-gradient(closest-side, #fff, #e9acff9e 22%, transparent);
         }
-        @keyframes loading-dots {
-          0% { content: ""; }
-          25% { content: "."; }
-          50% { content: ".."; }
-          75%, 100% { content: "..."; }
+        .loading-impact i {
+          position: absolute; inset: 0; border-radius: 50%; background: #fff4d6;
+          box-shadow: 0 0 8px #fac1ff;
         }
-        @media (prefers-reduced-motion: reduce) {
-          .loading-card::before,
-          .loading-mark,
-          .loading-row,
-          .loading-meter i,
-          .loading-dots::after {
-            animation: none;
-          }
+        .loading-impact i:nth-child(1) { --dx: -950%; --dy: -420%; }
+        .loading-impact i:nth-child(2) { --dx: -580%; --dy: -900%; }
+        .loading-impact i:nth-child(3) { --dx: -160%; --dy: -1300%; }
+        .loading-impact i:nth-child(4) { --dx: 500%; --dy: -750%; }
+        .loading-impact i:nth-child(5) { --dx: 940%; --dy: -260%; }
+        @keyframes loading-appear { from { opacity: 0; } }
+        /* The pick pivots around the grip. Its tip meets the top facet at 38%. */
+        @keyframes loading-swing {
+          0%, 80%, 100% { transform: rotate(0); }
+          23% { transform: rotate(22deg); animation-timing-function: ease-in; }
+          38% { transform: rotate(-14deg); animation-timing-function: ease-out; }
+          49% { transform: rotate(4deg); }
+          64% { transform: rotate(-2deg); }
         }
-        /* Entrance animation only on first paint — refreshes must not flicker. */
-        body.loaded .card { animation: none; }
-        @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+        @keyframes loading-glow {
+          0%, 37%, 74%, 100% { filter: brightness(1); }
+          40% { filter: brightness(1.65) drop-shadow(0 0 16px #af74ff); }
+        }
+        @keyframes loading-flash { 0%, 37%, 58%, 100% { opacity: 0; } 39%, 43% { opacity: 1; } }
+        @keyframes loading-sparks {
+          0%, 38% { transform: translate(0,0) scale(.5); animation-timing-function: ease-out; }
+          54%, 100% { transform: translate(var(--dx),var(--dy)) scale(.25); }
+        }
+        @keyframes loading-twinkle { 50% { opacity: .34; transform: scale(.68); } }
+        /* Delay only the reveal. Rendering the dashboard removes this scene immediately. */
+        @media (prefers-reduced-motion: no-preference) {
+          .loading-pick { animation: loading-swing var(--strike) ease-in-out var(--reveal); }
+          .loading-gem { animation: loading-glow var(--strike) ease-in-out var(--reveal); }
+          .loading-impact { animation: loading-flash var(--strike) linear var(--reveal); }
+          .loading-impact i { animation: loading-sparks var(--strike) linear var(--reveal); }
+          .loading-glints svg { animation: loading-twinkle var(--strike) ease-in-out var(--reveal); }
+        }
+        @media (prefers-reduced-motion: reduce) { .loading-card { animation-duration: 0s; } }
         /* Arriving from a Discord deep link: mark what the DM was about, then
            fade back so the page does not stay decorated. */
         .route-focus {
@@ -256,7 +263,6 @@ enum WebDashboardAssets {
         .notification-modal .notification-body { padding: 0; }
         .notification-modal .notification-settings { gap: 6px; }
         .notification-modal .notification-row { min-height: 48px; }
-        .notification-modal .notification-actions { margin-top: 12px; }
         .notification-modal .modal-close { display: grid; place-items: center; width: 36px; height: 36px; flex: none; border: 1px solid var(--glass-stroke); border-radius: 10px; background: var(--field); color: var(--text); cursor: pointer; }
         .modal-close svg { width: 18px; height: 18px; }
         .modal-header { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 16px; }
@@ -307,8 +313,7 @@ enum WebDashboardAssets {
         .btn-primary {
           font: 600 14px/1 inherit; font-family: inherit; color: #fff; cursor: pointer; border: none;
           padding: 0 18px; border-radius: 12px;
-          background: linear-gradient(135deg, var(--blue-a), var(--blue-c));
-          box-shadow: 0 8px 18px rgba(32,140,255,0.30);
+          background: #8040dc; font-size: 14px; font-weight: 550;
         }
         .btn-secondary {
           font: 650 13px/1 inherit; font-family: inherit; color: var(--text); cursor: pointer;
@@ -383,34 +388,10 @@ enum WebDashboardAssets {
           font: 750 22px/1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.08em;
           color: #fff; background: rgba(255,255,255,0.08); border: 1px solid var(--glass-stroke);
         }
-        .onboarding-hero {
-          background: linear-gradient(180deg, rgba(86,188,255,0.12), rgba(255,255,255,0.03));
-          border: 1px solid rgba(86,188,255,0.22); border-radius: 18px;
-          box-shadow: 0 18px 44px rgba(0,0,0,0.28);
-          backdrop-filter: blur(24px) saturate(1.4); -webkit-backdrop-filter: blur(24px) saturate(1.4);
-          padding: 24px; margin: 0 0 14px; animation: rise 0.4s cubic-bezier(0.21,1,0.27,1) both;
-        }
-        .onboarding-title { margin: 0 0 7px; font-size: 24px; line-height: 1.1; letter-spacing: 0; }
-        .onboarding-copy { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.45; max-width: 520px; }
         .onboarding-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; align-items: center; }
         .onboarding-actions .btn-primary,
         .onboarding-actions .btn-secondary {
           display: inline-flex; align-items: center; justify-content: center; min-height: 42px; text-decoration: none;
-        }
-        .onboarding-steps { display: grid; gap: 10px; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0 0 14px; }
-        .onboarding-step {
-          border: 1px solid var(--glass-stroke); border-radius: 14px; padding: 13px;
-          background: rgba(255,255,255,0.055);
-        }
-        .onboarding-step .n {
-          width: 24px; height: 24px; border-radius: 8px; display: grid; place-items: center;
-          color: #fff; font-size: 12px; font-weight: 750; margin-bottom: 9px;
-          background: linear-gradient(135deg, var(--blue-a), var(--blue-c));
-        }
-        .onboarding-step .t { font-size: 13px; font-weight: 650; margin-bottom: 3px; }
-        .onboarding-step .d { font-size: 12px; color: var(--muted); line-height: 1.35; }
-        @media (max-width: 560px) {
-          .onboarding-steps { grid-template-columns: 1fr; }
         }
         .campaign-list { display: flex; flex-direction: column; gap: 10px; }
         .campaign-row {
@@ -442,7 +423,6 @@ enum WebDashboardAssets {
           box-shadow: 0 10px 26px rgba(0,0,0,0.26);
           backdrop-filter: blur(20px) saturate(1.4); -webkit-backdrop-filter: blur(20px) saturate(1.4);
           padding: 22px; margin: 0 0 14px;
-          animation: rise 0.4s cubic-bezier(0.21,1,0.27,1) both;
           display: flex;
           flex-direction: column;
           gap: 18px;
@@ -654,8 +634,6 @@ enum WebDashboardAssets {
         .status-card-copy { flex: 1; min-width: 0; }
         .status-card-copy h3 { margin: 2px 0 4px; font-size: 18px; letter-spacing: -0.015em; }
         .status-card-copy p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.4; }
-        /* Up to date is status information, not a feature section: one slim
-           strip, tall enough to read and no taller. */
         .status-strip { flex-direction: row; align-items: center; gap: 12px; padding: 12px 16px 12px 14px; }
         .status-strip-icon {
           width: 30px; height: 30px; flex: none; display: grid; place-items: center; border-radius: 50%;
@@ -721,7 +699,7 @@ enum WebDashboardAssets {
         .notification-settings { display: flex; flex-direction: column; gap: 5px; }
         .notification-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 43px; padding: 7px 0; border-bottom: 1px solid rgba(255,255,255,.055); cursor: pointer; }
         .notification-row > span { display: flex; flex-direction: column; gap: 3px; }
-        .notification-row strong { font-size: 13px; font-weight: 600; }
+        .notification-row strong, .suppressed-reminders h4 { font-size: 13px; font-weight: 600; }
         .notification-row small, .notification-note { color: var(--muted); font-size: 11.5px; line-height: 1.4; }
         .notification-row input[type="checkbox"] { appearance: none; -webkit-appearance: none; position: relative; flex: none; width: 46px; height: 28px; margin: 0; border-radius: 999px; border: 1px solid var(--glass-stroke); background: rgba(255,255,255,0.14); cursor: pointer; transition: background .18s ease, border-color .18s ease; }
         .notification-row input[type="checkbox"]::before { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.35); transition: transform .18s ease; }
@@ -732,10 +710,9 @@ enum WebDashboardAssets {
         .notification-row:has(input:disabled) { cursor: default; }
         @media (prefers-reduced-motion: reduce) { .notification-row input[type="checkbox"], .notification-row input[type="checkbox"]::before { transition: none; } }
         .notification-note { margin: 5px 0 9px; }
-        .notification-message { min-height: 17px; margin: 7px 0 0; color: var(--muted); font-size: 12px; }
-        .notification-actions { display: flex; justify-content: flex-end; gap: 9px; margin-top: 5px; }
-        .notification-save { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 120px; min-height: 42px; padding: 0 22px; font-size: 14px; }
-        .notification-save svg { width: 17px; height: 17px; flex: none; }
+        .notification-message { min-width: 0; overflow-wrap: anywhere; margin: 0; color: var(--muted); font-size: 12px; }
+        .notification-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; }
+        .notification-save { flex: none; min-height: 40px; padding: 0 18px; font-size: 14px; }
         /* Account-link warnings: a compact banner, not a card. */
         .link-warnings-slot:empty { display: none; }
         .link-warnings { border: 1px solid rgba(255,159,10,.22); border-radius: 14px; background: linear-gradient(115deg, rgba(109,51,172,.22), rgba(37,26,62,.72)); }
@@ -766,8 +743,9 @@ enum WebDashboardAssets {
         .toast-undo { flex: none; padding: 6px 8px; border: 0; border-radius: 8px; color: #c8b4ff; background: transparent; cursor: pointer; font: 650 14px/1 inherit; font-family: inherit; }
         .toast-undo:hover { color: #e3d9ff; background: rgba(181,145,255,.10); }
         @media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
-        .suppressed-reminders { margin-top: 14px; padding-top: 6px; border-top: 1px solid rgba(255,255,255,.07); }
-        .suppressed-reminders h4 { margin: 8px 0 4px; color: var(--muted); font-size: 10.5px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
+        .suppressed-reminders { margin-top: 10px; padding-top: 16px; border-top: 1px solid rgba(255,255,255,.07); }
+        .suppressed-reminders h4 { margin: 0 0 4px; }
+        .suppressed-reminders .notification-note { margin: 0; }
         .suppressed-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0; border-bottom: 1px solid rgba(255,255,255,.055); }
         .suppressed-row > span { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
         .suppressed-row strong { font-size: 13px; font-weight: 600; }
@@ -902,20 +880,6 @@ enum WebDashboardAssets {
 
         @media (max-width: 620px) {
           body { padding: 0 14px 48px; }
-          /* Narrow enough that one line would drop "Checked …" entirely. */
-          .account-status-body .status-strip-icon { width: 58px; height: 58px; border-radius: 17px; }
-        .account-status-body .status-strip-icon .status-svg { width: 32px; height: 32px; }
-        .account-status-body .status-strip-copy h3, .account-status-body .status-card-copy h3 { font-size: clamp(23px, 2vw, 28px); line-height: 1.15; letter-spacing: -.025em; }
-        .account-status-body .status-strip-copy p, .account-status-body .status-card-copy p { font-size: 14px; margin-top: 7px; line-height: 1.5; white-space: normal; }
-        .account-status-body .status-head .status-icon-container { width: 58px; height: 58px; border-radius: 17px; }
-        .account-status-body .state-title { font-size: 24px; }
-        .account-status-body .state-eyebrow { font-size: 12px; letter-spacing: .06em; }
-        .account-status-body .status-strip { gap: 18px; }
-          /* The source control drops under the title rather than squeezing it. */
-          .priorities-card .section-head { flex-wrap: wrap; }
-          .priorities-card .section-title { padding-top: 0; }
-          .priority-source { width: 100%; flex-direction: row; align-items: center; gap: 9px; }
-          .source-menu { right: auto; left: 0; }
           .danger-row { align-items: flex-start; flex-wrap: wrap; }
         }
         @media (max-width: 420px) {
@@ -927,76 +891,227 @@ enum WebDashboardAssets {
           .boxart { width: 54px; height: 72px; }
           .card { padding: 14px; border-radius: 16px; }
         }
-        /* Web companion: portrait artwork, broad composition and restrained purple depth. */
-        :root { color-scheme: dark; --blue-a: #b995ff; --blue-b: #965bed; --blue-c: #703bc0; }
-        body { background: radial-gradient(ellipse at 88% -12%, rgba(135,49,217,.38), transparent 48%), radial-gradient(ellipse at -16% 48%, rgba(108,44,177,.28), transparent 46%), radial-gradient(ellipse at 105% 100%, rgba(112,47,190,.28), transparent 42%), linear-gradient(145deg, #100d22, #17102d 48%, #0d0d20); background-attachment: fixed; line-height: 1.45; isolation: isolate; }
-        body::before, body::after { content: ""; position: fixed; pointer-events: none; z-index: -1; width: 105vw; height: 70vh; border-radius: 50%; transform: rotate(-22deg); border: 1px solid rgba(171,93,240,.16); }
-        body::before { top: -65vh; right: -15vw; box-shadow: 0 22px 95px rgba(124,38,197,.18), inset 0 -20px 60px rgba(137,53,213,.14); }
-        body::after { bottom: -63vh; right: -24vw; box-shadow: 0 -15px 100px rgba(124,38,197,.2); }
-        .shell { max-width: 1440px; }
-        header { min-height: 84px; gap: 12px; }
-        header h1 { font-size: 23px; }
-        header img { width: 40px; height: 40px; }
+        /* The toolbar becomes a sidebar only when the session has a fleet. */
+        :root {
+          color-scheme: dark; --muted: #bfbbcc; --text: #f6f5fb; --accent: #cfbbff;
+          --blue-a: #bb99ff; --blue-b: #975cf5; --blue-c: #7544cf; --green: #74edc1;
+          --glass-stroke: rgba(255,255,255,.10);
+        }
+        body { padding: 0; background: linear-gradient(#191927c9,#191927df), \(sky); background-attachment: fixed; }
         button, input { font-family: inherit; }
         button { touch-action: manipulation; }
-        button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid #b995ff; outline-offset: 3px; }
+        button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid #c6aaff; outline-offset: 2px; }
         [hidden] { display: none !important; }
-        .card { background: linear-gradient(145deg, rgba(65,40,100,.42), rgba(27,23,44,.88)); border-color: rgba(181,130,245,.22); box-shadow: 0 14px 42px rgba(0,0,0,.2), inset 0 1px 0 rgba(221,192,255,.04); }
-        .miner-detail { gap: 24px; }
-        .account-status-header { display: grid; grid-template-columns: minmax(240px, 1fr) minmax(0, 1.6fr); align-items: center; gap: 36px; padding: 26px; border: 1px solid rgba(181,130,245,.35); border-radius: 24px; background: radial-gradient(ellipse at 100% 0%, rgba(139,64,220,.16), transparent 65%), linear-gradient(115deg, rgba(109,51,172,.35), rgba(37,26,62,.85)); box-shadow: 0 16px 45px rgba(0,0,0,.18); }
-        .account-status-header .miner-identity { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
-        .account-status-header .miner-avatar { width: 84px; height: 84px; }
-        .account-status-header .miner-identity h2 { font-size: clamp(23px, 2.6vw, 32px); white-space: normal; overflow-wrap: anywhere; }
-        .account-status-body { min-width: 0; border-left: 1px solid var(--glass-stroke); padding-left: 28px; }
-        .account-status-body .status-card { margin: 0; padding: 0; border: 0; background: none; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
-        .account-status-body .status-strip-icon { width: 58px; height: 58px; border-radius: 17px; }
-        .account-status-body .status-strip-icon .status-svg { width: 32px; height: 32px; }
-        .account-status-body .status-strip-copy h3, .account-status-body .status-card-copy h3 { font-size: clamp(23px, 2vw, 28px); line-height: 1.15; letter-spacing: -.025em; }
-        .account-status-body .status-strip-copy p, .account-status-body .status-card-copy p { font-size: 14px; margin-top: 7px; line-height: 1.5; white-space: normal; }
-        .account-status-body .status-head .status-icon-container { width: 58px; height: 58px; border-radius: 17px; }
-        .account-status-body .state-title { font-size: 24px; }
-        .account-status-body .state-eyebrow { font-size: 12px; letter-spacing: .06em; }
-        .account-status-body .status-strip { gap: 18px; }
-        .last-checked { font-size: 12px; margin: 10px 0 0; }
+        .shell { min-width: 0; }
+        @media (max-width: 960px) {
+          html { scrollbar-gutter: stable; scroll-padding-top: 135px; }
+          [data-layout=host] .account-tools { min-width: 95px; justify-content: flex-end; }
+          .shell:is([data-layout=host], [data-layout=single]) header { position: sticky; top: 0; z-index: 85; background: #211f31; }
+        }
+        .workspace { min-width: 0; padding: 28px clamp(26px, 3.4vw, 68px) 16px; display: flex; flex-direction: column; }
+        .workspace > * { width: 100%; margin-inline: auto; flex: none; }
+        .workspace .portal-footer { margin-top: auto; }
+        .workspace > #app { max-width: 1640px; }
+        header, .brand, .account-tools, #dashboardnav, #dashboardnav button, #roster button {
+          display: flex; align-items: center; gap: 10px;
+        }
+        header { padding: 14px 26px; justify-content: space-between; border-bottom: 1px solid var(--glass-stroke); }
+        .brand img { width: 32px; height: 32px; display: block; }
+        .brand h1 { font-weight: 650; margin: 0; font-size: 20px; letter-spacing: -.045em; }
+        .account-tools { gap: 8px; }
+        .account-menu-btn { min-height: 40px; }
+        .host-label, #roster, #dashboardnav:empty { display: none; }
+        #dashboardnav { gap: 2px; background: #09081930; padding: 3px; border-radius: 12px; }
+        #dashboardnav button, #roster button, #switchminer {
+          background: transparent; border: 0; border-radius: 11px; cursor: pointer; font: inherit;
+          color: #e8e5f4; padding: 0 14px; min-height: 38px; font-size: 14px; text-align: left;
+        }
+        #dashboardnav button { flex: 1; justify-content: center; }
+        #dashboardnav svg, #roster svg, #switchminer svg, .weekly-count svg { width: 17px; height: 17px; color: var(--accent); flex: none; }
+        #dashboardnav button:hover, #roster button:hover, #switchminer:hover { background: #ffffff0d; }
+        #dashboardnav button[aria-current], #roster button[aria-current] {
+          background: #c1acff29; color: white; box-shadow: inset 0 1px #ffffff0b;
+        }
+        .request-count { padding: 2px 4px; font-size: 11px; color: white; background: #ffffff26; border-radius: 5px; }
+        @media (min-width: 961px) {
+          .shell:is([data-layout=host], [data-layout=single]) {
+            display: grid; height: 100dvh; min-height: 450px; grid-template-rows: auto minmax(0,1fr);
+          }
+          .shell[data-layout=host] { grid-template-columns: clamp(244px, 19vw, 300px) minmax(0,1fr); grid-template-rows: minmax(0,1fr); }
+          .shell:is([data-layout=host], [data-layout=single]) .workspace { overflow-y: auto; scrollbar-gutter: stable; }
+          [data-layout=single] header { display: grid; grid-template-columns: 1fr auto 1fr; padding-inline: clamp(26px, 3.4vw, 68px); }
+          [data-layout=single] .account-tools { justify-self: end; }
+          [data-layout=host] header {
+            flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 23px;
+            padding: 23px 16px 16px; border: none; border-right: 1px solid var(--glass-stroke);
+            background: linear-gradient(160deg,#8470d21c,#0b0b184f 85%);
+          }
+          [data-layout=host] .brand { padding: 0 10px; }
+          [data-layout=host] #dashboardnav { flex-direction: column; align-items: stretch; background: none; padding: 0; }
+          [data-layout=host] #dashboardnav button { justify-content: flex-start; gap: 12px; min-height: 40px; }
+          .request-count { margin-left: auto; }
+          [data-layout=host] #roster { display: flex; flex-direction: column; min-height: 0; }
+          #roster button { width: 100%; padding: 10px; font-size: 13px; }
+          #roster #allminers { justify-content: space-between; font-weight: 550; color: var(--muted); min-height: 34px; }
+          #roster #allminers svg { width: 14px; color: inherit; }
+          .miner-list { min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+          .miner-list button:focus-visible { outline-offset: -3px; }
+          .roster-avatar {
+            display: grid; place-items: center; position: relative; width: 32px; height: 32px;
+            flex: none; border-radius: 50%; background: #645686; overflow: hidden;
+          }
+          .roster-avatar img[src] { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+          .roster-avatar img:not([src]) { display: none; }
+          .roster-copy { min-width: 0; flex: 1; }
+          .roster-copy > * { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+          .roster-copy strong { font-weight: 550; }
+          .roster-copy small { font-size: 12px; color: var(--muted); margin-top: 2px; }
+          #roster .lucide-triangle-alert { width: 15px; color: #ffc272; }
+          .miner-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+          .miner-dot.live { background: var(--green); }
+          [data-layout=host] .account-tools { margin-top: auto; border-top: 1px solid var(--glass-stroke); padding-top: 12px; }
+          [data-layout=host] .host-label { display: block; margin: 0 5px; font-size: 13px; font-weight: 550; color: var(--text); }
+          [data-layout=host] .account-menu { order: -1; margin-right: auto; }
+          [data-layout=host] .account-menu-pop { top: auto; left: 0; bottom: calc(100% + 8px); transform-origin: bottom left; }
+        }
+        .card { background: #ffffff0c; border: 1px solid #ffffff13; border-radius: 20px; box-shadow: none; }
+        .modal-card, .account-menu-pop { background: #292838fa; border-color: #ffffff24; }
+        .miner-detail { gap: 20px; padding: 0; }
+        .miner-identity { gap: 13px; padding: 0; border: none; background: none; box-shadow: none; }
+        .miner-avatar { width: 41px; height: 41px; }
+        .miner-avatar svg { width: 21px; height: 21px; }
+        .miner-identity-copy { flex: 0 1 auto; }
+        .miner-identity h2 { font-weight: 620; font-size: 27px; white-space: normal; overflow-wrap: anywhere; letter-spacing: -.04em; }
+        .miner-linked:not(.unlinked) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+        #switchminer { display: grid; place-items: center; padding: 0; width: 36px; margin-left: -10px; }
+        #switchminer svg { color: var(--muted); width: 14px; }
+        .account-status-body { margin-top: 23px; }
+        .account-status-body .status-card {
+          position: relative; isolation: isolate; overflow: hidden; margin: 0; padding: 24px 30px;
+          min-height: 288px; justify-content: center;
+          background: linear-gradient(125deg, #563634, #223349 68%, #1f2030); border-color: #ffffff24;
+        }
+        .art-tint { position: absolute; inset: -16%; width: 132%; height: 132%; filter: blur(48px) saturate(1.3); opacity: .33; z-index: -1; pointer-events: none; }
         .status-head, .state-head { flex-wrap: wrap; }
         .status-card-copy { flex-basis: 160px; }
-        .status-refresh { min-height: 44px; }
-        .state-feature-copy { min-width: 0; }
-        .state-watching { flex-shrink: 1; overflow-wrap: anywhere; min-width: 0; }
-        .state-title { overflow-wrap: anywhere; white-space: normal; }
-        .dashboard-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 24px; align-items: stretch; }
-        .dashboard-grid > .card { margin: 0; min-width: 0; padding: 24px; border-radius: 24px; display: flex; flex-direction: column; gap: 20px; }
-        .section-title h3 { font-size: 21px; letter-spacing: -.025em; }
-        .section-head { flex-wrap: wrap; }
-        .section-icon { width: 44px; height: 44px; border-radius: 14px; }
+        .account-status-body .status-card-copy h3, .account-status-body .status-strip-copy h3 { font-size: 21px; }
+        .account-status-body .status-strip-copy p { white-space: normal; line-height: 1.5; }
+        .account-status-body .status-card:has(> .state-feature:not(.mining-feature)) {
+          display: grid; grid-template-columns: min(22.5%, 174px) minmax(0,1fr); align-content: center; gap: 10px 30px;
+        }
+        .status-card > .state-feature:not(.mining-feature) { display: contents; }
+        .status-card > .state-feature:not(.mining-feature) .state-art { grid-column: 1; grid-row: 1 / 4; width: 100%; }
+        .status-card:has(> .state-feature) > :is(.state-head,.section-foot) { grid-column: 2; justify-content: flex-start; }
+        .last-checked { min-height: 15px; margin: 6px 2px 0; text-align: right; font-size: 12px; }
+        .state-feature { gap: 28px; }
+        .mining-feature { display: grid; grid-template-columns: min(22.5%, 174px) minmax(0,1fr); gap: 18px 30px; align-content: center; }
+        .state-feature .state-art { width: 132px; height: auto; aspect-ratio: 3 / 4; object-fit: contain; border-radius: 15px; align-self: center; }
+        .mining-feature .state-art { width: 100%; grid-row: 1 / 3; }
+        .mining-feature .state-feature-copy { align-self: end; }
+        .campaign-progress { align-self: start; }
+        .state-head { gap: 6px; }
+        .state-head .status-refresh { min-height: 36px; font-size: 12px; background: #17162740; border: 1px solid #ffffff14; }
+        .state-eyebrow { text-transform: none; font-size: 13px; letter-spacing: 0; font-weight: 550; }
+        .mining-feature .state-eyebrow { color: #81ffcf; display: flex; align-items: center; gap: 7px; }
+        .mining-feature .state-eyebrow::before { content: ""; width: 7px; height: 7px; background: currentColor; border-radius: 50%; }
+        .state-title { font-size: 35px; font-weight: 650; letter-spacing: -.045em; white-space: normal; overflow-wrap: anywhere; line-height: 1.14; margin-top: 3px; }
+        .state-detail { color: #dedbea; margin-top: 9px; font-size: 14px; overflow-wrap: anywhere; }
+        .state-meta { flex-direction: row; align-items: baseline; }
+        .state-pct { color: white; font-size: 14px; font-weight: 600; }
+        .state-progress { color: #dedbea; font-size: 13px; font-weight: 450; }
+        .bar { height: 7px; background: #ffffff29; }
+        .bar > i { background: linear-gradient(90deg,#af84ff,#dac6ff); box-shadow: none; }
+        .state-reward, .weekly-count { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 16px; color: #dfdbec; font-size: 13px; }
+        .state-reward strong { color: white; font-weight: 600; overflow-wrap: anywhere; }
+        .state-reward img { width: 32px; height: 32px; object-fit: contain; border-radius: 8px; background: #14122680; }
+        .state-reward img:not([src]), .state-reward:empty { display: none; }
+        .campaign-end { margin-left: auto; font-size: 12px; }
+        .campaign-end:only-child { margin-left: 0; }
+        .dashboard-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 20px; }
+        .dashboard-grid > .card { margin: 0; min-width: 0; padding: 14px 20px; gap: 8px; }
+        .dashboard-grid .section-head { align-items: center; flex-wrap: wrap; }
+        .dashboard-grid .section-title { padding-top: 0; }
+        .section-title h3 { font-size: 18px; letter-spacing: -.03em; font-weight: 600; }
+        .text-action, .btn-secondary, .account-menu-item { min-height: 40px; }
+        .text-action { font-size: 13px; color: var(--accent); font-weight: 500; }
         .section-note { white-space: normal; }
-        .section-subtitle { margin: 4px 0 0; color: var(--muted); font-size: 13px; font-weight: 400; }
-        #route-drops .section-title { display: block; }
-        .dashboard-grid .section-head { align-items: center; min-height: 48px; }
-        .dashboard-grid .priorities-card .section-title { padding-top: 0; }
-        .dashboard-grid .priority-source-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-        .priorities-card .priority-source { margin-left: auto; width: auto; }
-        .priorities-explainer { line-height: 1.5; }
-        .priority-preview { gap: 12px; }
-        .priority-preview-meta { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
-        .priority-preview-count { font-size: 12.5px; }
-        .priorities-body { gap: 14px; }
-        .global-priority-artwork { width: 100%; margin: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; align-items: start; }
-        .global-priority-artwork figure { min-width: 0; margin: 0; }
-        .global-priority-artwork :is(img, .art-fallback) { display: block; width: 100%; height: auto; aspect-ratio: 3 / 4; object-fit: contain; border-radius: 12px; background: rgba(0,0,0,.18); box-shadow: 0 8px 20px rgba(0,0,0,.2); }
-        .global-priority-artwork figcaption { margin-top: 8px; font-size: 11px; font-weight: 600; overflow-wrap: anywhere; color: var(--muted); }
-        .global-priority-artwork .priority-art-more { width: auto; height: auto; min-height: 28px; grid-column: 1 / -1; border-radius: 8px; background: none; border: 0; justify-self: start; font-size: 12px; }
-        .priority-rows { max-height: 360px; overflow-y: auto; overscroll-behavior: contain; }
-        .priority-row-name { overflow-wrap: anywhere; }
-        .priority-row-btn, .priority-add, .text-action, .btn-secondary, .detail-back, .account-menu-item, .account-menu-btn { min-height: 44px; }
-        .section-foot { margin-top: 18px; }
-        .dashboard-grid > .card > .section-foot { margin-top: auto; padding-top: 4px; border-top: 0; }
-        .dashboard-grid > .card > .section-foot > .text-action { display: block; font-size: 13px; line-height: 1.4; font-weight: 600; transition: background .15s ease, border-color .15s ease; }
-        .dashboard-grid > .card > .section-foot > .text-action:hover { background: rgba(163,99,239,.23); border-color: rgba(181,130,245,.36); }
-        .section-foot > .text-action { width: 100%; padding: 12px; background: rgba(163,99,239,.13); border: 1px solid rgba(181,130,245,.18); border-radius: 12px; }
-        .completed-filter { margin: 0; align-self: center; max-width: 100%; flex-shrink: 0; }
-        .completed-filter button { min-height: 44px; }
-        .completed-filter button.active { border-color: rgba(185,149,255,.5); background: rgba(155,95,230,.24); }
+        .global-priority-artwork { width: 100%; display: block; margin: 0; }
+        .global-priority-artwork figure, .recent-drop {
+          display: flex; align-items: center; gap: 12px; min-width: 0; margin: 0;
+          padding: 9px 0; font-size: 14px; font-weight: 550; overflow-wrap: anywhere;
+        }
+        .global-priority-artwork figure + figure, .recent-drop + .recent-drop { border-top: 1px solid var(--glass-stroke); }
+        .global-priority-artwork :is(img, .art-fallback) {
+          display: block; width: 34px; height: auto; aspect-ratio: 3 / 4; object-fit: contain; border-radius: 6px;
+        }
+        .priority-rank { color: var(--muted); font-size: 12px; min-width: 10px; }
+        .global-priority-artwork .priority-art-more { width: auto; height: auto; padding: 4px; background: none; border: none; font-weight: 500; }
+        .priority-preview-meta { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; justify-content: space-between; }
+        .priority-preview-meta span { font-weight: 400; font-size: 12px; color: var(--muted); }
+        .priority-follow { min-height: 50px; background: none; border: 0; border-bottom: 1px solid var(--glass-stroke); border-radius: 0; padding: 0 0 8px; }
+        .priority-follow span { font-size: 13px; font-weight: 500; }
+        .priority-exclusions { display: flex; align-items: center; justify-content: space-between; gap: 8px; border: 0; padding: 0; color: var(--muted); font-size: 13px; }
+        .recent-drop { padding: 14px 0; }
+        .recent-drop > div { flex: 1; }
+        .recent-drop strong { font-weight: 600; }
+        .recent-drop small { display: block; font-weight: 400; color: var(--muted); font-size: 12px; margin-top: 4px; }
+        .recent-drop :is(img,.art-fallback) { border-radius: 10px; background: #13101f66; width: 45px; height: 45px; object-fit: contain; flex: none; }
+        .recent-drop img[data-game] { width: 34px; border-radius: 6px; }
+        .weekly-count { font-size: 12px; border-top: 1px solid var(--glass-stroke); padding-top: 14px; margin-top: 0; }
+        .completed-filter { margin: 0; align-self: flex-start; max-width: 100%; flex-shrink: 0; padding: 3px; gap: 2px; background: #100e1f50; border-radius: 11px; }
+        .completed-filter button { min-height: 34px; border: none; border-radius: 8px; font-size: 12px; padding: 6px 12px; }
+        .completed-filter button.active { background: #b69be638; }
+        .completed-filter button:disabled { opacity: .58; cursor: default; }
+        .modal-backdrop { z-index: 110; }
+        .miner-avatar, .operator-miner-avatar { position: relative; }
+        .miner-avatar img, .operator-miner-avatar img { position: absolute; inset: 0; }
+        .miner-avatar img:not([src]), .operator-miner-avatar img:not([src]) { display: none; }
+        .access-queue { overflow-wrap: anywhere; }
+        .access-queue:first-child { margin-top: 0; }
+        .portal-footer { padding-top: 20px; }
+        @media (max-width: 960px) {
+          .workspace { padding: 24px; }
+          header { padding: 14px 22px; }
+        }
+        @media (max-width: 760px), (min-width: 961px) and (max-width: 1030px) {
+          .dashboard-grid { grid-template-columns: minmax(0,1fr); }
+          .state-feature { gap: 14px 20px; }
+          .state-title { font-size: 28px; }
+          .account-status-body .status-card { padding: 20px; }
+        }
+        @media (max-width: 760px) {
+          body { padding: 0; background: #191927; }
+          header { flex-wrap: wrap; padding: 11px 16px 15px; background: linear-gradient(120deg,#44396955,#412c5855); }
+          #dashboardnav { order: 1; flex-basis: 100%; }
+          #dashboardnav button { padding: 0 4px; gap: 5px; font-size: 13px; min-height: 40px; }
+          #dashboardnav svg { display: none; }
+          .workspace { padding: 18px 16px; }
+          .miner-identity { gap: 11px; }
+          .miner-avatar { width: 34px; height: 34px; }
+          .miner-identity h2 { font-size: 22px; }
+          .miner-detail, .dashboard-grid { gap: 16px; }
+          .account-status-body { margin-top: 16px; }
+          .account-status-body .status-card { padding: 17px; min-height: 260px; }
+          .account-status-body .status-card:has(> .state-feature:not(.mining-feature)) { grid-template-columns: 27% minmax(0,1fr); gap: 12px; }
+          .account-status-body .status-strip { flex-wrap: wrap; }
+          .account-status-body .status-strip-copy { flex-basis: calc(100% - 70px); }
+          .state-feature { gap: 16px; }
+          .mining-feature { grid-template-columns: 27% minmax(0,1fr); }
+          .state-feature .state-art { width: 28%; border-radius: 12px; }
+          .mining-feature .state-art { width: 100%; grid-row: 1; }
+          .mining-feature .state-feature-copy { align-self: center; }
+          .campaign-progress { grid-column: 1 / -1; }
+          .state-title { font-size: 24px; }
+          .state-detail, .state-eyebrow { font-size: 12px; }
+          .state-head .status-refresh { padding: 6px 8px; }
+          .state-head .status-refresh .refresh-glyph { display: none; }
+          .state-reward { font-size: 12px; }
+          .portal-footer { padding: 16px; font-size: 11px; }
+          .modal-backdrop { padding: 12px; }
+          .modal-card { padding: 18px; }
+          .dashboard-grid > .card { padding: 12px 18px; }
+          .completed-filter button, .text-action, .account-menu-btn, .btn-secondary { min-height: 44px; }
+        }
         .completed-row { display: grid; grid-template-columns: 112px minmax(0,1fr) auto; column-gap: 18px; row-gap: 12px; padding: 16px 0; align-items: start; }
         .completed-row:first-child { padding-top: 0; }
         /* The cover spans the title and reward rows, so it anchors the row's height. */
@@ -1007,63 +1122,38 @@ enum WebDashboardAssets {
         .completion-state { color: #d9bd96; font-size: 11px; font-weight: 600; text-align: right; align-self: start; padding-top: 4px; }
         .completion-state.is-complete { color: #67db94; }
         .completion-check { width: 12px; height: 12px; margin-right: 3px; vertical-align: -2px; }
-        .shell { min-width: 0; }
         #app, .miner-detail, .miner-detail > *, .account-status-header .miner-identity { min-width: 0; max-width: 100%; }
-        .operator-hero { display: flex; align-items: center; justify-content: space-between; gap: 28px; padding: 32px; border-radius: 24px; border-color: rgba(181,130,245,.35); background: radial-gradient(ellipse at 100% 0%, rgba(139,64,220,.22), transparent 65%), linear-gradient(115deg, rgba(109,51,172,.35), rgba(37,26,62,.85)); }
-        .operator-hero h2 { margin: 6px 0 8px; font-size: clamp(26px,3vw,36px); letter-spacing: -.035em; }
-        .operator-hero p { margin: 0; color: var(--muted); }
-        .operator-hero .eyebrow { color: #c3a1f7; }
-        .operator-guidance { max-width: 32ch; line-height: 1.5; font-size: 14px; }
-        .operator-section { margin-top: 30px; }
-        .operator-section-head { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin: 0 0 20px; }
-        .operator-section-head h2 { margin: 0; font-size: 21px; letter-spacing: -.025em; }
-        .operator-section-head h2 span { font-size: 13px; color: #cfb3ef; padding: 3px 9px; border-radius: 8px; background: rgba(181,130,245,.12); margin-left: 7px; }
-        .operator-section-head p { margin: 6px 0 0; font-size: 13px; }
-        .operator-attention { font-size: 12px; color: #edc68b; white-space: nowrap; }
-        .operator-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 22px; }
-        .operator-miner-card { margin: 0; padding: 24px; border-radius: 24px; min-width: 0; display: flex; flex-direction: column; }
-        .operator-miner-heading { display: flex; gap: 13px; align-items: center; }
-        .operator-miner-avatar { width: 48px; height: 48px; font-weight: 650; }
-        .operator-miner-name { min-width: 0; flex: 1; }
-        .operator-miner-name h3 { margin: 0; font-size: 19px; overflow-wrap: anywhere; letter-spacing: -.025em; }
-        .operator-miner-name p { margin: 3px 0 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
-        .operator-status { flex: none; font-size: 11px; color: #d5c5e9; border: 1px solid rgba(181,130,245,.2); padding: 5px 9px; border-radius: 20px; }
-        .operator-status.is-mining { color: #85e4a9; border-color: rgba(89,214,143,.25); background: rgba(52,199,89,.07); }
-        .operator-status.needs-attention { color: #edc68b; border-color: rgba(237,198,139,.25); }
-        .operator-miner-state { border-top: 1px solid var(--glass-stroke); padding: 22px 0; margin-top: 20px; flex: 1; }
-        .operator-game, .operator-resting { display: flex; align-items: center; gap: 16px; min-height: 85px; }
-        .operator-game > div, .operator-resting > div { min-width: 0; }
-        .operator-game :is(img, .art-fallback) { width: 56px; height: 75px; border-radius: 10px; object-fit: cover; background: rgba(255,255,255,.04); flex: none; }
-        .operator-game h4, .operator-resting h4 { font-size: 19px; letter-spacing: -.02em; margin: 5px 0; overflow-wrap: anywhere; }
-        .operator-game p, .operator-resting p { color: var(--muted); font-size: 13px; margin: 0; overflow-wrap: anywhere; }
-        .operator-game .eyebrow { color: #85e4a9; font-size: 10px; }
-        .operator-resting .section-icon { width: 48px; height: 48px; flex: none; }
-        .operator-resting .section-icon svg { width: 24px; height: 24px; }
-        .operator-miner-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--glass-stroke); padding-top: 16px; }
-        .operator-miner-foot > span { font-size: 12px; color: var(--muted); }
-        .operator-miner-foot > div { display: flex; align-items: center; gap: 15px; }
-        .operator-miner-foot .btn-secondary { font-size: 12px; }
-        .operator-empty { padding: 28px; border-radius: 24px; grid-column: 1/-1; }
+        #operator-miners-title { margin: 0; font-size: 27px; letter-spacing: -.035em; }
+        #operator-miners-title + p { margin: 6px 0 22px; font-size: 14px; }
+        .operator-grid { padding: 0 20px; }
+        .operator-miner-card {
+          display: grid; align-items: center; grid-template-columns: minmax(0,1fr) minmax(0,1fr) auto;
+          gap: 18px; padding: 20px 0; overflow-wrap: anywhere; font-size: 13px;
+        }
+        .operator-miner-card + .operator-miner-card { border-top: 1px solid var(--glass-stroke); }
+        .operator-miner-heading { display: flex; gap: 12px; align-items: center; }
+        .operator-miner-name h3 { margin: 0; font-size: 16px; letter-spacing: -.015em; }
+        .operator-miner-name p { margin: 3px 0 0; font-size: 12px; color: var(--muted); }
+        .operator-resting, .operator-miner-foot > span { color: var(--muted); }
+        .operator-miner-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; font-size: 12px; }
+        .operator-miner-foot button { font-size: 13px; }
+        @media (max-width: 820px), (min-width: 961px) and (max-width: 1099px) {
+          .operator-miner-card { grid-template-columns: repeat(2,minmax(0,1fr)); }
+          .operator-miner-foot { grid-column: 1/-1; }
+          .operator-miner-foot span { margin-right: auto; }
+        }
+        @media (max-width: 560px) {
+          .operator-miner-card { grid-template-columns: minmax(0,1fr); gap: 10px; }
+          .operator-miner-foot span { width: 100%; }
+          .operator-miner-foot { justify-content: space-between; }
+        }
         .access-queue, .dashboard-notice { padding: 20px; margin: 16px 0; }
         .access-queue h2 { font-size: 19px; margin: 0; }
         .access-queue p { margin: 6px 0; font-size: 14px; }
         .access-row { border-top: 1px solid var(--glass-stroke); display: flex; gap: 10px; flex-wrap: wrap; align-items: center; justify-content: space-between; padding-top: 14px; margin-top: 14px; overflow-wrap: anywhere; }
         .access-row .onboarding-actions { margin: 0; }
-        .onboarding-hero { overflow-wrap: anywhere; }
         .dashboard-notice { border-color: var(--orange); }
         .dashboard-notice[hidden] { display: none; }
-        @media (max-width: 800px) {
-          .operator-grid { grid-template-columns: minmax(0,1fr); }
-          .operator-hero { align-items: flex-start; flex-direction: column; gap: 22px; }
-        }
-        @media (max-width: 560px) {
-          .operator-hero, .operator-miner-card { padding: 20px; border-radius: 20px; }
-          .operator-miner-heading { flex-wrap: wrap; }
-          .operator-status { margin-left: 61px; }
-          .operator-miner-foot { align-items: flex-start; flex-direction: column; }
-          .operator-miner-foot > div { justify-content: space-between; width: 100%; }
-          .operator-section-head { align-items: flex-start; flex-direction: column; gap: 10px; }
-        }
         .completed-rewards { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 12px; list-style: none; padding: 0; margin: 0 0 3px; min-width: 0; }
         .completed-reward { width: 72px; min-width: 0; color: var(--muted); }
         .reward-thumbnail { width: 56px; height: 56px; position: relative; border-radius: 12px; background: rgba(255,255,255,.04); border: 1px solid var(--glass-stroke); }
@@ -1108,55 +1198,39 @@ enum WebDashboardAssets {
           .drops-page .completed-art { width: 124px; grid-row: 1 / span 2; }
           .drops-page .completion-state { grid-column: auto; text-align: right; }
         }
-        @media (max-width: 900px) {
-          .dashboard-grid { grid-template-columns: minmax(0, 1fr); }
-          .global-priority-artwork { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-          .account-status-header { grid-template-columns: minmax(0,1fr); gap: 22px; }
-          .account-status-body { border-left: 0; border-top: 1px solid var(--glass-stroke); padding: 22px 0 0; }
-        }
         @media (max-width: 560px) {
-          body { padding: 0 16px 32px; }
-          header { min-height: 72px; gap: 7px; flex-wrap: wrap; }
-          header h1 { font-size: 19px; }
-          header img { width: 32px; height: 32px; }
-          header #navback { order: 5; flex-basis: 100%; margin: 0 0 12px; }
-          header #navback:empty { display: none; }
-          .account-status-header, .dashboard-grid > .card, .drops-page > .completed-list, .weekly-summary { padding: 18px; border-radius: 20px; }
-          .account-status-header .miner-avatar { width: 64px; height: 64px; }
-          .global-priority-artwork { display: flex; flex-wrap: nowrap; gap: 12px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; padding: 0 0 10px; }
-          .global-priority-artwork figure { flex: 0 0 29%; scroll-snap-align: start; }
-          .global-priority-artwork .priority-art-more { flex: 0 0 auto; align-self: center; white-space: nowrap; }
-          .account-status-body .status-strip { flex-wrap: wrap; }
-          .account-status-body .status-strip-icon { width: 44px; height: 44px; border-radius: 13px; }
-          .account-status-body .status-strip-icon .status-svg { width: 26px; height: 26px; }
-          .account-status-body .status-strip .status-refresh { margin-left: 62px; }
-          .account-status-body .status-strip-copy { flex-basis: calc(100% - 62px); }
-          .dashboard-grid { gap: 18px; }
+          .drops-page > .completed-list, .weekly-summary { padding: 18px; }
           .completed-row { grid-template-columns: 80px minmax(0,1fr); gap: 6px 14px; }
           .completed-art { width: 80px; grid-row: 1 / span 3; }
           .completion-state { grid-column: 2; text-align: left; padding-top: 0; }
           .drops-page-heading { align-items: flex-start; flex-direction: column; }
-          .section-title h3 { font-size: 19px; }
-          .dashboard-grid .completed-filter { flex-basis: 100%; margin-left: 0; }
-          .priority-source-label { display: none; }
           .history-pagination { gap: 10px; }
         }
-        span.art-fallback, .global-priority-artwork span.art-fallback, .operator-game span.art-fallback {
+        span.art-fallback, .global-priority-artwork span.art-fallback, .recent-drop span.art-fallback {
           display: grid; place-items: center; overflow: hidden; color: #decaff; font-size: 18px; font-weight: 700;
           background: linear-gradient(145deg, #503478, #2d2046);
         }
+        .invite-share { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 16px 0 0; }
+        .invite-share input { flex: 1 1 240px; min-width: 0; padding: 12px; color: var(--text); background: var(--field); border: 1px solid var(--field-stroke); border-radius: 10px; }
+        .invite-share button { min-width: 120px; min-height: 42px; }
+        #invitenotice { flex-basis: 100%; margin: 0; }
+        #invitenotice:empty { display: none; }
+        \(invitationCSS)
       </style>
     </head>
     <body>
       <div class="shell">
         <header>
+          <div class="brand">
           <picture>
             <source srcset="/app/logo-light.png?v=\(assetVersion)" media="(prefers-color-scheme: light)">
             <img id="hdrlogo" src="/app/logo-dark.png?v=\(assetVersion)" alt="">
           </picture>
           <h1>SwiftMiner</h1>
-          <span id="navback"></span>
-          <span class="spacer"></span>
+          </div>
+          <nav id="dashboardnav" aria-label="Dashboard"></nav>
+          <div id="roster"></div>
+          <div class="account-tools">
           <button class="account-menu-btn header-icon-btn" id="notificationsbtn" type="button" aria-label="Notification settings" title="Notification settings" hidden>
             <!-- @license lucide-static v0.460.0 - ISC -->
             <svg class="lucide lucide-bell account-menu-icon" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></svg>
@@ -1166,6 +1240,7 @@ enum WebDashboardAssets {
                     aria-haspopup="menu" aria-expanded="false" aria-label="Account menu">
               <!-- @license lucide-static v0.460.0 - ISC -->
               <svg class="lucide lucide-circle-user account-menu-icon" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><circle cx="12" cy="10" r="3" /><path d="M7 20.662V19a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v1.662" /></svg>
+              <span class="host-label">Host account</span>
               <!-- @license lucide-static v0.460.0 - ISC -->
               <svg class="lucide lucide-chevron-down account-menu-caret" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
             </button>
@@ -1173,33 +1248,26 @@ enum WebDashboardAssets {
               <button class="account-menu-item" id="signout" type="button" role="menuitem"><!-- @license lucide-static v0.460.0 - ISC --><svg class="lucide lucide-log-out" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><polyline points="16 17 21 12 16 7" /><line x1="21" x2="9" y1="12" y2="12" /></svg><span>Sign out</span></button>
             </div>
           </div>
+          </div>
         </header>
+        <div class="workspace">
         <div id="logoutnotice" class="dashboard-notice card" role="alert" hidden></div>
         <div id="loadnotice" class="dashboard-notice card" role="status" hidden></div>
         <div id="app">
-          <div class="card loading-card" role="status" aria-live="polite">
-            <div class="loading-hero">
-              <div class="loading-mark" aria-hidden="true"></div>
-              <div class="loading-copy">
-                <h2 class="loading-title">Warming up SwiftMiner</h2>
-                <p class="loading-status"><span id="loading-copy">Checking miner link</span><span class="loading-dots" aria-hidden="true"></span></p>
-              </div>
-            </div>
-            <div class="loading-meter" aria-hidden="true"><i></i></div>
-            <div class="loading-skeleton" aria-hidden="true">
-              <div class="loading-row"></div>
-              <div class="loading-row"></div>
-              <div class="loading-row"></div>
-            </div>
+          <div class="loading-card">
+            \(loadingLayers.isEmpty ? "" : loadingScene)
+            <strong>SwiftMiner</strong>
+            <span role="status">Loading dashboard…</span>
           </div>
         </div>
         <footer class="portal-footer">
-          <span id="footer-meta">SwiftMiner</span>
-          <span class="sep" aria-hidden="true">·</span>
-          <a href="https://swiftminer.app/help/security-privacy/" target="_blank" rel="noreferrer">Privacy</a>
-          <span class="sep" aria-hidden="true">·</span>
-          <a href="https://swiftminer.app/help/" target="_blank" rel="noreferrer">Support</a>
+            <span id="footer-meta">SwiftMiner</span>
+            <span class="sep" aria-hidden="true">·</span>
+            <a href="https://swiftminer.app/help/security-privacy/" target="_blank" rel="noreferrer">Privacy</a>
+            <span class="sep" aria-hidden="true">·</span>
+            <a href="https://swiftminer.app/help/" target="_blank" rel="noreferrer">Support</a>
         </footer>
+        </div>
       </div>
       <script src="/app/app.js?v=\(assetVersion)"></script>
     </body>

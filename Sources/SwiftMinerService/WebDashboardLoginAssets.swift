@@ -184,6 +184,211 @@ extension WebDashboardAssets {
     <svg class="mark" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M6 0 1.714 4.286V19.714H6.857V24l4.286-4.286h3.428L22.286 12V0Zm14.571 11.143-3.428 3.428h-3.429l-3 3v-3H6.857V1.714h13.714ZM11.571 4.714h1.715v5.143h-1.715Zm4.715 0H18v5.143h-1.714Z"/></svg>
     """
 
+    // The public invitation and the authenticated request share the same design.
+    static let invitationIcon = """
+    <picture><source srcset="/app/logo-light.png?v=\(assetVersion)" media="(prefers-color-scheme: light)">
+      <img class="invite-icon" src="/app/logo-dark.png?v=\(assetVersion)" width="84" height="84" alt="">
+    </picture>
+    """
+
+    static let invitationNote = """
+    <aside class="invite-note">
+      <span class="invite-shield" aria-hidden="true"><!-- @license lucide-static v0.460.0 - ISC --> <svg aria-hidden="true" class="lucide lucide-shield-check" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" > <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" /> <path d="m9 12 2 2 4-4" /> </svg></span>
+      <div>
+        <strong>Before you connect</strong>
+        <p>Confirm the address with a host you trust. If you approve, Twitch gives their Mac an access token. Never share your activation code.</p>
+        <a class="invite-help" href="https://swiftminer.app/help/invited-to-swiftminer/" target="_blank" rel="noreferrer">What am I approving?</a>
+      </div>
+    </aside>
+    """
+
+    static let invitationCSS = """
+    body.invitation, body:has([data-layout=setup]) {
+      color-scheme: light; --paper: #f5f3f8; --panel: #ffffffef; --inset: #f7f5fa; --text: #1c1822;
+      --muted: #655e6d; --accent: #7044d0; --line: #2b1e371c; color: var(--text);
+      margin: 0; padding: clamp(18px,4vh,46px) 16px; min-height: 100svh;
+      font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased; font-optical-sizing: auto;
+      background: radial-gradient(circle at 50% 0%,#7f50dc24,transparent 42rem),var(--paper);
+    }
+    @media (prefers-color-scheme: dark) {
+      body.invitation, body:has([data-layout=setup]) {
+        color-scheme: dark; --paper: #100c17; --panel: #1d1726f2; --inset: #241d2f;
+        --text: #f7f3fb; --muted: #beb5c6; --accent: #bc9eff; --line: #ffffff1a;
+      }
+    }
+    .invitation *, .invitation { box-sizing: border-box; }
+    @media (min-width: 600px) {
+      body.invitation, body:has([data-layout=setup]) { padding-top: clamp(24px, 50svh - 320px, 140px); }
+    }
+    .invitation main, .shell[data-layout=setup] {
+      max-width: 556px; margin: 0 auto; position: relative; background: var(--panel);
+      border: 1px solid var(--line); border-radius: 26px; box-shadow: 0 22px 70px #27193724;
+    }
+    [data-layout=setup] .workspace { padding: 0; }
+    [data-layout=setup] header { position: absolute; top: 10px; right: 10px; z-index: 2; padding: 0; background: none; border: 0; }
+    [data-layout=setup] .brand { display: none; }
+    [data-layout=setup] .account-menu-btn { color: var(--muted); }
+    [data-layout=setup] .account-menu-pop, [data-layout=setup] .dashboard-notice { color: #f7f3fb; }
+    .invite { text-align: center; padding: clamp(28px,5vw,44px) clamp(20px,5vw,40px) 30px; overflow-wrap: anywhere; }
+    .invite-icon { display: block; margin: 0 auto 20px; border-radius: 19px; box-shadow: 0 10px 26px #653cb932; }
+    .invite .invite-label { color: var(--accent); font-size: 15px; font-weight: 550; margin: 0 auto 6px; }
+    .invite :is(h1,h2) {
+      margin: 0 auto; font-size: clamp(26px,6.5vw,36px); font-weight: 620; line-height: 1.15;
+      letter-spacing: -.018em; text-wrap: balance;
+    }
+    .invite-copy {
+      margin: 12px auto 0; max-width: 380px; color: var(--muted);
+      font-size: clamp(16px,3vw,17px); line-height: 1.5; text-wrap: balance;
+    }
+    .invite .onboarding-actions { display: grid; gap: 10px; margin-top: 24px; justify-content: stretch; }
+    .invite .onboarding-actions:empty { display: none; }
+    .invite .btn-primary {
+      display: flex; justify-content: center; align-items: center; gap: 10px; background: #9146ff;
+      box-shadow: 0 5px 14px #9146ff29; min-height: 50px; color: white; border: 0; border-radius: 13px;
+      font: inherit; font-size: 16px; font-weight: 600; text-decoration: none; cursor: pointer; height: auto; padding: 10px;
+    }
+    .invite .mark { width: 19px; height: 19px; }
+    .invite .btn-primary:hover { filter: brightness(1.06); }
+    .invite .btn-secondary, .invite .activation-code { background: var(--inset); color: var(--text); border: 1px solid var(--line); }
+    .invite .activation-code { user-select: all; }
+    .invite .btn-secondary:only-child { min-height: 52px; }
+    .invite-hint { margin: 12px auto 0; color: var(--muted); font-size: 13px; }
+    .invite-note {
+      display: grid; grid-template-columns: auto minmax(0,1fr); gap: 14px; align-items: start;
+      padding: 18px; margin: 26px auto 0; border-radius: 16px; text-align: left;
+      background: var(--inset); font-size: 14px; line-height: 1.5;
+    }
+    .invite-shield {
+      display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%;
+      background: color-mix(in srgb,var(--accent) 12%,transparent); color: var(--accent);
+    }
+    .invite-shield svg { width: 21px; height: 21px; }
+    .invite-note strong {
+      display: flex; align-items: center; min-height: 36px; font-size: 15px; font-weight: 600; color: var(--text);
+    }
+    .invite-note p { color: var(--muted); margin: 0; text-wrap: pretty; }
+    .invite-help {
+      display: inline-block; margin-top: 8px; font-weight: 550; color: var(--accent);
+      text-decoration: underline; text-underline-offset: 3px; text-decoration-color: transparent;
+    }
+    .invite-help:hover, .invite-help:focus-visible { text-decoration-color: currentColor; }
+    [data-layout=setup] .portal-footer {
+      display: flex; flex-wrap: wrap; gap: 8px; align-items: center; color: var(--muted);
+      border-top: 1px solid var(--line); padding: 17px clamp(20px,5vw,40px);
+      justify-content: center; font-size: 12px;
+    }
+    @media (max-width: 480px) {
+      .invite-icon { width: 66px; height: 66px; margin-bottom: 16px; }
+      .invite-note { padding: 16px; gap: 10px; align-items: center; }
+      .invite-shield { width: 30px; height: 30px; }
+      .invite-shield svg { width: 18px; height: 18px; }
+      .invite-note strong { min-height: 30px; }
+      .invite-note > div { display: contents; }
+      .invite-note p { grid-column: 1 / -1; }
+      .invite-help { grid-column: 1 / -1; margin-top: 0; justify-self: start; }
+    }
+    """
+
+    // Keep the website's falling confetti behind the public invitation only.
+    private static let invitationConfettiCSS = """
+    .confetti {
+      position: fixed; inset: 0; overflow: hidden; pointer-events: none;
+      mask-image: linear-gradient(#000 35%, #0007 70%, transparent);
+    }
+    .confetti i {
+      position: absolute; top: -16px; left: var(--x); width: 8px; height: 12px; border-radius: 2px;
+      animation: confetti-fall var(--duration) linear var(--delay) infinite;
+      --peak: .62;
+    }
+    @keyframes confetti-fall {
+      0% { transform: translate3d(0,0,0) rotate(0deg); opacity: 0; }
+      8%, 80% { opacity: var(--peak); }
+      100% { transform: translate3d(var(--edge-drift, var(--drift)),calc(100vh + 32px),0) rotate(var(--spin)); opacity: 0; }
+    }
+    @media (prefers-color-scheme: dark) { .confetti i { --peak: .78; } }
+    /* Keep a few pieces visible in the narrow margins beside the card. */
+    @media (max-width: 680px) {
+      .confetti i:nth-child(6n+1) { left: 4px; --edge-drift: 2px; }
+      .confetti i:nth-child(6n+4) { left: calc(100% - 12px); --edge-drift: -2px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .confetti i { animation: none; opacity: .55; transform: translate3d(var(--edge-drift, var(--drift)),var(--rest),0) rotate(var(--spin)); }
+    }
+    """
+
+    static func invitePage(code: String) -> String {
+        // Only server-issued hex tokens may enter the sign-in URL.
+        guard code.utf8.count == 64, code.allSatisfy({ $0.isASCII && $0.isHexDigit }) else { return "" }
+        return """
+        <!doctype html>
+        <html lang="en">
+        <head>
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1">
+          <meta name="robots" content="noindex">
+          <meta name="referrer" content="no-referrer">
+          <title>You’re invited to SwiftMiner</title>
+          <meta property="og:title" content="You’re invited to SwiftMiner">
+          <meta property="og:description" content="Connect your Twitch account to a friend’s SwiftMiner.">
+          <link rel="icon" href="/app/logo-dark.png?v=\(assetVersion)">
+          <style>\(invitationCSS)\(invitationConfettiCSS)</style>
+        </head>
+        <body class="invitation">
+          <div class="confetti" aria-hidden="true">
+            <i style="--x: 3%; background: #9333ea; --duration: 13s; --delay: -0.4s; --drift: 28px; --spin: 420deg; --rest: 12vh;"></i>
+            <i style="--x: 8%; background: #ff007f; --duration: 15.5s; --delay: -6.1s; --drift: -22px; --spin: -340deg; --rest: 58vh;"></i>
+            <i style="--x: 12%; background: #2563eb; --duration: 12s; --delay: -9.3s; --drift: 34px; --spin: 520deg; --rest: 34vh; width: 7px; height: 7px; border-radius: 999px;"></i>
+            <i style="--x: 17%; background: #fbbf24; --duration: 14.6s; --delay: -2.8s; --drift: -30px; --spin: 380deg; --rest: 76vh;"></i>
+            <i style="--x: 21%; background: #ff007f; --duration: 12.8s; --delay: -11.2s; --drift: 18px; --spin: -460deg; --rest: 22vh; width: 9px; height: 9px;"></i>
+            <i style="--x: 26%; background: #9333ea; --duration: 16s; --delay: -4.5s; --drift: -24px; --spin: 340deg; --rest: 64vh;"></i>
+            <i style="--x: 30%; background: #2563eb; --duration: 13.7s; --delay: -8.4s; --drift: 30px; --spin: 500deg; --rest: 44vh;"></i>
+            <i style="--x: 35%; background: #fbbf24; --duration: 11.6s; --delay: -1.7s; --drift: -16px; --spin: -400deg; --rest: 8vh; width: 7px; height: 7px; border-radius: 999px;"></i>
+            <i style="--x: 39%; background: #ff007f; --duration: 15.2s; --delay: -10.4s; --drift: 24px; --spin: 360deg; --rest: 82vh;"></i>
+            <i style="--x: 44%; background: #9333ea; --duration: 12.9s; --delay: -5.6s; --drift: -32px; --spin: -520deg; --rest: 28vh; width: 9px; height: 9px;"></i>
+            <i style="--x: 48%; background: #2563eb; --duration: 14.9s; --delay: -2.2s; --drift: 20px; --spin: 440deg; --rest: 52vh;"></i>
+            <i style="--x: 53%; background: #fbbf24; --duration: 13.9s; --delay: -12.4s; --drift: -22px; --spin: 300deg; --rest: 70vh;"></i>
+            <i style="--x: 57%; background: #9333ea; --duration: 12.4s; --delay: -7.3s; --drift: 26px; --spin: -380deg; --rest: 16vh;"></i>
+            <i style="--x: 62%; background: #ff007f; --duration: 15.8s; --delay: -3.6s; --drift: -28px; --spin: 460deg; --rest: 88vh; width: 7px; height: 7px; border-radius: 999px;"></i>
+            <i style="--x: 66%; background: #2563eb; --duration: 13.3s; --delay: -9.9s; --drift: 16px; --spin: 340deg; --rest: 38vh;"></i>
+            <i style="--x: 71%; background: #fbbf24; --duration: 14.2s; --delay: -0.9s; --drift: -20px; --spin: -440deg; --rest: 62vh; width: 9px; height: 9px;"></i>
+            <i style="--x: 75%; background: #ff007f; --duration: 12.2s; --delay: -6.8s; --drift: 32px; --spin: 400deg; --rest: 26vh;"></i>
+            <i style="--x: 80%; background: #9333ea; --duration: 16.4s; --delay: -11.8s; --drift: -18px; --spin: 520deg; --rest: 74vh;"></i>
+            <i style="--x: 84%; background: #2563eb; --duration: 13.5s; --delay: -4.1s; --drift: 22px; --spin: -360deg; --rest: 48vh; width: 7px; height: 7px; border-radius: 999px;"></i>
+            <i style="--x: 89%; background: #fbbf24; --duration: 15s; --delay: -8.9s; --drift: -26px; --spin: 380deg; --rest: 14vh;"></i>
+            <i style="--x: 93%; background: #ff007f; --duration: 12.6s; --delay: -2.5s; --drift: 18px; --spin: -420deg; --rest: 66vh;"></i>
+            <i style="--x: 97%; background: #9333ea; --duration: 14.4s; --delay: -13.1s; --drift: -30px; --spin: 340deg; --rest: 40vh; width: 9px; height: 9px;"></i>
+            <i style="--x: 1%; background: #fbbf24; --duration: 14.1s; --delay: -7.7s; --drift: 20px; --spin: -380deg; --rest: 86vh;"></i>
+            <i style="--x: 5%; background: #2563eb; --duration: 12.3s; --delay: -3.2s; --drift: -18px; --spin: 460deg; --rest: 30vh; width: 7px; height: 7px; border-radius: 999px;"></i>
+            <i style="--x: 10%; background: #9333ea; --duration: 15.7s; --delay: -12.9s; --drift: 26px; --spin: 320deg; --rest: 68vh;"></i>
+            <i style="--x: 14%; background: #ff007f; --duration: 13.1s; --delay: -5.1s; --drift: -28px; --spin: -500deg; --rest: 6vh; width: 9px; height: 9px;"></i>
+            <i style="--x: 19%; background: #2563eb; --duration: 14.8s; --delay: -10.1s; --drift: 16px; --spin: 420deg; --rest: 50vh;"></i>
+            <i style="--x: 24%; background: #fbbf24; --duration: 11.9s; --delay: -0.6s; --drift: -22px; --spin: 360deg; --rest: 20vh; width: 7px; height: 7px; border-radius: 999px;"></i>
+            <i style="--x: 33%; background: #ff007f; --duration: 16.2s; --delay: -6.5s; --drift: 30px; --spin: -340deg; --rest: 60vh;"></i>
+            <i style="--x: 67%; background: #9333ea; --duration: 12.7s; --delay: -1.3s; --drift: -24px; --spin: 480deg; --rest: 78vh; width: 9px; height: 9px;"></i>
+            <i style="--x: 73%; background: #2563eb; --duration: 15.4s; --delay: -11.5s; --drift: 22px; --spin: 340deg; --rest: 10vh;"></i>
+            <i style="--x: 78%; background: #fbbf24; --duration: 13.6s; --delay: -4.8s; --drift: -16px; --spin: -420deg; --rest: 56vh; width: 7px; height: 7px; border-radius: 999px;"></i>
+            <i style="--x: 82%; background: #ff007f; --duration: 14.7s; --delay: -9.4s; --drift: 28px; --spin: 400deg; --rest: 32vh;"></i>
+            <i style="--x: 87%; background: #9333ea; --duration: 12.1s; --delay: -2.9s; --drift: -30px; --spin: 520deg; --rest: 84vh;"></i>
+            <i style="--x: 91%; background: #2563eb; --duration: 15.9s; --delay: -13.6s; --drift: 18px; --spin: -360deg; --rest: 46vh; width: 9px; height: 9px;"></i>
+            <i style="--x: 95%; background: #fbbf24; --duration: 13.2s; --delay: -6.0s; --drift: -20px; --spin: 440deg; --rest: 18vh;"></i>
+          </div>
+          <main>
+            <section class="invite">
+              \(invitationIcon)
+              <p class="invite-label">You’re invited</p>
+              <h1>Connect to SwiftMiner</h1>
+              <p class="invite-copy">Your host’s Mac can earn Twitch&nbsp;Drops for you while you’re away.</p>
+              <div class="onboarding-actions"><a class="btn-primary" href="/login/twitch?invite=\(code)">\(twitchMark)Sign in with Twitch</a></div>
+              <p class="invite-hint">Single use · Valid for 30 minutes</p>
+              \(invitationNote)
+            </section>
+          </main>
+        </body>
+        </html>
+        """
+    }
+
     private static let loginTaglines = [
         "Twitch Drops... now hands-free",
         "Drops handled. Tabs optional.",
@@ -220,15 +425,15 @@ extension WebDashboardAssets {
             """
             : #"<div class="logo">\#(gemMark)</div>"#
         var blocks = ""
+        if twitch {
+            blocks += #"<a class="btn twitch" href="/login/twitch">\#(twitchMark)Sign in with Twitch</a>"#
+        }
         if let discordSSOURL {
             let href = discordSSOURL
                 .replacingOccurrences(of: "&", with: "&amp;")
                 .replacingOccurrences(of: "\"", with: "&quot;")
             let label = accountRemoved ? "Add a Twitch account" : "Sign in with Discord"
             blocks += #"<a class="btn discord" href="\#(href)">\#(discordMark)\#(label)</a>"#
-        }
-        if twitch {
-            blocks += #"<a class="btn twitch" href="/login/twitch">\#(twitchMark)Sign in with Twitch</a>"#
         }
         if local {
             if !blocks.isEmpty { blocks += #"<div class="divider"><span></span>or<span></span></div>"# }
@@ -252,7 +457,7 @@ extension WebDashboardAssets {
             ? "Your miner was removed and its Twitch authorization was revoked."
             : local && discordSSOURL == nil && !twitch
             ? "Sign in locally with your host account"
-            : twitch ? "Sign in to manage your miner or request access with Twitch." : "Sign in to manage your miner"
+            : twitch ? "Sign in to manage your miner. New here? Open your host’s invitation." : "Sign in to manage your miner"
         let tagline = loginTaglines.randomElement() ?? "Twitch Drops, handled in the background"
         let saluteEasterEgg = tagline == "Press F to pay respects to missed Drops."
         return """
@@ -265,12 +470,12 @@ extension WebDashboardAssets {
             --glass-top: rgba(255,255,255,0.08); --glass-bottom: rgba(255,255,255,0.03);
             --glass-stroke: rgba(255,255,255,0.10);
             --field: rgba(255,255,255,0.06); --field-stroke: rgba(255,255,255,0.12);
-            --blue-a: #56bcff; --blue-c: #1669dd;
+            --blue-a: #c5aaff; --blue-c: #1669dd;
           }
           * { box-sizing: border-box; }
           html {
             min-height: 100%;
-            background: linear-gradient(135deg, #0f0c29, #302b63, #24243e);
+            background: \(sky);
           }
           body {
             margin: 0; min-height: 100vh; min-height: 100svh; min-height: 100dvh;
@@ -278,19 +483,13 @@ extension WebDashboardAssets {
             padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
             font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", system-ui, sans-serif;
             color: var(--text);
-            background: linear-gradient(135deg, #0f0c29, #302b63, #24243e);
-            background-size: 400% 400%;
-            animation: gradient-pan 20s ease infinite alternate;
+            background: \(sky);
+            color-scheme: dark; -webkit-font-smoothing: antialiased;
             background-attachment: fixed;
-            position: relative;
-            overflow: hidden;
-          }
-          @keyframes gradient-pan {
-            0% { background-position: 0% 50%; }
-            50% { background-position: 100% 50%; }
-            100% { background-position: 0% 50%; }
+            position: relative; overflow-x: hidden;
           }
           #nebula-canvas {
+            opacity: .24;
             position: fixed;
             top: 0; left: 0; width: 100%; height: 100%;
             z-index: 0;
@@ -316,17 +515,15 @@ extension WebDashboardAssets {
             100% { opacity: 0; transform: translate3d(var(--drift, 0), calc(var(--rise, 320px) * -1), 0) scale(var(--scale, 1)) rotate(var(--spin, 0deg)); }
           }
           .card {
-            width: min(380px, 100%); padding: 32px; border-radius: 28px; text-align: center;
-            background: rgba(25, 20, 40, 0.45);
-            border: 1px solid rgba(255, 255, 255, 0.08);
-            box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+            width: min(412px, 100%); padding: 32px; border-radius: 28px; text-align: center;
+            background: linear-gradient(145deg, #292639ed, #191926f0);
+            border: 1px solid #ffffff2e;
+            box-shadow: 0 22px 68px rgba(9, 6, 20, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.1);
             backdrop-filter: blur(28px) saturate(1.6);
             -webkit-backdrop-filter: blur(28px) saturate(1.6);
-            animation: rise 0.45s cubic-bezier(0.21, 1, 0.27, 1) both;
             position: relative;
             z-index: 1;
           }
-          @keyframes rise { from { opacity: 0; transform: translateY(14px) scale(0.985); } }
           .logo {
             width: 56px; height: 56px; margin: 0 auto 14px; border-radius: 15px;
             background: linear-gradient(135deg, #a78ff2, #6c52d9);
@@ -337,19 +534,20 @@ extension WebDashboardAssets {
           /* Shadow/glow is baked into the bundled PNGs per color scheme. */
           .logo-img { display: block; width: 76px; height: 76px; margin: 0 auto 10px; }
           h1 { margin: 0 0 4px; font-size: 28px; letter-spacing: -0.03em; font-weight: 700; }
-          .sub { margin: 0 0 24px; font-size: 14px; color: var(--muted); }
+          .sub { line-height: 1.5; margin: 6px 0 24px; font-size: 14px; color: var(--muted); }
           .stack { display: flex; flex-direction: column; gap: 12px; }
           .btn {
             display: flex; align-items: center; justify-content: center; gap: 10px;
             width: 100%; padding: 12px 16px; border-radius: 13px; border: none; cursor: pointer;
-            font: 600 15px/1 inherit; font-family: inherit; color: #fff; text-decoration: none;
+            font: inherit; font-size: 15px; font-weight: 550; min-height: 46px; color: #fff; text-decoration: none;
             transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
           }
-          .btn:hover { transform: translateY(-1px); filter: brightness(1.07); }
-          .btn:active { transform: translateY(0); filter: brightness(0.96); }
+          .btn:hover { filter: brightness(1.07); }
+          .btn:active { filter: brightness(0.96); }
           .mark { width: 19px; height: 19px; flex: none; }
-          .discord { background: #5865F2; box-shadow: 0 8px 20px rgba(88,101,242,0.35); }
-          .twitch  { background: #9146FF; box-shadow: 0 8px 20px rgba(145,70,255,0.35); }
+          .discord { background: #ffffff0d; border: 1px solid #ffffff1a; }
+          .discord .mark { color: #aaaaff; }
+          .twitch  { background: #8040dc; box-shadow: 0 6px 15px #713dd52e; }
           .local-btn {
             background: linear-gradient(180deg, var(--glass-top), var(--glass-bottom));
             border: 1px solid var(--glass-stroke); color: var(--text);
@@ -363,12 +561,12 @@ extension WebDashboardAssets {
           .local { display: flex; flex-direction: column; gap: 10px; }
           .local label { text-align: left; font-size: 14px; font-weight: 600; }
           .local input {
-            width: 100%; padding: 12px 14px; border-radius: 13px; font: 15px inherit; font-family: inherit;
+            width: 100%; padding: 12px 14px; border-radius: 13px; font: inherit; font-size: 16px;
             color: var(--text); background: var(--field); border: 1px solid var(--field-stroke);
             outline: none; transition: border-color 0.15s ease, box-shadow 0.15s ease;
           }
           .local input::placeholder { color: var(--muted); }
-          .local input:focus { border-color: var(--blue-a); box-shadow: 0 0 0 3px rgba(86,188,255,0.18); }
+          .local input:focus { border-color: var(--blue-a); box-shadow: 0 0 0 3px #ac82ff33; }
           .hint { margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
           .foot { margin-top: 22px; font-size: 11px; color: var(--muted); opacity: 0.8; }
           @media (max-height: 620px) {
@@ -432,7 +630,7 @@ extension WebDashboardAssets {
           }
           html {
             min-height: 100%;
-            background: linear-gradient(135deg, #0f0c29, #302b63, #24243e);
+            background: \(sky);
           }
           body {
             margin: 0; min-height: 100vh; min-height: 100svh; min-height: 100dvh;
@@ -440,29 +638,23 @@ extension WebDashboardAssets {
             padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
             font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", system-ui, sans-serif;
             color: var(--text);
-            background: linear-gradient(135deg, #0f0c29, #302b63, #24243e);
-            background-size: 400% 400%;
-            animation: gradient-pan 20s ease infinite alternate;
+            background: \(sky);
+            color-scheme: dark; -webkit-font-smoothing: antialiased;
             background-attachment: fixed;
-            position: relative;
-            overflow: hidden;
-          }
-          @keyframes gradient-pan {
-            0% { background-position: 0% 50%; }
-            50% { background-position: 100% 50%; }
-            100% { background-position: 0% 50%; }
+            position: relative; overflow-x: hidden;
           }
           #nebula-canvas {
+            opacity: .24;
             position: fixed;
             top: 0; left: 0; width: 100%; height: 100%;
             z-index: 0;
             pointer-events: none;
           }
           .card {
-            width: min(380px, 100%); padding: 32px; border-radius: 28px; text-align: center;
-            background: rgba(25, 20, 40, 0.45);
-            border: 1px solid rgba(255, 255, 255, 0.08);
-            box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+            width: min(412px, 100%); padding: 32px; border-radius: 28px; text-align: center;
+            background: linear-gradient(145deg, #292639ed, #191926f0);
+            border: 1px solid #ffffff2e;
+            box-shadow: 0 22px 68px rgba(9, 6, 20, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.1);
             backdrop-filter: blur(28px) saturate(1.6);
             -webkit-backdrop-filter: blur(28px) saturate(1.6);
             position: relative;

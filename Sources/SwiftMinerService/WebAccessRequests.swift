@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import SwiftMinerCore
 
@@ -62,6 +63,7 @@ public actor WebAccessRequests {
         var task: Task<Void, Never>?
     }
 
+    private var invitations: [String: Date] = [:]
     private var requests: [String: Entry] = [:]
     private let start: @Sendable () async throws -> Device
     private let attach: @Sendable (Account, String?) async throws -> Void
@@ -89,10 +91,42 @@ public actor WebAccessRequests {
 
     private func prune() {
         let date = now()
+        invitations = invitations.filter { $0.value > date }
         for (id, item) in requests where item.view.status != .saving && item.view.expiresAt <= date {
-            if item.view.status.open { finish(id, .expired) }
+            if item.view.status.open || item.view.status == .ready { finish(id, .expired) }
             if date.timeIntervalSince(item.view.expiresAt) > 600 { requests[id] = nil }
         }
+    }
+
+    private func invitationKey(_ token: String) -> String {
+        SHA256.hash(data: Data(token.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    func createInvitation() -> String? {
+        prune()
+        guard invitations.count < 256 else { return nil }
+        let token = WebSecurity.randomToken()
+        invitations[invitationKey(token)] = now().addingTimeInterval(1800)
+        return token
+    }
+
+    // Page views and OAuth starts are read-only. Only the digest enters OAuth state.
+    func validInvitation(_ token: String) -> String? {
+        guard token.utf8.count == 64 else { return nil }
+        let key = invitationKey(token)
+        guard let deadline = invitations[key], deadline > now() else { return nil }
+        return key
+    }
+
+    // No suspension between the single-use check and binding the verified session.
+    func claimInvitation(_ key: String, session: String, identity: SetupIdentity) -> Bool {
+        prune()
+        guard requests.count < 256, !requests.values.contains(where: { $0.session == session }),
+              invitations.removeValue(forKey: key) != nil else { return false }
+        let id = UUID().uuidString
+        requests[id] = Entry(session: session, view: View(id: id, identity: identity,
+            expiresAt: now().addingTimeInterval(1800), status: .ready))
+        return true
     }
 
     func queue() -> [View] {
@@ -107,22 +141,26 @@ public actor WebAccessRequests {
     func current(_ session: String, identity: SetupIdentity) -> View {
         prune()
         return requests.values.first { $0.session == session }?.view
-            ?? View(id: "", identity: identity, expiresAt: now(), status: .ready)
+            ?? View(id: "", identity: identity, expiresAt: Date(timeIntervalSince1970: 0), status: .expired)
     }
 
-    func request(_ session: String, identity: SetupIdentity) async -> Bool {
+    func request(_ session: String, identity: SetupIdentity, deadline: Date = .distantFuture) async -> Bool {
         guard await available(identity.twitchID) else { return false }
         prune()
-        if let prior = requests.values.first(where: { $0.session == session }) {
-            if prior.view.status.open || prior.view.status == .connected { return false }
-            requests[prior.view.id] = nil
-        }
-        guard requests.count < 256, !requests.values.contains(where: {
-            $0.view.identity.twitchID == identity.twitchID && $0.view.status.open
-        }) else { return false }
-        let id = UUID().uuidString
-        requests[id] = Entry(session: session, view: View(id: id, identity: identity,
-            expiresAt: now().addingTimeInterval(1800), status: .pending))
+        guard let item = requests.values.first(where: { $0.session == session }),
+              item.view.status == .ready, item.view.identity == identity, deadline > now(),
+              !requests.values.contains(where: {
+                  $0.view.identity.twitchID == identity.twitchID && $0.view.status.open
+              }) else { return false }
+        requests[item.view.id]?.view.expiresAt = min(deadline, now().addingTimeInterval(1800))
+        requests[item.view.id]?.view.status = .pending
+        return true
+    }
+
+    func consume(_ session: String, id: String) -> Bool {
+        prune()
+        guard requests[id]?.session == session, requests[id]?.view.status == .connected else { return false }
+        requests[id] = nil
         return true
     }
 

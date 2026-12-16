@@ -239,7 +239,7 @@ struct AuthRequiredSheet: View {
         case .localOverview:
             return "You'll approve the account in Twitch, and this Mac will run its miner."
         case .friendOverview:
-            return "Friends request access from your Web Dashboard. You choose who can join."
+            return "Create a one-time invitation in your Web Dashboard, then approve your friend’s Twitch name."
         case .authentication:
             return reconnectingMinerId == nil
                 ? "Approve SwiftMiner in Twitch to finish adding the account."
@@ -373,7 +373,7 @@ struct AuthRequiredSheet: View {
     private var friendSetupOverview: some View {
         stepList(steps: [
             ("Confirm your dashboard address", dashboardAddress?.absoluteString ?? "Enable the Web Dashboard and Twitch sign-in in Web settings, then set a public HTTPS address."),
-            ("Ask your friend to sign in", "They open your dashboard and request access with their Twitch account."),
+            ("Create an invitation", "In Requests, choose Create invite and Copy link. Send it privately to one friend. It expires in 30 minutes."),
             ("Review their request", "Sign in as the host and approve their Twitch name. They finish on their own device.")
         ], note: "Never send an activation code. Your friend enters their own code on Twitch.")
     }

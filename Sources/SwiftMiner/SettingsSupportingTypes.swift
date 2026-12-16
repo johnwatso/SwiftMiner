@@ -181,12 +181,21 @@ public final class LoginItemSettings {
     public private(set) var requiresApproval: Bool = false
     public private(set) var errorMessage: String?
 
-    public init() {
-        refresh()
+    public private(set) var isRefreshing = true
+
+    public init() {}
+
+    // Reading login status makes a synchronous XPC request. Keep it out of
+    // view construction, including when SwiftUI rebuilds an inactive tab.
+    public func refresh() async {
+        isRefreshing = true
+        let status = await Task.detached { SMAppService.mainApp.status }.value
+        guard !Task.isCancelled else { return }
+        apply(status)
+        isRefreshing = false
     }
 
-    public func refresh() {
-        let status = SMAppService.mainApp.status
+    private func apply(_ status: SMAppService.Status) {
         isEnabled = status == .enabled
         requiresApproval = status == .requiresApproval
     }
@@ -204,7 +213,7 @@ public final class LoginItemSettings {
             errorMessage = error.localizedDescription
         }
 
-        refresh()
+        apply(SMAppService.mainApp.status)
     }
 }
 

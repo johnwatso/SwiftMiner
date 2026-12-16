@@ -15,6 +15,10 @@ This folder contains the production website published at
 
 ## Editing
 
+Edit the app icon in `SwiftMiner.icon` with Icon Composer. From the repository
+root, run `./scripts/export_icons.sh` with Xcode 27 and `cwebp` installed to
+refresh the website, Web Dashboard and Safari extension icons together.
+
 Most pages are plain HTML, CSS, and JavaScript. After changing Tailwind classes,
 rebuild the generated stylesheet from the repository root:
 
