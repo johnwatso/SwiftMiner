@@ -46,6 +46,7 @@ targets:
     deploymentTarget: "14.0"
     sources:
       - path: Sources/SwiftMinerSafariExtension/SafariWebExtensionHandler.swift
+      - path: Sources/SwiftMinerCore/Utils/SafariUpdateSession.swift
       - path: Sources/SwiftMinerSafariExtension/Resources
         buildPhase: resources
     info:
@@ -62,7 +63,7 @@ targets:
         PRODUCT_NAME: SwiftMinerSafariExtension
         PRODUCT_BUNDLE_IDENTIFIER: com.swiftminer.app.SafariQueryHash
         MARKETING_VERSION: "1.46.8"
-        CURRENT_PROJECT_VERSION: "2026121611"
+        CURRENT_PROJECT_VERSION: "2026121613"
         SWIFT_VERSION: "6.0"
         SWIFT_STRICT_CONCURRENCY: complete
         CODE_SIGN_STYLE: Automatic
@@ -116,9 +117,6 @@ targets:
       properties:
         CFBundleIconFile: SwiftMiner
         LSApplicationCategoryType: public.app-category.utilities
-        # "Email Invitation…" asks Mail to open a pre-written draft. macOS shows
-        # this string when it asks the user to allow that the first time.
-        NSAppleEventsUsageDescription: SwiftMiner uses Mail to open a pre-written invitation you can review and send yourself.
         SFSafariWebExtensionConverterVersion: "27.0"
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
@@ -140,7 +138,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.swiftminer.app
         MACOSX_DEPLOYMENT_TARGET: "14.0"
         MARKETING_VERSION: "1.46.8"
-        CURRENT_PROJECT_VERSION: "2026121611"
+        CURRENT_PROJECT_VERSION: "2026121613"
         INFOPLIST_KEY_CFBundleDisplayName: SwiftMiner
         INFOPLIST_KEY_CFBundleName: SwiftMiner
         CODE_SIGN_STYLE: Automatic

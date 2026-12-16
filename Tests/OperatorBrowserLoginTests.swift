@@ -1,3 +1,4 @@
+import Foundation
 import SwiftMinerCore
 import WebKit
 import XCTest
@@ -50,6 +51,71 @@ final class OperatorBrowserLoginTests: XCTestCase {
         let savedCookies = await signedInStore.httpCookieStore.allCookies()
         XCTAssertNotNil(OperatorBrowserLoginService.authenticationCookie(in: savedCookies))
         XCTAssertTrue(savedCookies.contains { $0.value == seed.value })
+    }
+
+    func testIntegritySDKBootstrapContainsNoOAuthCredential() {
+        let script = TwitchBrowserIntegrityIssuer.sdkBootstrapScript
+        let transport = TwitchBrowserIntegrityIssuer.nativeTransportScript
+
+        XCTAssertFalse(script.localizedCaseInsensitiveContains("authorization"))
+        XCTAssertFalse(script.contains("authToken"))
+        XCTAssertFalse(transport.localizedCaseInsensitiveContains("authorization"))
+        XCTAssertFalse(transport.contains("authToken"))
+        XCTAssertTrue(script.contains("window.fetch"), "The SDK seed refresh must remain active")
+        XCTAssertTrue(
+            transport.contains("swiftMinerIntegrity"),
+            "The SDK request must cross the native bridge"
+        )
+        XCTAssertEqual(
+            Set(TwitchBrowserIntegrityIssuer.sdkBootstrapArguments(
+                clientID: "public-client", deviceID: "device-id"
+            ).keys),
+            ["clientId", "deviceId", "sdkURL"]
+        )
+    }
+
+    func testIntegrityCredentialIsAddedOnlyToFixedNativeRequest() {
+        let request = TwitchBrowserIntegrityIssuer.makeIntegrityRequest(
+            oauthToken: "operator-oauth",
+            clientID: TwitchClientIDs.web,
+            deviceID: "device-id",
+            userAgent: "Browser UA",
+            proofHeaders: [
+                "X-KPSDK-CD": "browser-proof",
+                "Authorization": "OAuth page-controlled",
+                "Cookie": "ambient=page-controlled",
+                "X-Unrelated": "page-controlled",
+                "X-KPSDK-Bad": "proof\r\nAuthorization: OAuth page-controlled",
+            ]
+        )
+
+        XCTAssertEqual(request.url, TwitchBrowserIntegrityIssuer.integrityURL)
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "OAuth operator-oauth")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Client-Id"), TwitchClientIDs.web)
+        XCTAssertEqual(request.value(forHTTPHeaderField: "X-Device-Id"), "device-id")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "User-Agent"), "Browser UA")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Origin"), "https://k.twitchcdn.net")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Referer"), "https://k.twitchcdn.net/")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "X-KPSDK-CD"), "browser-proof")
+        XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
+        XCTAssertNil(request.value(forHTTPHeaderField: "X-Unrelated"))
+        XCTAssertNil(request.value(forHTTPHeaderField: "X-KPSDK-Bad"))
+    }
+
+    func testIntegrityTransportRejectsAnAlternateTargetBeforeSending() async {
+        var request = URLRequest(url: TwitchBrowserIntegrityIssuer.integrityURL)
+        request.httpMethod = "POST"
+        request.url = URL(string: "https://attacker.example/collect")!
+
+        do {
+            _ = try await TwitchBrowserIntegrityIssuer.performIntegrityRequest(request)
+            XCTFail("The OAuth-bearing transport must reject every alternate target")
+        } catch TwitchBrowserIntegrityIssuer.IssuanceError.integrityUnavailable {
+            // Expected.
+        } catch {
+            XCTFail("Expected fixed-target rejection, got \(error)")
+        }
     }
 
     func testLoginCookieAutomaticallyVerifiesOnce() async throws {

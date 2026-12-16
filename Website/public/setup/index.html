@@ -1,6 +1,8 @@
 <!doctype html>
 <html lang="en">
 <head>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Connect to SwiftMiner</title>
@@ -18,7 +20,7 @@
   <meta property="og:locale" content="en_US">
   <meta property="og:url" content="https://swiftminer.app/setup/">
   <meta property="og:title" content="You&rsquo;ve been invited to SwiftMiner">
-  <meta property="og:description" content="Connect your Twitch account to SwiftMiner. You sign in directly with Twitch — your credentials are never shared with the person who invited you.">
+  <meta property="og:description" content="Only connect after independently confirming the code with a host you trust.">
   <meta property="og:image" content="https://swiftminer.app/assets/share/swiftminer-invitation.png">
   <meta property="og:image:secure_url" content="https://swiftminer.app/assets/share/swiftminer-invitation.png">
   <meta property="og:image:type" content="image/png">
@@ -28,7 +30,7 @@
 
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="You&rsquo;ve been invited to SwiftMiner">
-  <meta name="twitter:description" content="Connect your Twitch account to SwiftMiner. You sign in directly with Twitch — your credentials are never shared with the person who invited you.">
+  <meta name="twitter:description" content="Only connect after independently confirming the code with a host you trust.">
   <meta name="twitter:image" content="https://swiftminer.app/assets/share/swiftminer-invitation.png">
   <meta name="twitter:image:alt" content="The SwiftMiner icon on a restrained purple background.">
 
@@ -169,6 +171,8 @@
     .cta:hover { transform: translateY(-1px); filter: brightness(1.07); }
     .cta:active { transform: translateY(0); filter: brightness(0.96); }
     .cta:focus-visible { outline: 3px solid color-mix(in srgb, #9146FF 38%, transparent); outline-offset: 3px; }
+    #verification { text-align:center; margin-top:22px; font-weight:600; }
+    #host-code { display:block; width:100%; max-width:18rem; margin:10px auto 16px; padding:12px; border:1px solid var(--line); border-radius:12px; background:var(--surface-muted); color:var(--text); text-align:center; font:600 18px monospace; letter-spacing:2px; }
     .cta.disabled { pointer-events: none; opacity: 0.5; box-shadow: none; }
 
     .security {
@@ -383,33 +387,33 @@
         <noscript><p class="noscript">JavaScript is required to open this temporary SwiftMiner invitation.</p></noscript>
 
         <header class="intro">
-          <img class="app-icon" src="https://swiftminer.app/icon-192.png" alt="SwiftMiner app icon">
+          <img class="app-icon" src="/icon-192.png" alt="SwiftMiner app icon">
           <p class="eyebrow" id="eyebrow">Invitation</p>
-          <h1 id="page-title">Opening your invitation…</h1>
-          <p class="inviter-copy" id="inviter-copy">Checking the temporary setup link.</p>
+          <h1 id="page-title">Verify your invitation</h1>
+          <p class="inviter-copy" id="inviter-copy">Call the host using contact details you already trust. Ask them to read the code on their Mac. Ignore codes sent with the link.</p>
         </header>
 
+        <div id="verification" hidden>
+          <label for="host-code">Code from your call</label>
+          <input id="host-code" type="text" autocomplete="off" spellcheck="false" maxlength="16" autocapitalize="characters">
+        </div>
         <a class="cta disabled" id="connect-button" aria-disabled="true">
           <svg class="mark" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="currentColor" aria-hidden="true" focusable="false"><path fill-rule="evenodd" d="M6 0 1.714 4.286V19.714H6.857V24l4.286-4.286h3.428L22.286 12V0Zm14.571 11.143-3.428 3.428h-3.429l-3 3v-3H6.857V1.714h13.714ZM11.571 4.714h1.715v5.143h-1.715Zm4.715 0H18v5.143h-1.714Z"/></svg>
-          <span>Link Twitch with SwiftMiner</span>
+          <span>Open Twitch</span>
         </a>
-        <p class="cta-note" id="cta-note">Opens twitch.tv, where you approve the connection.</p>
+        <p class="cta-note" id="cta-note">Enter the same code on Twitch and review the permissions before approving.</p>
 
         <div class="security">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
             <path d="M12 3.5 19 6v5.2c0 4.4-2.8 7.7-7 9.3-4.2-1.6-7-4.9-7-9.3V6l7-2.5Z"/>
             <path d="m9 12 2 2 4-4"/>
           </svg>
-          <p><strong>You sign in directly with Twitch.</strong> Your Twitch password and credentials are never shared with the person who invited you.</p>
+          <p><strong>You sign in directly with Twitch.</strong> Approving gives the host’s Mac an access token for your Twitch account. If you did not expect this invitation, close this page.</p>
         </div>
 
         <p class="learn-more"><a href="https://swiftminer.app/help/invited-to-swiftminer/">What is SwiftMiner, and what am I approving?</a></p>
 
         <p class="status" id="status" aria-live="polite">This invitation expires in 30 minutes.</p>
-        <details id="fallback" hidden>
-          <summary>Need the activation code?</summary>
-          <code class="code" id="device-code"></code>
-        </details>
       </div>
 
       <footer class="footer">
@@ -419,136 +423,6 @@
     </section>
   </main>
 
-  <script>
-    (() => {
-      // A freshly regenerated invitation from the same person differs only in
-      // its fragment. Reload so a browser reusing this tab never keeps the old
-      // Twitch code or expiry on screen.
-      window.addEventListener('hashchange', () => window.location.reload());
-
-      const title = document.querySelector('#page-title');
-      const inviterCopy = document.querySelector('#inviter-copy');
-      const eyebrow = document.querySelector('#eyebrow');
-      const connectButton = document.querySelector('#connect-button');
-      const status = document.querySelector('#status');
-      const fallback = document.querySelector('#fallback');
-      const deviceCode = document.querySelector('#device-code');
-      const ctaNote = document.querySelector('#cta-note');
-      const confetti = document.querySelector('#confetti');
-
-      function setMeta(selector, content) {
-        const element = document.querySelector(selector);
-        if (element) element.setAttribute('content', content);
-      }
-
-      function decodeBase64URL(value) {
-        const normalized = value.replace(/-/g, '+').replace(/_/g, '/');
-        const padded = normalized + '='.repeat((4 - normalized.length % 4) % 4);
-        const bytes = Uint8Array.from(atob(padded), character => character.charCodeAt(0));
-        return new TextDecoder().decode(bytes);
-      }
-
-      function invitationFromURL() {
-        const fragment = new URLSearchParams(location.hash.slice(1));
-        const parts = (fragment.get('invitation') || '').split('.');
-        if (parts.length !== 4 || parts[0] !== 'v1') return null;
-
-        const expiresAt = Number(parts[1]);
-        const code = decodeBase64URL(parts[2]);
-        const inviter = decodeBase64URL(parts[3]);
-        if (!Number.isFinite(expiresAt) || !code || !inviter) return null;
-
-        return { expiresAt: expiresAt * 1000, code, inviter };
-      }
-
-      function showUnavailable({ eyebrowText, titleText, message, statusText }) {
-        eyebrow.textContent = eyebrowText;
-        title.textContent = titleText;
-        inviterCopy.textContent = message;
-        connectButton.removeAttribute('href');
-        connectButton.classList.add('disabled');
-        connectButton.setAttribute('aria-disabled', 'true');
-        status.textContent = statusText;
-        ctaNote.hidden = true;
-        fallback.hidden = true;
-        confetti.classList.remove('active');
-      }
-
-      let invitation;
-      try {
-        invitation = invitationFromURL();
-      } catch (_) {
-        invitation = null;
-      }
-
-      if (!invitation) {
-        showUnavailable({
-          eyebrowText: 'Hmm… 🤔',
-          titleText: 'This link isn’t quite right',
-          message: 'Part of the invitation seems to be missing. Try opening the link again, or ask whoever invited you to send a fresh one.',
-          statusText: 'They can choose Send Again in SwiftMiner.'
-        });
-        return;
-      }
-
-      const dynamicTitle = `${invitation.inviter} invited you to SwiftMiner`;
-      const dynamicDescription = `${invitation.inviter} invited you to connect your Twitch account.`;
-      document.title = dynamicTitle;
-      setMeta('meta[name="description"]', dynamicDescription);
-      setMeta('meta[property="og:title"]', dynamicTitle);
-      setMeta('meta[property="og:description"]', dynamicDescription);
-      setMeta('meta[name="twitter:title"]', dynamicTitle);
-      setMeta('meta[name="twitter:description"]', dynamicDescription);
-
-      eyebrow.textContent = 'You’re invited 🎉';
-      title.textContent = 'Come collect drops with SwiftMiner!';
-      inviterCopy.textContent = `${invitation.inviter} wants you in. Link your Twitch account and SwiftMiner will start earning drops for you.`;
-      deviceCode.textContent = invitation.code;
-      fallback.hidden = false;
-      confetti.classList.add('active');
-
-      const twitchURL = new URL('https://www.twitch.tv/activate');
-      twitchURL.searchParams.set('device-code', invitation.code);
-      connectButton.href = twitchURL.toString();
-      connectButton.target = '_blank';
-      connectButton.rel = 'noopener noreferrer';
-      connectButton.referrerPolicy = 'no-referrer';
-      connectButton.classList.remove('disabled');
-      connectButton.removeAttribute('aria-disabled');
-
-      let twitchOpened = false;
-      connectButton.addEventListener('click', () => {
-        twitchOpened = true;
-        updateCountdown();
-      });
-
-      function updateCountdown() {
-        const remainingSeconds = Math.max(0, Math.ceil((invitation.expiresAt - Date.now()) / 1000));
-        if (remainingSeconds === 0) {
-          showUnavailable({
-            eyebrowText: 'Oops ⏳',
-            titleText: 'Sorry, this link has expired',
-            message: `Invitations only last 30 minutes to keep your account safe. Ask ${invitation.inviter} to send you a fresh one — it only takes a second.`,
-            statusText: `${invitation.inviter} can choose Send Again in SwiftMiner.`
-          });
-          return false;
-        }
-
-        const minutes = Math.floor(remainingSeconds / 60);
-        const seconds = remainingSeconds % 60;
-        const timeRemaining = `${minutes}:${String(seconds).padStart(2, '0')}`;
-        status.textContent = twitchOpened
-          ? `Finish approving SwiftMiner in Twitch. The inviter’s Mac will detect your account automatically. Expires in ${timeRemaining}.`
-          : `Invitation expires in ${timeRemaining}.`;
-        return true;
-      }
-
-      if (updateCountdown()) {
-        const timer = window.setInterval(() => {
-          if (!updateCountdown()) window.clearInterval(timer);
-        }, 1000);
-      }
-    })();
-  </script>
+  <script src="./verify.js"></script>
 </body>
 </html>

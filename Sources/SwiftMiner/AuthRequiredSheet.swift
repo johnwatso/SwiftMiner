@@ -54,20 +54,6 @@ enum AdditionalAccountSetup {
         existingAccountCount > 0 && !isReconnecting
     }
 
-    static func inviterName(accounts: [(name: String, isOperator: Bool)]) -> String {
-        let account = accounts.first(where: \.isOperator) ?? accounts.first
-        let name = account?.name.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return name.isEmpty ? "A friend" : name
-    }
-
-    static func remainingSeconds(expiresAt: Date, now: Date) -> Int {
-        max(0, Int(ceil(expiresAt.timeIntervalSince(now))))
-    }
-
-    static func countdownText(remainingSeconds: Int) -> String {
-        let seconds = max(0, remainingSeconds)
-        return String(format: "%02d:%02d", seconds / 60, seconds % 60)
-    }
 }
 
 enum AccountAddSheetStage: Equatable {
@@ -76,16 +62,10 @@ enum AccountAddSheetStage: Equatable {
     case choice
     case localOverview
     case friendOverview
-    case friendActivation
     case authentication
 }
 
-private enum InvitationDeliveryRoute: Equatable {
-    case manual
-    case swiftBot
-}
-
-/// Sheet for local browser sign-in and remote device-code invitations.
+/// Local account setup and directions for remote access requests.
 ///
 /// Presented from `ContentView` at the `NavigationSplitView` level so that
 /// macOS List selection never interferes with sheet presentation.
@@ -106,15 +86,7 @@ struct AuthRequiredSheet: View {
     @State private var browserLoginService = OperatorBrowserLoginService()
     @State private var successDismissTask: Task<Void, Never>?
     @State private var copiedCode = false
-    @State private var swiftBotInvitation: SwiftMinerInvitation?
-    @State private var mailFailureMessage: String?
     @State private var connectedAvatarURL: URL?
-    @State private var invitationDeliveryRoute: InvitationDeliveryRoute = .manual
-    /// Set once SwiftBot confirms delivery. Mail and the share sheet hand off
-    /// without telling us whether anything was actually sent, so only this
-    /// route can honestly claim the invitation reached someone.
-    @State private var swiftBotRecipient: SwiftBotDiscordUser?
-    @State private var shouldPresentSwiftBotPickerWhenReady = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var settings: Settings { .shared }
@@ -146,20 +118,7 @@ struct AuthRequiredSheet: View {
     }
 
     var body: some View {
-        Group {
-            if let invitation = swiftBotInvitation {
-                SwiftBotInvitationSheet(
-                    invitation: invitation,
-                    onCancel: { swiftBotInvitation = nil },
-                    onSent: { member in
-                        swiftBotInvitation = nil
-                        swiftBotRecipient = member
-                    }
-                )
-            } else {
-                sheetContent
-            }
-        }
+        sheetContent
         .frame(width: sheetWidth)
         .fixedSize(horizontal: false, vertical: true)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: stage)
@@ -182,8 +141,6 @@ struct AuthRequiredSheet: View {
             if case .succeeded(let account) = newState {
                 handleSuccess(account: account)
                 loadConnectedAvatar(for: account)
-            } else {
-                presentSwiftBotPickerIfReady()
             }
         }
         .onChange(of: browserLoginService.state) { _, newState in
@@ -248,10 +205,7 @@ struct AuthRequiredSheet: View {
                 : "Reconnect Twitch"
         case .choice: return "Add Account"
         case .localOverview: return "On This Mac"
-        case .friendOverview: return "Invite Someone"
-        case .friendActivation:
-            if !invitationIsReady { return "Creating Invitation" }
-            return swiftBotRecipient == nil ? "Invitation Ready" : "Invitation Sent"
+        case .friendOverview: return "Remote Setup"
         case .authentication:
             return reconnectingMinerId == nil ? "Connect Twitch" : "Reconnect Twitch"
         }
@@ -265,7 +219,6 @@ struct AuthRequiredSheet: View {
         case .choice: return "person.crop.circle.badge.plus"
         case .localOverview: return "desktopcomputer"
         case .friendOverview: return "person.badge.plus"
-        case .friendActivation: return invitationIsReady ? "link" : "clock"
         case .authentication: return "person.crop.circle.badge.checkmark"
         }
     }
@@ -286,26 +239,11 @@ struct AuthRequiredSheet: View {
         case .localOverview:
             return "You'll approve the account in Twitch, and this Mac will run its miner."
         case .friendOverview:
-            return "They'll connect their Twitch account from their device. SwiftMiner will add it automatically once they're done."
-        case .friendActivation:
-            if !invitationIsReady { return "Asking Twitch for a temporary activation code." }
-            return swiftBotRecipient == nil
-                ? "Send it however suits them. This Mac keeps waiting until they connect."
-                : "SwiftBot delivered it. This Mac keeps waiting until they connect."
+            return "Friends request access from your Web Dashboard. You choose who can join."
         case .authentication:
             return reconnectingMinerId == nil
                 ? "Approve SwiftMiner in Twitch to finish adding the account."
                 : "Approve SwiftMiner in Twitch to restore this miner."
-        }
-    }
-
-    /// True once the device code exists, which is what turns "Creating
-    /// Invitation" into the shareable "Invitation Ready" state.
-    private var invitationIsReady: Bool {
-        switch loginService.state {
-        case .waitingForUser, .polling: return true
-        case .failed: return loginService.deviceAuthorization != nil
-        default: return false
         }
     }
 
@@ -324,8 +262,6 @@ struct AuthRequiredSheet: View {
             localSetupOverview
         case .friendOverview:
             friendSetupOverview
-        case .friendActivation:
-            friendActivationContent
         case .authentication:
             authenticationContent
         }
@@ -407,46 +343,21 @@ struct AuthRequiredSheet: View {
             TahoeRowDivider(leadingInset: 58)
 
             SheetSelectionRow(
-                symbol: "square.and.arrow.up",
-                title: "Send It to Them",
-                detail: "Create an invitation to send with Mail, Messages or AirDrop."
+                symbol: "globe",
+                title: "Set Up Remotely",
+                detail: "Review account requests in the Web Dashboard."
             ) {
-                invitationDeliveryRoute = .manual
                 stage = .friendOverview
             }
-
-            if settings.swiftBotEnabled {
-                TahoeRowDivider(leadingInset: 58)
-
-                SheetSelectionRow(
-                    symbol: "paperplane.fill",
-                    title: "Invite via SwiftBot",
-                    detail: swiftBotChoiceDetail
-                ) {
-                    invitationDeliveryRoute = .swiftBot
-                    stage = .friendActivation
-                    shouldPresentSwiftBotPickerWhenReady = true
-                    loginService.startDeviceAuth(opensBrowser: false)
-                }
-                .disabled(navigation.swiftBotState != .connected)
-            }
         }
     }
 
-    private var swiftBotChoiceDetail: String {
-        switch navigation.swiftBotState {
-        case .connected:
-            return "Choose someone from your connected Discord server."
-        case .disconnected:
-            return "SwiftBot is enabled but currently unavailable."
-        case .unpaired:
-            return "Finish pairing SwiftBot in Settings first."
-        case .notConfigured:
-            return "Finish setting up SwiftBot in Settings first."
-        }
+    private var dashboardAddress: URL? {
+        guard settings.webDashboardEnabled, settings.webDashboardOAuthConfigured,
+              let url = Settings.normalizedWebDashboardURL(from: settings.webDashboardBaseURL),
+              url.scheme == "https" else { return nil }
+        return url
     }
-
-    // MARK: - Screen 2 · Overviews
 
     private var localSetupOverview: some View {
         return stepList(
@@ -460,18 +371,11 @@ struct AuthRequiredSheet: View {
     }
 
     private var friendSetupOverview: some View {
-        let deliveryStep = invitationDeliveryRoute == .swiftBot
-            ? ("Choose someone", "Select one person from your Discord server.")
-            : ("Send it to them", "Use Mail, Messages or AirDrop.")
-
-        return stepList(
-            steps: [
-                ("Create an invitation", "A temporary link is generated."),
-                deliveryStep,
-                ("They connect Twitch", "Their account appears automatically.")
-            ],
-            note: "The invitation expires after 30 minutes and can only connect one account."
-        )
+        stepList(steps: [
+            ("Confirm your dashboard address", dashboardAddress?.absoluteString ?? "Enable the Web Dashboard and Twitch sign-in in Web settings, then set a public HTTPS address."),
+            ("Ask your friend to sign in", "They open your dashboard and request access with their Twitch account."),
+            ("Review their request", "Sign in as the host and approve their Twitch name. They finish on their own device.")
+        ], note: "Never send an activation code. Your friend enters their own code on Twitch.")
     }
 
     private func stepList(steps: [(String, String)], note: String) -> some View {
@@ -515,210 +419,6 @@ struct AuthRequiredSheet: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    // MARK: - Screen 3 · Invitation
-
-    @ViewBuilder
-    private var friendActivationContent: some View {
-        switch loginService.state {
-        case .idle, .starting:
-            inlineProgress("Creating the invitation…")
-        case .waitingForUser(let code, _, let expiresIn):
-            invitationReadyView(
-                code: code,
-                expiresAt: loginService.deviceAuthorization?.expiresAt
-                    ?? Date().addingTimeInterval(TimeInterval(expiresIn))
-            )
-        case .polling:
-            if let authorization = loginService.deviceAuthorization {
-                invitationReadyView(code: authorization.code, expiresAt: authorization.expiresAt)
-            } else {
-                inlineProgress("Creating the invitation…")
-            }
-        case .succeeded(let account):
-            connectedSummary(username: account.username)
-        case .failed(let message):
-            if let authorization = loginService.deviceAuthorization,
-               message.localizedCaseInsensitiveContains("expired") {
-                invitationReadyView(code: authorization.code, expiresAt: authorization.expiresAt)
-            } else {
-                failureView(message: message, opensBrowserOnRetry: false)
-            }
-        }
-    }
-
-    private func invitationReadyView(code: String, expiresAt: Date) -> some View {
-        let invitation = SwiftMinerInvitation(
-            inviterName: setupInviterName,
-            deviceCode: code,
-            expiresAt: expiresAt
-        )
-
-        // One timeline drives both the countdown and the switch to the expired
-        // state, so the sharing options cannot outlive the invitation.
-        return TimelineView(.periodic(from: .now, by: 1)) { context in
-            let remaining = AdditionalAccountSetup.remainingSeconds(expiresAt: expiresAt, now: context.date)
-
-            VStack(alignment: .leading, spacing: 18) {
-                invitationSummary(code: code, remainingSeconds: remaining)
-
-                if remaining == 0 {
-                    Button("Create a New Invitation", action: sendFriendSetupAgain)
-                        .controlSize(.large)
-                } else if let swiftBotRecipient {
-                    sentViaSwiftBot(recipient: swiftBotRecipient)
-                } else {
-                    sharingOptions(invitation: invitation)
-                }
-
-                if let mailFailureMessage {
-                    Label(mailFailureMessage, systemImage: "exclamationmark.triangle")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                if remaining > 0 {
-                    waitingRow
-                }
-            }
-        }
-    }
-
-    /// What the screen becomes once SwiftBot has actually delivered it. The
-    /// countdown above and the waiting row below both keep running — the
-    /// invitation is sent, not finished.
-    ///
-    /// Deliberately terminal: there is no route back to the delivery options.
-    /// An invitation connects exactly one account, so offering to send this same
-    /// one again would put two recipients in a race the loser experiences as a
-    /// dead link. The honest ways on are the two that already exist — they
-    /// connect, or it expires and "Create a New Invitation" mints a fresh code.
-    private func sentViaSwiftBot(recipient: SwiftBotDiscordUser) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 12) {
-                MinerDiscordAvatar(url: recipient.avatarURL)
-                    .frame(width: 34, height: 34)
-
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Sent to \(recipient.displayName)")
-                        .font(.body.weight(.medium))
-                    Text(recipient.username.map { "@\($0) · Delivered by SwiftBot" } ?? "Delivered by SwiftBot")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer(minLength: 0)
-
-                Image(systemName: "paperplane.fill")
-                    .foregroundStyle(.green)
-                    .accessibilityHidden(true)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 11)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: TahoeMetrics.card, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: TahoeMetrics.card, style: .continuous)
-                    .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
-            }
-            .accessibilityElement(children: .combine)
-        }
-        .accessibilityElement(children: .contain)
-    }
-
-    /// Code and countdown carry the weight here, so neither needs a container.
-    /// The countdown is monospaced-digit so ticking never shifts the layout.
-    private func invitationSummary(code: String, remainingSeconds: Int) -> some View {
-        let expired = remainingSeconds == 0
-        return HStack(spacing: 8) {
-            Image(systemName: expired ? "clock.badge.exclamationmark" : "checkmark.circle.fill")
-                .foregroundStyle(expired ? .orange : .green)
-                .imageScale(.large)
-                .accessibilityHidden(true)
-
-            Text(code)
-                .font(.system(.title3, design: .monospaced).weight(.semibold))
-                .textSelection(.enabled)
-
-            Text("·")
-                .foregroundStyle(.tertiary)
-
-            Text(expired
-                 ? "Expired"
-                 : "Expires in \(AdditionalAccountSetup.countdownText(remainingSeconds: remainingSeconds))")
-                .font(.callout)
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-
-            Spacer(minLength: 0)
-
-            Button {
-                copyCode(code)
-            } label: {
-                Image(systemName: copiedCode ? "checkmark" : "doc.on.doc")
-            }
-            .buttonStyle(.borderless)
-            .help("Copy the activation code")
-            .accessibilityLabel(copiedCode ? "Code copied" : "Copy activation code")
-        }
-        .padding(14)
-        .tahoeCard(tint: expired ? .orange.opacity(0.05) : .green.opacity(0.05))
-        .accessibilityElement(children: .contain)
-    }
-
-    private func sharingOptions(invitation: SwiftMinerInvitation) -> some View {
-        SheetGroupedRows {
-            SheetSelectionRow(
-                symbol: "envelope",
-                title: "Mail",
-                detail: "Open in Mail"
-            ) {
-                composeMailInvitation(invitation)
-            }
-
-            TahoeRowDivider(leadingInset: 58)
-
-            InvitationShareButton(invitation: invitation) {
-                SheetSelectionRowLabel(
-                    symbol: "square.and.arrow.up",
-                    title: "Share…",
-                    detail: "Messages, AirDrop and other apps"
-                )
-            }
-            .buttonStyle(SheetSelectionRowStyle())
-
-            if navigation.swiftBotState == .connected {
-                TahoeRowDivider(leadingInset: 58)
-
-                SheetSelectionRow(
-                    symbol: "person.crop.circle.badge.checkmark",
-                    title: "SwiftBot",
-                    detail: "Send to someone on your Discord server"
-                ) {
-                    swiftBotInvitation = invitation
-                }
-            }
-        }
-    }
-
-    /// The connection status lives below the sharing options and becomes the
-    /// connected account in place, so the sheet never has to change screens for
-    /// the thing the user is already waiting on.
-    @ViewBuilder
-    private var waitingRow: some View {
-        HStack(spacing: 10) {
-            ProgressView()
-                .controlSize(.small)
-
-            Text("Waiting for them to connect…")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-
-            Spacer(minLength: 0)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
     private func connectedSummary(username: String) -> some View {
         let displayName = username.hasPrefix("@") ? username : "@\(username)"
         return HStack(spacing: 12) {
@@ -737,7 +437,7 @@ struct AuthRequiredSheet: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(displayName)
                     .font(.body.weight(.medium))
-                Text(stage == .friendActivation ? "Added to SwiftMiner" : "Connected to SwiftMiner")
+                Text("Connected to SwiftMiner")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -946,10 +646,9 @@ struct AuthRequiredSheet: View {
                 browserLoginService.start()
             }
         case .friendOverview:
-            return .overview(back: .choice, continueTitle: "Create Invitation") {
-                stage = .friendActivation
-                shouldPresentSwiftBotPickerWhenReady = invitationDeliveryRoute == .swiftBot
-                loginService.startDeviceAuth(opensBrowser: false)
+            return .overview(back: .choice, continueTitle: dashboardAddress == nil ? "Done" : "Open Dashboard") {
+                if let dashboardAddress { openURL(dashboardAddress) }
+                isPresented = false
             }
         default:
             return .cancelOnly
@@ -964,47 +663,6 @@ struct AuthRequiredSheet: View {
 
     // MARK: - Actions
 
-    private func composeMailInvitation(_ invitation: SwiftMinerInvitation) {
-        mailFailureMessage = nil
-        Task {
-            do throws(MailInvitationComposer.Failure) {
-                try await MailInvitationComposer.composeDraft(for: invitation)
-            } catch {
-                mailFailureMessage = error.message
-            }
-        }
-    }
-
-    private func sendFriendSetupAgain() {
-        mailFailureMessage = nil
-        swiftBotRecipient = nil
-        shouldPresentSwiftBotPickerWhenReady = invitationDeliveryRoute == .swiftBot
-        loginService.cancel()
-        loginService.startDeviceAuth(opensBrowser: false)
-    }
-
-    private func presentSwiftBotPickerIfReady() {
-        guard shouldPresentSwiftBotPickerWhenReady,
-              stage == .friendActivation,
-              let authorization = loginService.deviceAuthorization
-        else { return }
-
-        shouldPresentSwiftBotPickerWhenReady = false
-        swiftBotInvitation = SwiftMinerInvitation(
-            inviterName: setupInviterName,
-            deviceCode: authorization.code,
-            expiresAt: authorization.expiresAt
-        )
-    }
-
-    private var setupInviterName: String {
-        AdditionalAccountSetup.inviterName(accounts: navigation.minerManager.miners.map {
-            (name: $0.username, isOperator: $0.isOperator)
-        })
-    }
-
-    /// Best effort — the connected row falls back to the account's initial while
-    /// this resolves, or if Twitch has no picture for them.
     private func loadConnectedAvatar(for account: Account) {
         connectedAvatarURL = TwitchAvatarStore.shared.url(forAccountId: account.id)
         Task {
@@ -1177,9 +835,6 @@ struct AuthRequiredSheet: View {
     }
 
     private func scheduleSuccessDismissal() {
-        // The invite flow shows the connected account in place of the waiting
-        // row, so it stays put until the user is done looking at it.
-        guard stage != .friendActivation else { return }
         successDismissTask = Task {
             // Brief pause so the user sees the success state.
             try? await Task.sleep(nanoseconds: 1_200_000_000)

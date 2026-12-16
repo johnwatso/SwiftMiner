@@ -6,6 +6,25 @@ final class TwitchQueryHashStoreTests: XCTestCase {
     private var defaults: UserDefaults!
     private var store: TwitchQueryHashStore!
 
+    func testSafariUpdateRequiresCurrentNonceAndRequestedOperation() {
+        let nonce = store.beginSafariUpdate([.inventory])
+        let hash = String(repeating: "a", count: 64)
+        store.receiveSafariHash(hash, query: .inventory, nonce: UUID().uuidString)
+        store.receiveSafariHash(hash, query: .viewerDropsDashboard, nonce: nonce)
+        XCTAssertNil(store.candidate(for: .inventory))
+        XCTAssertNil(store.candidate(for: .viewerDropsDashboard))
+        store.receiveSafariHash(hash, query: .inventory, nonce: nonce)
+        store.receiveSafariHash(String(repeating: "b", count: 64), query: .inventory, nonce: nonce)
+        XCTAssertEqual(store.observedHash(for: .inventory), hash)
+        store.finishSafariUpdate("wrong", succeeded: [.inventory], failed: [])
+        XCTAssertNil(store.latestSessionResult)
+        store.finishSafariUpdate(nonce, succeeded: [.inventory], failed: [])
+        XCTAssertEqual(store.latestSessionResult?.succeeded, [.inventory])
+        XCTAssertFalse(SafariUpdateSession.accepts(nonce, defaults: defaults))
+        let old = SafariUpdateSession.begin(["Inventory"], defaults: defaults, now: Date().addingTimeInterval(-250))
+        XCTAssertFalse(SafariUpdateSession.consume(old, operation: "Inventory", defaults: defaults))
+    }
+
     override func setUp() {
         super.setUp()
         suiteName = "com.swiftminer.tests.query-hashes.\(UUID().uuidString)"

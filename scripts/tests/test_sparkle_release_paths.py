@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import verify_release as verify
 
 SIGNATURE = base64.b64encode(bytes(64)).decode()
-ENCLOSURE = (f'<enclosure url="https://example.com/test.zip" length="42" '
+ENCLOSURE = (f'<enclosure url="https://github.com/johnwatso/SwiftMiner/releases/download/v1.2.3/test.zip" length="42" '
              f'sparkle:edSignature="{SIGNATURE}"/>')
 FEED = f"""<rss xmlns:sparkle="{verify.SPARKLE[1:-1]}"><channel><item>
 <sparkle:version>2026121310</sparkle:version>

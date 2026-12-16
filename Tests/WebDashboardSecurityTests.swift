@@ -792,7 +792,7 @@ final class WebDashboardSecurityTests: XCTestCase {
         // Sub-gated campaigns are their own exception card and never leak into
         // the Up Next decision; the render order is asserted alongside the other
         // exceptions in testActionableExceptionsRemainAvailableBelowDashboard.
-        XCTAssertTrue(WebDashboardAssets.appJS.contains("${activationCard(p)}<div class=\"dashboard-grid\">${prioritiesCard(p)}"))
+        XCTAssertTrue(WebDashboardAssets.appJS.contains("<div class=\"dashboard-grid\">${prioritiesCard(p)}"))
     }
 
     /// Priorities are one switch: follow the shared list, or mine anything.
@@ -1989,138 +1989,18 @@ final class WebDashboardSecurityTests: XCTestCase {
         XCTAssertNil(context.exception)
     }
 
-    func testInvitationDialogSeparatesSharingRoutesAndConfirmsConnectedAccount() throws {
+    func testSetupRendersOnlyCurrentStepAndHidesExpiredCodes() throws {
         let context = try XCTUnwrap(JSContext())
-        let script = WebDashboardAssets.appJS
-        let start = try XCTUnwrap(script.range(of: "function invitationCountdown("))
-        let end = try XCTUnwrap(script.range(of: "async function invitationRequest("))
-        context.evaluateScript("""
-            var SESSION = {invitations:{available:true, discordDelivery:true}};
-            var operatorInvitation = null, invitationBusy = false, invitationMembers = null;
-            var invitationMethod = null, invitationRecipientId = '';
-            var invitationMessage = '', invitationError = false;
-            function esc(s) { return String(s || '').replaceAll('<','&lt;').replaceAll('"','&quot;'); }
-            function secureProfileImageURL(s) { return typeof s === 'string' && s.startsWith('https://') ? s : ''; }
-            """)
-        context.evaluateScript(String(script[start.lowerBound..<end.lowerBound]))
-        let chooser = context.evaluateScript("invitationDialog()")?.toString() ?? ""
-        XCTAssertTrue(chooser.contains("Share a link"))
-        XCTAssertTrue(chooser.contains("Send through Discord"))
-        XCTAssertFalse(chooser.contains("invitationmember"))
-        context.evaluateScript("invitationMethod = 'discord'; invitationMembers = [{discordId:'one', displayName:'<Sam>'}];")
-        let picker = context.evaluateScript("invitationDialog()")?.toString() ?? ""
-        XCTAssertTrue(picker.contains("Send invitation"))
-        XCTAssertTrue(picker.contains("&lt;Sam>"))
-        XCTAssertFalse(picker.contains("Copy link"))
-        context.evaluateScript("operatorInvitation = {id:'one', invitationURL:'https://example.com/#invitation=sample', expiresAt:'2099-01-01T00:00:00Z', status:'pending', delivery:'discord', recipient:{displayName:'Sam'}};")
-        let sent = context.evaluateScript("invitationDialog()")?.toString() ?? ""
-        XCTAssertTrue(sent.contains("Invitation sent"))
-        XCTAssertTrue(sent.contains("Sent to Sam"))
-        XCTAssertTrue(sent.contains("invitationcountdown"))
-        XCTAssertTrue(sent.contains("Waiting for them to connect"))
-        XCTAssertFalse(sent.contains("Copy link"))
-        XCTAssertFalse(sent.contains("invitationmember"))
-        XCTAssertFalse(sent.contains("Check connection"))
-        context.evaluateScript("invitationMethod = 'link'; operatorInvitation.delivery = 'link';")
-        let link = context.evaluateScript("invitationDialog()")?.toString() ?? ""
-        XCTAssertTrue(link.contains("Copy link"))
-        XCTAssertFalse(link.contains("Send invitation"))
-        context.evaluateScript("operatorInvitation.status = 'connected'; operatorInvitation.connectedAccount = {username:'<Friend>',profileImageURL:null};")
-        let connected = context.evaluateScript("invitationDialog()")?.toString() ?? ""
-        XCTAssertTrue(connected.contains("Account connected"))
-        XCTAssertTrue(connected.contains("&lt;Friend>"))
-        XCTAssertTrue(connected.contains("doneinvitation"))
-        XCTAssertFalse(connected.contains("invitationcountdown"))
-        context.evaluateScript("operatorInvitation.status = 'expired';")
-        let expired = context.evaluateScript("invitationDialog()")?.toString() ?? ""
-        XCTAssertTrue(expired.contains("This invitation expired"))
-        XCTAssertTrue(expired.contains("Create a new invitation"))
-        XCTAssertFalse(expired.contains("Copy link"))
-        XCTAssertEqual(context.evaluateScript("invitationCountdown('2026-01-01T00:30:00Z', Date.parse('2026-01-01T00:00:00Z'))")?.toString(), "30:00")
-        XCTAssertEqual(context.evaluateScript("invitationCountdown('2026-01-01T00:30:00Z', Date.parse('2026-01-01T00:29:59Z'))")?.toString(), "00:01")
-        XCTAssertEqual(context.evaluateScript("invitationCountdown('2026-01-01T00:30:00Z', Date.parse('2026-01-01T00:31:00Z'))")?.toString(), "00:00")
-        XCTAssertNil(context.exception)
-    }
-
-    func testInvitationMonitorConfirmsConnectionAndIgnoresResultsAfterClosing() async throws {
-        let script = WebDashboardAssets.appJS
-        let start = try XCTUnwrap(script.range(of: "function stopInvitationMonitoring()"))
-        let end = try XCTUnwrap(script.range(of: "function refreshInvitationDialog()"))
-        for closeBeforeResponse in [false, true] {
-            let context = try XCTUnwrap(JSContext())
-            context.evaluateScript("""
-                var invitationsModalOpen = true, invitationBusy = false;
-                var operatorInvitation = {id:'one',status:'pending',expiresAt:'2099-01-01T00:00:00Z'};
-                var invitationClockTimer = null, invitationPollTimer = null, invitationPollController = null;
-                var invitationMonitorGeneration = 0, invitationMethod = 'link', invitationMembers = null;
-                var invitationAvatarPolls = {id:null, remaining:3};
-                var invitationMessage = '', invitationError = false, renders = 0;
-                var timers = {}, timerId = 0, resolveRequest, requestedPath;
-                function setTimeout(fn, ms) { timers[++timerId] = {fn, ms}; return timerId; }
-                function setInterval(fn, ms) { timers[++timerId] = {fn, ms}; return timerId; }
-                function clearTimeout(id) { delete timers[id]; }
-                function clearInterval(id) { delete timers[id]; }
-                function AbortController() { this.signal = {}; this.abort = () => { this.signal.aborted = true; }; }
-                function invitationCountdown() { return '10:00'; }
-                function $(id) { return null; }
-                function invitationRequest(path) { requestedPath = path; return new Promise(resolve => { resolveRequest = resolve; }); }
-                function refreshInvitationDialog() { renders++; stopInvitationMonitoring(); }
-                """)
-            context.evaluateScript(String(script[start.lowerBound..<end.lowerBound]))
-            context.evaluateScript("startInvitationMonitoring();")
-            XCTAssertEqual(context.evaluateScript("timers[invitationPollTimer].ms")?.toInt32(), 3000)
-            XCTAssertEqual(context.evaluateScript("timers[invitationClockTimer].ms")?.toInt32(), 1000)
-            context.evaluateScript("var pollCompletion = timers[invitationPollTimer].fn(); var signal = invitationPollController.signal;")
-            if closeBeforeResponse {
-                context.evaluateScript("invitationsModalOpen = false; stopInvitationMonitoring();")
-                XCTAssertTrue(context.evaluateScript("signal.aborted")?.toBool() == true)
-            }
-            let finished = expectation(description: "Poll resolves")
-            let done: @convention(block) () -> Void = { finished.fulfill() }
-            context.setObject(done, forKeyedSubscript: "testDone" as NSString)
-            context.evaluateScript("resolveRequest({id:'one',status:'connected',connectedAccount:{username:'friend'}}); pollCompletion.then(testDone);")
-            await fulfillment(of: [finished], timeout: 2)
-            XCTAssertEqual(context.evaluateScript("operatorInvitation.status")?.toString(), closeBeforeResponse ? "pending" : "connected")
-            XCTAssertEqual(context.evaluateScript("renders")?.toInt32(), closeBeforeResponse ? 0 : 1)
-            XCTAssertEqual(context.evaluateScript("Object.keys(timers).length")?.toInt32(), 0)
-            XCTAssertEqual(context.evaluateScript("requestedPath")?.toString(), "/me/invitations/one")
-            XCTAssertNil(context.exception)
-        }
-    }
-
-    func testInvitationAvatarFollowUpPollingHasAFiniteBudget() async throws {
-        let context = try XCTUnwrap(JSContext())
-        let script = WebDashboardAssets.appJS
-        let start = try XCTUnwrap(script.range(of: "function stopInvitationMonitoring()"))
-        let end = try XCTUnwrap(script.range(of: "function refreshInvitationDialog()"))
-        context.evaluateScript("""
-            var invitationsModalOpen = true, invitationBusy = false;
-            var operatorInvitation = {id:'one',status:'connected',connectedAccount:{username:'friend',profileImageURL:null}};
-            var invitationClockTimer = null, invitationPollTimer = null, invitationPollController = null;
-            var invitationMonitorGeneration = 0, invitationAvatarPolls = {id:null,remaining:3};
-            var timers = {}, timerId = 0, requests = 0;
-            function setTimeout(fn, ms) { timers[++timerId] = {fn, ms}; return timerId; }
-            function clearTimeout(id) { delete timers[id]; }
-            function clearInterval(id) { delete timers[id]; }
-            function AbortController() { this.signal = {}; this.abort = () => {}; }
-            function $(id) { return null; }
-            function invitationRequest() { requests++; return Promise.resolve(operatorInvitation); }
-            """)
-        context.evaluateScript(String(script[start.lowerBound..<end.lowerBound]))
-        context.evaluateScript("startInvitationMonitoring();")
-        for remaining in [2, 1, 0] {
-            XCTAssertEqual(context.evaluateScript("timers[invitationPollTimer].ms")?.toInt32(), 2000)
-            let finished = expectation(description: "Avatar poll")
-            let done: @convention(block) () -> Void = { finished.fulfill() }
-            context.setObject(done, forKeyedSubscript: "testDone" as NSString)
-            context.evaluateScript("timers[invitationPollTimer].fn().then(testDone);")
-            await fulfillment(of: [finished], timeout: 2)
-            XCTAssertEqual(context.evaluateScript("invitationAvatarPolls.remaining")?.toInt32(), Int32(remaining))
-        }
-        XCTAssertEqual(context.evaluateScript("requests")?.toInt32(), 3)
-        XCTAssertEqual(context.evaluateScript("Object.keys(timers).length")?.toInt32(), 0)
-        context.evaluateScript("startInvitationMonitoring();")
-        XCTAssertEqual(context.evaluateScript("Object.keys(timers).length")?.toInt32(), 0, "Re-rendering must not restart an exhausted avatar retry budget")
+        context.evaluateScript("var location = {host:'host.example'}; function esc(s) { return String(s); }")
+        context.evaluateScript(WebDashboardAssets.accessJS)
+        context.evaluateScript("var item = {id:'one',identity:{login:'riley'},status:'pending',expiresAt:'2099-01-01T00:00:00Z'}; function page() {return setupHTML({setup:item,twitchSetup:true})}")
+        XCTAssertTrue(context.evaluateScript("page()")!.toString().contains("Waiting for host approval"))
+        XCTAssertTrue(context.evaluateScript("item.status='approved';page()")!.toString().contains("Start Twitch"))
+        let waiting = context.evaluateScript("item.status='waiting';item.userCode='FAKE-CODE';page()")!.toString()!
+        XCTAssertTrue(waiting.contains("FAKE-CODE"))
+        let expired = context.evaluateScript("item.expiresAt='2000-01-01T00:00:00Z';page()")!.toString()!
+        XCTAssertFalse(expired.contains("FAKE-CODE"))
+        XCTAssertTrue(expired.contains("Start again"))
         XCTAssertNil(context.exception)
     }
 
@@ -2128,11 +2008,11 @@ final class WebDashboardSecurityTests: XCTestCase {
         let context = try XCTUnwrap(JSContext())
         let script = WebDashboardAssets.appJS
         let start = try XCTUnwrap(script.range(of: "function operatorMinerCard(p)"))
-        let end = try XCTUnwrap(script.range(of: "function invitationDialog()"))
+        let end = try XCTUnwrap(script.range(of: "function accessButton("))
         context.evaluateScript("""
             function esc(s) { return String(s || '').replaceAll('<','&lt;').replaceAll('"','&quot;'); }
             function minerId(p) { return p.account.twitchAccountId; }
-            function getStatusConfig(p) { return {headline:'Ready', kind:'idle', icon:'', subtitle:''}; }
+            function getStatusConfig(p) { return {headline:'Ready', kind:'mining', icon:'', subtitle:''}; }
             function accountProfileImageURL() { return ''; }
             function accountDisplayName(a) { return a.username; }
             function accountSecondaryName() { return ''; }

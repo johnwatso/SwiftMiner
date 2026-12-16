@@ -1013,9 +1013,7 @@ enum WebDashboardAssets {
         .operator-hero h2 { margin: 6px 0 8px; font-size: clamp(26px,3vw,36px); letter-spacing: -.035em; }
         .operator-hero p { margin: 0; color: var(--muted); }
         .operator-hero .eyebrow { color: #c3a1f7; }
-        .operator-invite { flex: 0 1 260px; text-align: right; }
-        .operator-invite p { font-size: 12px; margin-top: 10px; }
-        .operator-invite button { min-height: 46px; padding: 12px 22px; font-weight: 650; }
+        .operator-guidance { max-width: 32ch; line-height: 1.5; font-size: 14px; }
         .operator-section { margin-top: 30px; }
         .operator-section-head { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin: 0 0 20px; }
         .operator-section-head h2 { margin: 0; font-size: 21px; letter-spacing: -.025em; }
@@ -1046,52 +1044,17 @@ enum WebDashboardAssets {
         .operator-miner-foot > div { display: flex; align-items: center; gap: 15px; }
         .operator-miner-foot .btn-secondary { font-size: 12px; }
         .operator-empty { padding: 28px; border-radius: 24px; grid-column: 1/-1; }
-        .invitation-dialog { width: min(100%,580px); }
-        .invitation-body > .btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 48px; padding: 14px 22px; font-size: 15px; line-height: 1.3; font-weight: 650; }
-        .invitation-method { display: flex; align-items: center; gap: 16px; width: 100%; min-height: 90px; padding: 18px; color: var(--text); background: rgba(181,130,245,.07); border: 1px solid rgba(181,130,245,.25); border-radius: 16px; text-align: left; cursor: pointer; }
-        .invitation-method:hover { background: rgba(181,130,245,.14); border-color: rgba(181,130,245,.5); }
-        .invitation-method:disabled { opacity: .45; cursor: default; }
-        .invitation-method > span:nth-child(2) { flex: 1; min-width: 0; }
-        .invitation-method strong { display: block; font-size: 15px; }
-        .invitation-method small { display: block; color: var(--muted); font-size: 12px; margin-top: 5px; line-height: 1.5; }
-        .invitation-method .section-icon { flex: none; width: 44px; height: 44px; }
-        .invitation-countdown { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 18px 0; }
-        .invitation-countdown > span { font-size: 12px; color: var(--muted); }
-        .invitation-countdown strong { font-size: 38px; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -.03em; color: #d2b4ff; }
-        .invitation-delivered { display: flex; align-items: center; gap: 14px; padding: 16px; background: rgba(181,130,245,.07); border: 1px solid var(--glass-stroke); border-radius: 14px; }
-        .invitation-delivered > .section-icon { flex: none; }
-        .invitation-delivered strong { font-size: 14px; overflow-wrap: anywhere; }
-        .invitation-waiting { display: flex; justify-content: center; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; padding: 12px 0; }
-        .invitation-spinner { width: 16px; height: 16px; border: 2px solid rgba(181,130,245,.25); border-top-color: #c49aff; border-radius: 50%; animation: invitation-spin 1s linear infinite; }
-        @keyframes invitation-spin { to { transform: rotate(360deg); } }
-        @media (prefers-reduced-motion: reduce) { .invitation-spinner { animation: none; } }
-        .invitation-result { text-align: center; display: flex; align-items: center; flex-direction: column; gap: 14px; padding: 20px 10px; }
-        .invitation-result h3 { margin: 0; font-size: 24px; overflow-wrap: anywhere; }
-        .invitation-success-mark { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: rgba(52,199,89,.13); color: #85e4a9; font-size: 24px; }
-        .invitation-success-mark svg { width: 24px; height: 24px; }
-        .invitation-connected-avatar { position: relative; display: grid; place-items: center; width: 72px; height: 72px; border-radius: 50%; background: rgba(181,130,245,.12); border: 1px solid rgba(181,130,245,.35); color: #d2b4ff; font-size: 24px; overflow: hidden; }
-        .invitation-connected-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-        .invitation-connected-avatar img:not([src]) { display: none; }
-        .invitation-link .btn-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
-        .invitation-link-glyph { width: 20px; height: 20px; flex: none; }
-        .invitation-dialog .modal-close { display: grid; place-items: center; width: 36px; height: 36px; flex: none; border: 1px solid var(--glass-stroke); border-radius: 10px; background: var(--field); color: var(--text); cursor: pointer; }
-        .invitation-body { display: flex; flex-direction: column; gap: 16px; padding-top: 20px; }
-        .invitation-body p { margin: 5px 0 0; font-size: 13px; color: var(--muted); }
-        .invitation-intro { display: flex; gap: 16px; align-items: center; padding: 8px 0 10px; }
-        .invitation-intro .section-icon { flex: none; }
-        .invitation-link { display: flex; gap: 10px; }
-        .invitation-link input { flex: 1; min-width: 0; font: 12px/1.5 ui-monospace,monospace; }
-        .invitation-body .field-label { font-size: 12px; font-weight: 600; margin-bottom: -10px; }
-        .invitation-body input, .invitation-body select { color: var(--text); background: #251c37; border: 1px solid var(--field-stroke); border-radius: 10px; padding: 12px; max-width: 100%; }
-        .invitation-discord { display: flex; flex-direction: column; gap: 14px; border-top: 1px solid var(--glass-stroke); padding-top: 14px; }
-        .invitation-discord .text-action { text-align: left; }
-        .invitation-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-        .invitation-status { padding: 16px; border: 1px solid rgba(181,130,245,.2); background: rgba(181,130,245,.06); border-radius: 14px; font-size: 14px; }
-        .invitation-status.is-connected { border-color: rgba(89,214,143,.25); color: #85e4a9; }
+        .access-queue, .dashboard-notice { padding: 20px; margin: 16px 0; }
+        .access-queue h2 { font-size: 19px; margin: 0; }
+        .access-queue p { margin: 6px 0; font-size: 14px; }
+        .access-row { border-top: 1px solid var(--glass-stroke); display: flex; gap: 10px; flex-wrap: wrap; align-items: center; justify-content: space-between; padding-top: 14px; margin-top: 14px; overflow-wrap: anywhere; }
+        .access-row .onboarding-actions { margin: 0; }
+        .onboarding-hero { overflow-wrap: anywhere; }
+        .dashboard-notice { border-color: var(--orange); }
+        .dashboard-notice[hidden] { display: none; }
         @media (max-width: 800px) {
           .operator-grid { grid-template-columns: minmax(0,1fr); }
           .operator-hero { align-items: flex-start; flex-direction: column; gap: 22px; }
-          .operator-invite { flex: auto; text-align: left; }
         }
         @media (max-width: 560px) {
           .operator-hero, .operator-miner-card { padding: 20px; border-radius: 20px; }
@@ -1100,7 +1063,6 @@ enum WebDashboardAssets {
           .operator-miner-foot { align-items: flex-start; flex-direction: column; }
           .operator-miner-foot > div { justify-content: space-between; width: 100%; }
           .operator-section-head { align-items: flex-start; flex-direction: column; gap: 10px; }
-          .invitation-link { flex-direction: column; }
         }
         .completed-rewards { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 12px; list-style: none; padding: 0; margin: 0 0 3px; min-width: 0; }
         .completed-reward { width: 72px; min-width: 0; color: var(--muted); }
@@ -1212,6 +1174,8 @@ enum WebDashboardAssets {
             </div>
           </div>
         </header>
+        <div id="logoutnotice" class="dashboard-notice card" role="alert" hidden></div>
+        <div id="loadnotice" class="dashboard-notice card" role="status" hidden></div>
         <div id="app">
           <div class="card loading-card" role="status" aria-live="polite">
             <div class="loading-hero">

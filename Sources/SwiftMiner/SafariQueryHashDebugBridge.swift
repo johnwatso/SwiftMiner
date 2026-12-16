@@ -23,19 +23,10 @@ final class SafariQueryHashDebugBridge: @unchecked Sendable {
             object: nil,
             queue: nil
         ) { notification in
-            guard let payload = notification.object as? String,
-                  let separator = payload.firstIndex(of: ":"),
-                  let query = GQLQuery(rawValue: String(payload[..<separator])),
-                  TwitchQueryHashStore.isValidHash(
-                    String(payload[payload.index(after: separator)...])
-                  ) else {
-                return
-            }
-
-            // No discovery-toggle check: the extension is inert until SwiftMiner opens an
-            // update session, so a hash arriving here is one the user asked for.
-            let hash = String(payload[payload.index(after: separator)...])
-            TwitchQueryHashStore.standard.recordObservation(hash, for: query)
+            guard let payload = notification.object as? String else { return }
+            let parts = payload.split(separator: ":", omittingEmptySubsequences: false)
+            guard parts.count == 3, let query = GQLQuery(rawValue: String(parts[1])) else { return }
+            TwitchQueryHashStore.standard.receiveSafariHash(String(parts[2]), query: query, nonce: String(parts[0]))
         }
 
         sessionObserver = DistributedNotificationCenter.default().addObserver(
@@ -44,11 +35,11 @@ final class SafariQueryHashDebugBridge: @unchecked Sendable {
             queue: nil
         ) { notification in
             guard let payload = notification.object as? String else { return }
-            let parts = payload.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false)
-            guard parts.count == 2 else { return }
-            TwitchQueryHashStore.standard.recordSessionResult(
-                succeeded: Self.queries(from: parts[0]),
-                failed: Self.queries(from: parts[1])
+            let parts = payload.split(separator: "|", maxSplits: 2, omittingEmptySubsequences: false)
+            guard parts.count == 3 else { return }
+            TwitchQueryHashStore.standard.finishSafariUpdate(String(parts[0]),
+                succeeded: Self.queries(from: parts[1]),
+                failed: Self.queries(from: parts[2])
             )
         }
     }

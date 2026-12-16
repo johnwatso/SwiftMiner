@@ -1,7 +1,7 @@
 # Friend invitations
 
 "Share With a Friend" creates one temporary invitation — an HTTPS link to
-`swiftminer.app/setup/` with the Twitch device code inside the URL fragment —
+`swiftminer.app/setup/` with a verification fingerprint in the URL fragment —
 and offers three ways to hand it over. Every path delivers the same link; only
 the carrier differs.
 
@@ -125,12 +125,8 @@ at `https://swiftminer.app/assets/share/swiftminer-invitation.png` (generic
 1200×630 artwork, no per-inviter generation). `LPMetadataProvider` resolves the
 title, description, image and icon for the invitation URL.
 
-The invitation payload lives in the fragment, which is never sent to the host, so
-a server-rendered inviter-specific card is not possible on a static site. The
-page rewrites its own title and description after decoding the invitation, which
-covers the browser; crawlers see the generic card. That affects only the unfurled
-preview — the Mail draft, the SwiftBot DM and the page itself all name the
-inviter.
+The static setup page and its link preview have a generic title. The sender
+name in a message is a display name. Verify the sender independently.
 
 ## Explaining it to the recipient
 
@@ -144,23 +140,19 @@ It is linked from the setup page above the expiry line, from inside the Mail
 invitation's reassurance panel, and as `help_url` on the SwiftBot
 `friend_invitation` DM.
 
-Both call-to-action buttons say "Connect to SwiftMiner" but go to different
-places — the mail's opens `swiftminer.app/setup/`, the page's opens
-`twitch.tv/activate` — so each now says where it lands underneath. A button that
-claims Twitch and opens somewhere else is exactly what a recipient checking the
-link would read as phishing.
-The page is deliberately two-sided — an invitation that only argues for itself is
-the kind recipients are right to distrust.
-
 ## Invitation integrity
 
-The payload is `v1.<expiry>.<base64url(deviceCode)>.<base64url(inviter)>`. It is
-encoded, not signed: anyone holding an invitation can re-encode it with a
-different inviter name before forwarding it.
+The host shares a link, then reads the Twitch user code to the recipient on
+a separate call. Use a phone number or other contact method already known
+to the recipient. Never put the code in the invitation message.
 
-The device code is the only capability in the link, and it cannot be forged —
-it comes from Twitch through the inviter's own SwiftMiner, and connecting always
-attaches the account to that instance. So tampering cannot redirect an account
-anywhere; it can only mislabel who is asking. Signing the payload would need a
-key the static setup page could verify, which a JavaScript-only page cannot hold
-secretly. Treat the inviter name as a display hint, not an authenticated claim.
+The v2 fragment contains the expiry and a SHA-256 fingerprint of the expiry
+and normalised user code. It contains no inviter identity or user code. Older
+v1 links still require manual entry. The page ignores their sender names and
+never displays or forwards an embedded code. The recipient must enter the
+independently obtained code again on Twitch and review the permissions there.
+
+The comparison checks that the code matches the link. Only the independent
+call establishes who sent it. Expiry in the UI is advisory. Twitch decides
+whether a device grant is still valid. Approval gives the host's Mac a token
+for the recipient's account.

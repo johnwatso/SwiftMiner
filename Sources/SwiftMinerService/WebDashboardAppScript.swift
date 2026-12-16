@@ -6,8 +6,6 @@ extension WebDashboardAssets {
     let SESSION = null;
     let PROJ = null;          // last projection (user sessions)
     let CAMPAIGNS = [];
-    let ACTIVATION = null;
-    let activationTimer = null;
     let personal = [];        // editable personal priority list (working copy)
     let includeGlobalPriorities = true;
     let prioritySource = 'global';
@@ -35,19 +33,7 @@ extension WebDashboardAssets {
     var accountRemovalAccountId = null;
     var accountRemovalReturnToOverview = false;
     var accountRemovalNotice = '';
-    let invitationsModalOpen = false;
-    let operatorInvitation = null;
-    let invitationMembers = null;
-    let invitationBusy = false;
-    let invitationMessage = '';
-    let invitationError = false;
-    let invitationMethod = null;
-    let invitationRecipientId = '';
-    let invitationClockTimer = null;
-    let invitationPollTimer = null;
-    let invitationPollController = null;
-    let invitationMonitorGeneration = 0;
-    let invitationAvatarPolls = {id:null, remaining:3};
+    const pendingExclusions = new Set();
     let OPERATOR_MINERS = [];
     let OPERATOR_STATE = { selectedMinerId: null };
 
@@ -555,86 +541,22 @@ extension WebDashboardAssets {
       `;
     }
 
-    function activationCard(p) {
-      if (!SESSION || SESSION.provider !== 'discord' || (p.account && p.account.twitchAccountId)) return '';
-      if (!ACTIVATION) {
-        return `<div class="card" id="route-connection">
-          <div class="label">Link Twitch</div>
-          <div class="row" style="align-items:flex-start">
-            <div style="flex:1;min-width:0">
-              <div class="name">Connect your Twitch account</div>
-              <div class="muted" style="font-size:13px;margin-top:4px">Start the Twitch device-code flow from here, then SwiftMiner will begin mining automatically.</div>
-            </div>
-            <button class="btn-primary" id="startactivation" style="height:40px">Link</button>
-          </div>
-          <div class="savemsg" id="activationmsg"></div>
-        </div>`;
-      }
-      return `<div class="card">
-        <div class="label">Link Twitch</div>
-        <div class="row" style="align-items:center;justify-content:space-between;margin-bottom:10px">
-          <div>
-            <div class="muted" style="font-size:12px;margin-bottom:6px">Enter this code at Twitch</div>
-            <div class="activation-code">${esc(ACTIVATION.userCode)}</div>
-          </div>
-          <a class="btn-primary" style="display:inline-flex;align-items:center;height:40px;text-decoration:none" href="${esc(ACTIVATION.verificationUri)}" target="_blank" rel="noreferrer">Open Twitch</a>
-        </div>
-        <div class="muted" style="font-size:12px">Polling for authorization${dateLabel(ACTIVATION.expiresAt, ' · expires') || ''}</div>
-        <div class="savemsg" id="activationmsg"></div>
-      </div>`;
-    }
-
     function needsOnboarding(p) {
-      return SESSION && SESSION.provider === 'discord' && !(p && p.account && p.account.twitchAccountId);
-    }
-
-    function onboardingHTML() {
-      const activationActive = ACTIVATION && ACTIVATION.userCode;
-      const actionHTML = activationActive ? `
-        <div class="onboarding-actions">
-          <div>
-            <div class="muted" style="font-size:12px;margin-bottom:6px">Enter this code at Twitch</div>
-            <div class="activation-code">${esc(ACTIVATION.userCode)}</div>
-          </div>
-          <a class="btn-primary" href="${esc(ACTIVATION.verificationUri)}" target="_blank" rel="noreferrer">Open Twitch</a>
-        </div>
-        <div class="muted" style="font-size:12px;margin-top:10px">Waiting for Twitch authorization${dateLabel(ACTIVATION.expiresAt, ' · expires') || ''}</div>
-      ` : `
-        <div class="onboarding-actions">
-          <button class="btn-primary" id="startactivation" style="height:42px">Link Twitch</button>
-        </div>
-      `;
-      return `
-        <div class="onboarding-hero">
-          <h2 class="onboarding-title">Set up your miner</h2>
-          <p class="onboarding-copy">Connect your Twitch account to this Discord sign-in. Once Twitch confirms the link, SwiftMiner will create your miner and take you to the dashboard automatically.</p>
-          ${actionHTML}
-          <div class="savemsg" id="activationmsg"></div>
-        </div>
-        <div class="onboarding-steps">
-          <div class="onboarding-step"><div class="n">1</div><div class="t">Start linking</div><div class="d">SwiftMiner creates a short Twitch activation code.</div></div>
-          <div class="onboarding-step"><div class="n">2</div><div class="t">Confirm on Twitch</div><div class="d">Open Twitch, enter the code, and approve the connection.</div></div>
-          <div class="onboarding-step"><div class="n">3</div><div class="t">Mining starts</div><div class="d">Your dashboard appears as soon as the miner is ready.</div></div>
-        </div>
-      `;
+      return SESSION && (SESSION.provider === 'setup' || (SESSION.provider === 'discord' && !p?.account?.twitchAccountId));
     }
 
     function renderOnboarding(p) {
       PROJ = p;
       notificationModalOpen = false;
       setNotificationsButton(false);
-      personal = [];
       setNavBack('');
-      $('app').innerHTML = onboardingHTML();
-      wireActivation();
+      $('app').innerHTML = setupHTML(SESSION);
+      wireAccess();
     }
 
     function issueButtons(is) {
       const action = String(is.action || '');
       let buttons = '';
-      if (action.includes('link_account') && SESSION && SESSION.provider === 'discord' && !(PROJ && PROJ.account)) {
-        buttons += '<button class="btn-secondary issue-action" data-action="activation">Link Twitch</button>';
-      }
       if (action.includes('link_account') && is.game && !(SESSION && SESSION.provider === 'discord' && !(PROJ && PROJ.account))) {
         buttons += `<a class="btn-secondary issue-link" href="https://www.twitch.tv/drops/campaigns" target="_blank" rel="noopener noreferrer">Link ${esc(is.game)} account on Twitch</a>`;
       }
@@ -1132,6 +1054,7 @@ extension WebDashboardAssets {
     /// the bottom, and both when there is nothing to reorder against.
     function exclusionsRow(p) {
       if (!(p && p.account && p.account.twitchAccountId)) return '';
+      const canEdit = SESSION?.provider === 'local' || SESSION?.editableExclusions?.includes(String(p.account.twitchAccountId));
       const games = p.excludedGames || [];
       const summary = games.length
         ? `${games.length} ${games.length === 1 ? 'game' : 'games'} excluded`
@@ -1139,7 +1062,7 @@ extension WebDashboardAssets {
       return `<div class="priority-exclusions">
         <div class="priority-exclusions-head">
           <span class="priority-personal-label">Excluded games</span>
-          <button class="text-action" id="manageexclusions" type="button">Manage</button>
+          ${canEdit ? '<button class="text-action" id="manageexclusions" type="button">Manage</button>' : '<span class="muted">Read only</span>'}
         </div>
         <div class="priority-exclusions-detail" title="${esc(games.join(', '))}">${esc(summary)}</div>
       </div>`;
@@ -1300,7 +1223,7 @@ extension WebDashboardAssets {
             </div>
           </div>
           <div class="chips" style="margin-bottom:12px">${excludedGames.length ? excludedGames.map(game => `<span class="chip">${esc(game)} <button class="remove-btn" data-remove-exclusion="${esc(game)}" aria-label="Include ${esc(game)} again">×</button></span>`).join('') : '<span class="muted" style="font-size:13px">No games excluded.</span>'}</div>
-          <div class="addrow" style="margin:0"><input id="exclusionsearch" placeholder="Search active games…" autocomplete="off"><button class="btn-secondary" id="closeexclusions" type="button">Done</button></div>
+          <div class="addrow" style="margin:0"><input id="exclusionsearch" aria-label="Search active games to exclude" placeholder="Search active games…" autocomplete="off"><button class="btn-secondary" id="closeexclusions" type="button">Done</button></div>
           <div class="campaign-list" id="exclusionoptions" style="margin-top:12px">${rows || `<div class="muted" style="font-size:13px">${filter ? 'No matching active games.' : 'Search for a game to exclude.'}</div>`}</div>
           <div class="savemsg" id="exclusionsmsg"></div>
         </section>
@@ -1326,6 +1249,7 @@ extension WebDashboardAssets {
       $('closeexclusions').addEventListener('click', closeExclusionsModal);
       modal.addEventListener('click', event => { if (event.target === modal) closeExclusionsModal(); });
       const toggle = game => {
+        if (pendingExclusions.has(PROJ?.account?.twitchAccountId)) return;
         const index = excludedGames.findIndex(item => item.toLowerCase() === String(game).toLowerCase());
         if (index >= 0) excludedGames.splice(index, 1); else excludedGames.push(game);
         saveExclusions();
@@ -1347,22 +1271,31 @@ extension WebDashboardAssets {
     async function saveExclusions() {
       const accountId = PROJ && PROJ.account && PROJ.account.twitchAccountId;
       if (!accountId) return;
+      const target = PROJ;
+      const modal = $('exclusionsmodal');
       const message = $('exclusionsmsg');
+      const games = excludedGames.slice();
+      pendingExclusions.add(accountId);
       if (message) { message.textContent = 'Saving…'; message.className = 'savemsg'; }
-      const r = await api('/me/miners/' + encodeURIComponent(accountId) + '/exclusions', {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ games: excludedGames })
-      });
-      if (r && r.ok) {
+      try {
+        const r = await api('/me/miners/' + encodeURIComponent(accountId) + '/exclusions', {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ games })
+        });
+        if (!r) return;
         const data = await r.json();
-        excludedGames = data.excluded_games || excludedGames;
-        PROJ.excludedGames = excludedGames;
-        exclusionsModalOpen = true;
-        render(PROJ);
-      } else if (message) {
-        let detail = 'Could not save exclusions.';
-        try { detail = (await r.json()).message || detail; } catch {}
-        message.textContent = detail; message.className = 'savemsg err';
-      }
+        if (!r.ok) throw new Error(data.message || 'Could not save exclusions.');
+        target.excludedGames = data.excluded_games || games;
+        lastPayload = null;
+        if (PROJ !== target) return;
+        if (exclusionsModalOpen && modal === $('exclusionsmodal')) excludedGames = target.excludedGames.slice();
+        if (modal === $('exclusionsmodal') || !document.querySelector('[aria-modal="true"]')) render(target);
+      } catch (err) {
+        if (PROJ === target && message?.isConnected) {
+          excludedGames = (target.excludedGames || []).slice();
+          message.textContent = err.message || 'Could not save exclusions. Try again.';
+          message.className = 'savemsg err';
+        } else dashboardNotice('Could not save exclusions for ' + target.account.username + '.');
+      } finally { pendingExclusions.delete(accountId); }
     }
 
     /// What SwiftMiner will actually do next, as far as the projection can say.
@@ -1822,6 +1755,9 @@ extension WebDashboardAssets {
     }
 
     function render(p) {
+      if (PROJ?.account?.twitchAccountId !== p?.account?.twitchAccountId) {
+        exclusionsModalOpen = notificationModalOpen = accountRemovalModalOpen = globalPrioritiesModalOpen = campaignsModalOpen = false;
+      }
       PROJ = p;
       if (linkWarningMenuClose) linkWarningMenuClose(false);
       setNotificationsButton(!!(p && p.account && p.account.twitchAccountId) && !needsOnboarding(p));
@@ -1836,7 +1772,7 @@ extension WebDashboardAssets {
       includeGlobalPriorities = prioritySource !== 'personal';
       const isDropsPage = ROUTE.name === 'drops';
       const checked = agoText((p.diagnostics && (p.diagnostics.lastCampaignRefreshAt || p.diagnostics.lastSuccessfulPollAt)) || '');
-      const dashboard = `<div class="account-status-header">${minerIdentity(p)}<div class="account-status-body">${minerStateCard(p)}${checked && (p.activeCampaign || ['offline', 'error', 'blocked', 'notConfigured', 'waiting'].includes(getStatusConfig(p).kind) || ['campaign', 'unranked'].includes(upNextDecision(p).kind)) ? `<p class="last-checked muted">Checked ${esc(checked)}</p>` : ''}</div></div>${p.account && p.account.twitchAccountId ? `<div id="linkwarnings" class="link-warnings-slot" data-account-id="${esc(p.account.twitchAccountId)}">${linkWarningsBanner(p.account.twitchAccountId)}</div>` : ''}${activationCard(p)}<div class="dashboard-grid">${prioritiesCard(p)}${dropsCard(p)}</div>${issuesCard(p)}${subscriptionRequiredCard()}`;
+      const dashboard = `<div class="account-status-header">${minerIdentity(p)}<div class="account-status-body">${minerStateCard(p)}${checked && (p.activeCampaign || ['offline', 'error', 'blocked', 'notConfigured', 'waiting'].includes(getStatusConfig(p).kind) || ['campaign', 'unranked'].includes(upNextDecision(p).kind)) ? `<p class="last-checked muted">Checked ${esc(checked)}</p>` : ''}</div></div>${p.account && p.account.twitchAccountId ? `<div id="linkwarnings" class="link-warnings-slot" data-account-id="${esc(p.account.twitchAccountId)}">${linkWarningsBanner(p.account.twitchAccountId)}</div>` : ''}<div class="dashboard-grid">${prioritiesCard(p)}${dropsCard(p)}</div>${issuesCard(p)}${subscriptionRequiredCard()}`;
       $('app').innerHTML = `<main class="miner-detail">${isDropsPage ? completedDropsPageHTML(p) : dashboard}${notificationModalOpen ? notificationSettingsModal(p) : ''}${globalPrioritiesModalOpen ? globalPrioritiesModal(p) : ''}${campaignsModalOpen ? campaignsModal(p) : ''}${exclusionsModalOpen ? exclusionsModal(p) : ''}${accountRemovalModalOpen ? accountRemovalModal() : ''}</main>`;
       for (const id of ['removeaccount', 'backoverview']) {
         const old = $(id);
@@ -1846,7 +1782,6 @@ extension WebDashboardAssets {
       $('accountmenu').insertAdjacentHTML('afterbegin', operatorBackMenuItem(p));
       setNavBack(isDropsPage ? '<button class="detail-back" id="backdashboard" type="button">‹ Dashboard</button>' : '');
       hydrateArt();
-      wireActivation();
       wireOperatorBack();
       wireIssues();
       wirePrioritySource();
@@ -1947,7 +1882,6 @@ extension WebDashboardAssets {
     function wireIssues() {
       document.querySelectorAll('.issue-action').forEach(btn => {
         btn.addEventListener('click', async () => {
-          if (btn.dataset.action === 'activation') { await startActivation(); return; }
           btn.disabled = true;
           const r = await api('/me/campaigns/' + encodeURIComponent(btn.dataset.campaign) + '/' + encodeURIComponent(btn.dataset.action), {
             method: 'POST',
@@ -1960,49 +1894,6 @@ extension WebDashboardAssets {
       });
     }
 
-    function wireActivation() {
-      const start = $('startactivation');
-      if (start) start.addEventListener('click', startActivation);
-    }
-
-    async function startActivation() {
-      const msg = $('activationmsg');
-      if (msg) { msg.textContent = 'Starting Twitch linking…'; msg.className = 'savemsg'; }
-      const r = await api('/me/activation', { method: 'POST' });
-      if (!r) return;
-      if (!r.ok) {
-        let detail = 'Could not start Twitch linking.';
-        try { detail = (await r.json()).message || detail; } catch {}
-        if (msg) { msg.textContent = detail; msg.className = 'savemsg err'; }
-        return;
-      }
-      ACTIVATION = await r.json();
-      render(PROJ);
-      pollActivation();
-    }
-
-    async function pollActivation() {
-      if (!ACTIVATION || !ACTIVATION.sessionId) return;
-      if (activationTimer) clearTimeout(activationTimer);
-      const r = await api('/me/activation/' + encodeURIComponent(ACTIVATION.sessionId));
-      if (!r) return;
-      if (r.ok) {
-        const status = await r.json();
-        if (status.status === 'authorized') {
-          ACTIVATION = null;
-          await load(false);
-          return;
-        }
-        if (status.status === 'failed' || status.status === 'expired') {
-          const msg = $('activationmsg');
-          if (msg) { msg.textContent = status.failureReason || 'Activation expired. Start again when you are ready.'; msg.className = 'savemsg err'; }
-          return;
-        }
-      }
-      const wait = Math.max(3, Number(ACTIVATION.intervalSeconds || 5)) * 1000;
-      activationTimer = setTimeout(pollActivation, wait);
-    }
-
     // ---------- operator overview (local sign-in) ----------
 
     function minerId(p) {
@@ -2013,7 +1904,7 @@ extension WebDashboardAssets {
       const acc = p.account || {};
       const id = minerId(p);
       const cfg = getStatusConfig(p);
-      const campaign = p.activeCampaign;
+      const campaign = cfg.kind === 'mining' ? p.activeCampaign : null;
       const pr = campaign && campaign.progress || {};
       const pct = Math.max(0, Math.min(100, Number(pr.pct || 0)));
       const profile = accountProfileImageURL(acc);
@@ -2032,28 +1923,31 @@ extension WebDashboardAssets {
       </article>`;
     }
 
-    \(invitationJS)
+    \(accessJS)
 
     function renderOverview(miners, data = {}) {
+      exclusionsModalOpen = notificationModalOpen = globalPrioritiesModalOpen = campaignsModalOpen = false;
       OPERATOR_MINERS.splice(0, OPERATOR_MINERS.length, ...miners);
       notificationModalOpen = false;
       setNotificationsButton(false);
       const totalMiners = data.totalMiners || miners.length;
-      const activeMiners = data.activeMiners || miners.filter(m => m.state === 'active').length;
+      const activeMiners = miners.filter(m => getStatusConfig(m).kind === 'mining').length;
       const claimsToday = data.claimsToday || 0;
-      const attentionCount = miners.filter(m => m.state === 'blocked' || (m.diagnostics && ['blocked','needsAuth','stalled','attention'].includes(String(m.diagnostics.health || '')))).length;
-      const idleCount = miners.filter(m => m.state !== 'active' && m.state !== 'blocked').length;
+      const attentionCount = miners.filter(m => ['blocked','error','offline'].includes(getStatusConfig(m).kind) || (m.diagnostics && ['blocked','needsAuth','stalled','attention'].includes(String(m.diagnostics.health || '')))).length;
+      const idleCount = Math.max(0, totalMiners - activeMiners - attentionCount);
       // Every miner is listed. The counts live in the headline sentence instead of a
       // stats row and a filter bar, which cost a third of the first screen to say what
       // the cards below already show.
       const visibleMiners = miners;
 
-      const invitations = SESSION && SESSION.invitations || {};
-      let html = `<section class="operator-hero card"><div><p class="eyebrow">Your control room</p><h2>Host Overview</h2><p>${esc(fleetSummary(totalMiners, activeMiners, attentionCount, idleCount))}</p></div><div class="operator-invite"><button class="btn-primary" id="openinvitations" type="button" ${invitations.available ? '' : 'disabled'}>${operatorInvitation && operatorInvitation.status === 'pending' ? 'View invitation' : 'Invite someone'} <span aria-hidden="true">↗</span></button>${!invitations.available ? `<p class="muted">${esc(invitations.reason || 'Invitations are unavailable.')}</p>` : `<p class="muted">${invitations.discordDelivery ? 'Share a link or invite through Discord.' : 'Share a single-use invitation link.'}</p>`}</div></section>
+      const guidance = !miners.length ? 'Add your first account on the Mac to get started.'
+        : SESSION.twitchSetup ? 'Friends sign in with Twitch at this dashboard. Their requests will appear here.'
+        : 'Enable Twitch sign-in in Web settings to accept remote requests.';
+      let html = `<section class="operator-hero card"><div><p class="eyebrow">Your control room</p><h2>Host Overview</h2><p>${esc(fleetSummary(totalMiners, activeMiners, attentionCount, idleCount))}</p></div><p class="operator-guidance">${guidance}</p></section>
+        ${accessQueue()}
         <section class="operator-section" aria-labelledby="operator-miners-title"><div class="operator-section-head"><div><h2 id="operator-miners-title">Your miners <span>${Number(totalMiners)}</span></h2><p class="muted">Open a miner to manage its priorities and rewards.</p></div>${attentionCount ? `<span class="operator-attention">${attentionCount} ${attentionCount === 1 ? 'needs' : 'need'} attention</span>` : ''}</div>`;
       if (accountRemovalNotice) html += `<div class="removal-notice" role="status"><strong>Account removed</strong> ${esc(accountRemovalNotice)}</div>`;
-      html += `<div class="operator-grid">${visibleMiners.map(operatorMinerCard).join('') || '<div class="card operator-empty"><h3>Start with your first miner</h3><p class="muted">Create an invitation to connect a Twitch account.</p></div>'}</div></section>`;
-      if (invitationsModalOpen) html += invitationDialog();
+      html += `<div class="operator-grid">${visibleMiners.map(operatorMinerCard).join('') || '<div class="card operator-empty"><h3>Start with your first miner</h3><p class="muted">Open Accounts in SwiftMiner on your Mac and choose Add Account.</p></div>'}</div></section>`;
 
       if (accountRemovalModalOpen) html += accountRemovalModal();
       PROJ = null;
@@ -2065,7 +1959,7 @@ extension WebDashboardAssets {
       $('app').innerHTML = html;
       hydrateArt();
       wireOperatorOverview();
-      wireInvitationDialog();
+      wireAccess();
       wireAccountRemoval();
       applyRoute();
     }
@@ -2083,13 +1977,6 @@ extension WebDashboardAssets {
       document.querySelectorAll('[data-open-miner]').forEach(button => {
         button.onclick = () => showOperatorMiner(button.dataset.openMiner);
       });
-      const invite = $('openinvitations');
-      if (invite) invite.onclick = () => {
-        if (!SESSION || !SESSION.invitations || !SESSION.invitations.available) return;
-        invitationsModalOpen = true;
-        $('app').insertAdjacentHTML('beforeend', invitationDialog());
-        wireInvitationDialog();
-      };
     }
 
     function wireOperatorBack() {
@@ -2151,13 +2038,30 @@ extension WebDashboardAssets {
     }
 
     async function doLogout(accountRemoved = false) {
-      invitationsModalOpen = false;
-      stopInvitationMonitoring();
-      await api('/logout', { method: 'POST' });
-      // Strictly true: a click handler would otherwise pass its event here.
-      location.href = accountRemoved === true ? '/login?account_removed=1' : '/login';
+      if (accountMenuClose) accountMenuClose();
+      try {
+        const response = await api('/logout', { method: 'POST' });
+        if (!response) return;
+        if (!response.ok) throw new Error('Sign-out failed');
+        location.href = accountRemoved === true ? '/login?account_removed=1' : '/login';
+      } catch {
+        dashboardNotice('Could not confirm sign-out. You may still be signed in.', () => doLogout(accountRemoved), 'logoutnotice');
+      }
     }
 
+    function dashboardNotice(text, retry = () => load(false), id = 'loadnotice') {
+      const el = $(id);
+      el.hidden = false;
+      el.textContent = text + ' ';
+      const button = document.createElement('button');
+      button.className = 'text-action';
+      button.textContent = 'Retry';
+      button.onclick = () => { el.hidden = true; retry(); };
+      el.appendChild(button);
+    }
+
+    let lastSuccess = null;
+    let loadGeneration = 0;
     let lastPayload = null;
 
     function editingNow() {
@@ -2167,31 +2071,58 @@ extension WebDashboardAssets {
 
     async function load(soft) {
       // Never clobber the page while the user is typing or mid-save.
-      if (soft && (editingNow() || notificationModalOpen || accountRemovalModalOpen || invitationsModalOpen || globalPrioritiesModalOpen || campaignsModalOpen || exclusionsModalOpen)) return;
+      if (soft && accessFailures >= 3 && SESSION?.provider === 'setup') return;
+      if (soft && (editingNow() || notificationModalOpen || accountRemovalModalOpen || globalPrioritiesModalOpen || campaignsModalOpen || exclusionsModalOpen)) return;
       try {
+        const generation = ++loadGeneration;
         const sr = await api('/me/session');
         if (!sr) return;
         if (!sr.ok) throw new Error('Session request failed with status ' + sr.status);
         const session = await sr.json();
+        if (generation !== loadGeneration || accessBusy) return;
+        const sessionChanged = JSON.stringify(SESSION) !== JSON.stringify(session);
         SESSION = session;
         CSRF = session.csrfToken;
         updateFooter();
+        if (session.provider === 'setup') {
+          clearTimeout(accessTimer);
+          if (!session.setup) throw new Error('Remote setup is unavailable.');
+          if (sessionChanged || !soft || !lastSuccess || !$('loadnotice').hidden) renderOnboarding(null);
+          $('loadnotice').hidden = true;
+          lastSuccess = new Date();
+          document.body.classList.add('loaded');
+          accessFailures = 0;
+          scheduleAccess(session);
+          return;
+        }
         if (!GAMES.length) loadGames();
         const campaignsReady = loadCampaigns();
         const pr = await api('/me/projection');
-        if (!pr) return;
-        if (pr.status === 404) { $('app').innerHTML = '<div class="card muted">No miner found for your account yet.</div>'; return; }
+        if (!pr || generation !== loadGeneration || accessBusy) return;
+        if (pr.status === 404) {
+          lastPayload = null;
+          PROJ = null;
+          OPERATOR_MINERS.length = 0;
+          $('app').innerHTML = '<div class="card muted">No miner found for your account yet.</div>';
+          dashboardNotice('No miner data available.');
+          return;
+        }
         if (!pr.ok) throw new Error('Projection request failed with status ' + pr.status);
         const text = await pr.text();
+        if (generation !== loadGeneration || accessBusy) return;
+        const data = JSON.parse(text);
+        $('loadnotice').hidden = true;
+        accessFailures = 0;
+        scheduleAccess(session);
+        lastSuccess = new Date();
         // Background refresh with identical data: leave the DOM alone entirely.
         // The link-warning banner has its own state, so it still refreshes.
-        if (soft && text === lastPayload) {
+        if (soft && !sessionChanged && text === lastPayload) {
           const slot = $('linkwarnings');
           if (slot) loadLinkWarnings(slot.dataset.accountId);
           return;
         }
         lastPayload = text;
-        const data = JSON.parse(text);
         if (data.miners) {
           const miners = data.miners || [];
           OPERATOR_MINERS.splice(0, OPERATOR_MINERS.length, ...miners);
@@ -2219,6 +2150,15 @@ extension WebDashboardAssets {
           render(PROJ);
         }).catch(() => {});
       } catch (err) {
+        lastPayload = null;
+        accessFailures++;
+        if (SESSION?.provider === 'setup') {
+          $('app').replaceChildren();
+          scheduleAccess(SESSION);
+        }
+        if (soft && lastSuccess) {
+          dashboardNotice('Update failed. Last updated at ' + lastSuccess.toLocaleTimeString() + '.');
+        }
         console.error('Failed to load dashboard:', err);
         if (!soft || !document.body.classList.contains('loaded')) {
           $('app').innerHTML = `
@@ -2330,7 +2270,7 @@ extension WebDashboardAssets {
       }
     });
 
-    window.addEventListener('pagehide', stopInvitationMonitoring);
+    window.addEventListener('pagehide', () => clearTimeout(accessTimer));
 
     window.addEventListener('hashchange', () => {
       if (suppressHashChange) { suppressHashChange = false; return; }

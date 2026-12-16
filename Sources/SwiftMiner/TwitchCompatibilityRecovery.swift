@@ -97,17 +97,11 @@ enum TwitchCompatibilityRecovery {
         return value
     }
 
-    /// The single URL that starts a session.
-    ///
-    /// The queue travels in the fragment rather than through shared storage, which keeps
-    /// the trigger explicit and self-contained: the extension does nothing until a page is
-    /// opened carrying one, and it works identically in a local build that has no App
-    /// Group. The content script strips the fragment as it starts, so a reload or a
-    /// bookmarked URL cannot restart a session.
-    static func sessionURL(queue: [QueueItem]) -> URL? {
+    /// The queue describes navigation. Only the matching native session can accept results.
+    static func sessionURL(queue: [QueueItem], nonce: String) -> URL? {
         guard !queue.isEmpty else { return nil }
         let payload = queue.map { item -> [String: String] in
-            let value = ["operation": item.operation.rawValue, "page": item.page]
+            let value = ["operation": item.operation.rawValue, "page": item.page, "nonce": nonce]
             return value
         }
         guard let json = try? JSONSerialization.data(withJSONObject: payload),
@@ -135,8 +129,12 @@ enum TwitchCompatibilityRecovery {
             channelLogin: channelLogin,
             requestedQueries: requestedQueries
         )
-        guard let url = sessionURL(queue: items) else { return [] }
-        store.clearSessionResult()
+        guard !items.isEmpty else { return [] }
+        let nonce = store.beginSafariUpdate(items.map(\.operation))
+        guard let url = sessionURL(queue: items, nonce: nonce) else {
+            store.endSafariUpdate()
+            return []
+        }
         open([url])
         return items
     }
@@ -325,7 +323,8 @@ final class TwitchQueryUpdateController {
         let category = directorySlug ?? navigation.minerManager.compatibilityRecoveryDirectorySlug()
         let queued = await TwitchCompatibilityRecovery.startUpdate(
             directorySlug: category,
-            channelLogin: channelLogin
+            channelLogin: channelLogin,
+            store: store
         )
         guard !queued.isEmpty else {
             finish(Result(failure: .couldNotStart), navigation: navigation)
@@ -354,6 +353,7 @@ final class TwitchQueryUpdateController {
         }
 
         guard await waitForFirstSign(store: store, since: begun) else {
+            store.endSafariUpdate()
             finish(
                 Result(unseen: requested, skipped: skipped, failure: .extensionUnavailable),
                 navigation: navigation
@@ -362,6 +362,7 @@ final class TwitchQueryUpdateController {
         }
 
         let session = await waitForSession(store: store, since: begun)
+        store.endSafariUpdate()
         let seen = session?.succeeded ?? requested.filter {
             (store.date(for: .observed, query: $0) ?? .distantPast) >= begun
         }

@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import Security
 import ServiceManagement
@@ -121,17 +122,28 @@ public final class Settings {
         SecretStore.read(key, legacyDefaults: appStorageStore) ?? ""
     }
 
-    static func writeSecret(_ key: SecretStore.Key, _ value: String) {
+    @discardableResult
+    static func writeSecret(
+        _ key: SecretStore.Key, _ value: String,
+        persist: (SecretStore.Key, String) throws -> Void = SecretStore.write
+    ) -> Bool {
         do {
-            try SecretStore.write(key, value)
+            try persist(key, value)
             #if !DEBUG
             // Clear any legacy plaintext copy so the two can never disagree.
             appStorageStore.removeObject(forKey: key.rawValue)
             #endif
+            return true
         } catch {
-            // Losing the value outright would break the integration; keep it working and say so.
-            Logger.storage.error("Could not save \(key.rawValue) to the Keychain: \(error.localizedDescription)")
-            appStorageStore.set(value, forKey: key.rawValue)
+            // Keep the previous stored value, including any pending migration.
+            Logger.storage.error("Could not save \(key.rawValue) to the Keychain")
+            if !SwiftMinerRuntime.isRunningTests {
+                let alert = NSAlert()
+                alert.messageText = "Couldn’t save your credential"
+                alert.informativeText = "Check access to your login Keychain and try again. Your change was not saved."
+                alert.runModal()
+            }
+            return false
         }
     }
 
@@ -992,7 +1004,7 @@ public final class Settings {
         }
         set {
             withMutation(keyPath: \.swiftBotHmacSecret) {
-                Self.writeSecret(.swiftBotHmacSecret, newValue)
+                _ = Self.writeSecret(.swiftBotHmacSecret, newValue)
             }
         }
     }
@@ -1006,7 +1018,7 @@ public final class Settings {
         }
         set {
             withMutation(keyPath: \.swiftMinerAPIKey) {
-                Self.writeSecret(.swiftMinerAPIKey, newValue)
+                _ = Self.writeSecret(.swiftMinerAPIKey, newValue)
             }
         }
     }

@@ -75,9 +75,24 @@ public actor SQLiteAdminLinkingService: AdminLinkingService {
 
         do {
             return try await manager.transaction { db in
+                if let username = assignment.activationUsername {
+                    let insert = """
+                    INSERT INTO twitch_accounts
+                        (twitch_id, username, access_token, refresh_token, token_expiry, scopes, link_state, is_operator)
+                    VALUES (?, ?, '', '', datetime('now'), '', 'unowned', 0)
+                    ON CONFLICT(twitch_id) DO NOTHING;
+                    """
+                    var identity: OpaquePointer?
+                    guard sqlite3_prepare_v2(db, insert, -1, &identity, nil) == SQLITE_OK else { throw self.dbError(db) }
+                    defer { sqlite3_finalize(identity) }
+                    sqlite3_bind_text(identity, 1, assignment.twitchAccountId, -1, SQLITE_TRANSIENT)
+                    sqlite3_bind_text(identity, 2, username, -1, SQLITE_TRANSIENT)
+                    guard sqlite3_step(identity) == SQLITE_DONE else { throw self.dbError(db) }
+                }
+
                 // 1. Re-validate ownership & existence
                 var statement: OpaquePointer?
-                let selectSql = "SELECT owner_discord_id, username FROM twitch_accounts WHERE twitch_id = ?;"
+                let selectSql = "SELECT owner_discord_id, username, is_operator FROM twitch_accounts WHERE twitch_id = ?;"
                 guard sqlite3_prepare_v2(db, selectSql, -1, &statement, nil) == SQLITE_OK else {
                     throw self.dbError(db)
                 }
@@ -95,6 +110,10 @@ public actor SQLiteAdminLinkingService: AdminLinkingService {
                     return nil
                 }()
                 let twitchUsername = String(cString: sqlite3_column_text(statement, 1))
+
+                if assignment.activationUsername != nil, sqlite3_column_int(statement, 2) != 0 {
+                    return .alreadyLinked(currentDiscordId: currentOwner ?? "operator")
+                }
 
                 // Idempotency: already owned by this user
                 if currentOwner == assignment.discordId {

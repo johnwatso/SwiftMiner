@@ -222,7 +222,7 @@ enum InventoryDiskCache {
             .appendingPathComponent(directoryName, isDirectory: true)
             .appendingPathComponent(folderName, isDirectory: true)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        return directory.appendingPathComponent("\(accountId).json")
+        return directory.appendingPathComponent(Account.cacheFileName(for: accountId))
     }
 
     static func save(_ snapshot: InventorySnapshot) {

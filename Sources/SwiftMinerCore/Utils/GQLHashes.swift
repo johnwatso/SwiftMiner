@@ -676,6 +676,27 @@ public struct TwitchQueryHashStore: @unchecked Sendable {
         )
     }
 
+    public func beginSafariUpdate(_ queries: [GQLQuery]) -> String {
+        clearSessionResult()
+        return SafariUpdateSession.begin(queries.map(\.rawValue), defaults: defaults)
+    }
+
+    public func endSafariUpdate() {
+        SafariUpdateSession.cancel(defaults: defaults)
+    }
+
+    public func receiveSafariHash(_ hash: String, query: GQLQuery, nonce: String) {
+        guard Self.isValidHash(hash),
+              SafariUpdateSession.consume(nonce, operation: query.rawValue, defaults: defaults) else { return }
+        recordObservation(hash, for: query)
+    }
+
+    public func finishSafariUpdate(_ nonce: String, succeeded: [GQLQuery], failed: [GQLQuery]) {
+        guard SafariUpdateSession.finish(nonce, succeeded: succeeded.map(\.rawValue),
+                                         failed: failed.map(\.rawValue), defaults: defaults) else { return }
+        recordSessionResult(succeeded: succeeded, failed: failed)
+    }
+
     public func clearSessionResult() {
         defaults.removeObject(forKey: "TwitchQueryHash.session.succeeded")
         defaults.removeObject(forKey: "TwitchQueryHash.session.failed")

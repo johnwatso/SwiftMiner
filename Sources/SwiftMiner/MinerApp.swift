@@ -729,17 +729,31 @@ private struct ReleaseNotesWebView: NSViewRepresentable {
     let html: String
     let baseURL: URL
 
+    final class Coordinator: NSObject, WKNavigationDelegate {
+        var initialNavigation = true
+
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+            guard initialNavigation, action.navigationType == .other,
+                  action.targetFrame?.isMainFrame == true else { return .cancel }
+            initialNavigation = false
+            return .allow
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
     func makeNSView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
+        configuration.defaultWebpagePreferences.allowsContentJavaScript = false
+        configuration.websiteDataStore = .nonPersistent()
         let webView = WKWebView(frame: .zero, configuration: configuration)
-        webView.allowsBackForwardNavigationGestures = true
-        webView.loadHTMLString(html, baseURL: baseURL)
+        webView.navigationDelegate = context.coordinator
+        let policy = #"<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">"#
+        webView.loadHTMLString(policy + html, baseURL: nil)
         return webView
     }
 
-    func updateNSView(_ webView: WKWebView, context: Context) {
-        webView.loadHTMLString(html, baseURL: baseURL)
-    }
+    func updateNSView(_ webView: WKWebView, context: Context) {}
 }
 
 @MainActor

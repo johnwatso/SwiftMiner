@@ -329,7 +329,7 @@ final class OperatorBrowserLoginService {
         let (data, response) = try await URLSession.shared.data(for: request)
         guard (response as? HTTPURLResponse)?.statusCode == 200,
               let identity = try? JSONDecoder().decode(ValidatedIdentity.self, from: data),
-              !identity.userID.isEmpty,
+              Account.isTwitchUserID(identity.userID),
               !identity.login.isEmpty else {
             throw LoginError.invalidToken
         }

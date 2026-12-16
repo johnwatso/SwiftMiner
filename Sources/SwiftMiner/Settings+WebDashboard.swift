@@ -189,7 +189,7 @@ extension Settings {
         }
         set {
             withMutation(keyPath: \.webDashboardTwitchClientSecret) {
-                Self.writeSecret(.webDashboardTwitchClientSecret, newValue)
+                _ = Self.writeSecret(.webDashboardTwitchClientSecret, newValue)
             }
         }
     }

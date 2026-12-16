@@ -1,4 +1,19 @@
 import Foundation
+import CryptoKit
+
+extension Account {
+    public static func isTwitchUserID(_ value: String) -> Bool {
+        (1...20).contains(value.utf8.count) && value.utf8.allSatisfy { (48...57).contains($0) }
+    }
+
+    /// Keep existing numeric caches readable. Legacy and synthetic identifiers
+    /// have a separate, fixed-length namespace and cannot supply path components.
+    static func cacheFileName(for id: String) -> String {
+        if isTwitchUserID(id) { return id + ".json" }
+        let digest = SHA256.hash(data: Data(id.utf8)).map { String(format: "%02x", $0) }.joined()
+        return "legacy-" + digest + ".json"
+    }
+}
 
 /// The Twitch client surface that issued an account's OAuth token and any additional
 /// first-party browser material required to keep that surface usable.

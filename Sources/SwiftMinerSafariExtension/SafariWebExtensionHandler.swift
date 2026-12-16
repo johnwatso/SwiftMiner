@@ -37,6 +37,17 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
 
         let accepted: Bool
         switch message?["type"] as? String {
+        case "queryHashSessionCheck":
+            #if DEBUG
+            // Debug hosts validate messages on receipt, without an App Group.
+            accepted = UUID(uuidString: message?["nonce"] as? String ?? "") != nil
+            #else
+            if let defaults = Self.sharedDefaults, let nonce = message?["nonce"] as? String {
+                accepted = SafariUpdateSession.accepts(nonce, defaults: defaults)
+            } else {
+                accepted = false
+            }
+            #endif
         case "queryHashCandidate":
             accepted = storeCandidate(from: message)
         case "queryHashSessionFinished":
@@ -53,7 +64,7 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
     /// Records how an update session ended so SwiftMiner can report it without having to
     /// infer success from the absence of observations.
     private func storeSessionResult(from message: [String: Any]?) -> Bool {
-        guard let message else { return false }
+        guard let message, let nonce = message["nonce"] as? String, UUID(uuidString: nonce) != nil else { return false }
         let succeeded = (message["succeeded"] as? [String] ?? [])
             .filter(Self.allowedOperations.contains)
         let failed = (message["failed"] as? [String] ?? [])
@@ -62,13 +73,14 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
         #if DEBUG
         DistributedNotificationCenter.default().postNotificationName(
             Self.debugSessionNotificationName,
-            object: "\(succeeded.joined(separator: ","))|\(failed.joined(separator: ","))",
+            object: "\(nonce)|\(succeeded.joined(separator: ","))|\(failed.joined(separator: ","))",
             userInfo: nil,
             options: [.deliverImmediately]
         )
         return true
         #else
-        guard let defaults = Self.sharedDefaults else { return false }
+        guard let defaults = Self.sharedDefaults,
+              SafariUpdateSession.finish(nonce, succeeded: succeeded, failed: failed, defaults: defaults) else { return false }
         defaults.set(succeeded, forKey: "TwitchQueryHash.session.succeeded")
         defaults.set(failed, forKey: "TwitchQueryHash.session.failed")
         defaults.set(Date().timeIntervalSince1970, forKey: "TwitchQueryHash.session.finishedDate")
@@ -77,7 +89,7 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
     }
 
     private func storeCandidate(from message: [String: Any]?) -> Bool {
-        guard let message,
+        guard let message, let nonce = message["nonce"] as? String, UUID(uuidString: nonce) != nil,
               let operation = message["operationName"] as? String,
               Self.allowedOperations.contains(operation),
               let hash = message["sha256Hash"] as? String,
@@ -91,7 +103,7 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
         // sandbox, so the two allow-listed values travel in the object string.
         DistributedNotificationCenter.default().postNotificationName(
             Self.debugNotificationName,
-            object: "\(operation):\(hash)",
+            object: "\(nonce):\(operation):\(hash)",
             userInfo: nil,
             options: [.deliverImmediately]
         )
@@ -100,9 +112,8 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
         // claiming success when the native handler was never reached.
         return true
         #else
-        // No discovery-toggle check: a hash only reaches here inside a session SwiftMiner
-        // itself started, so the request to observe has already been made explicitly.
-        guard let defaults = Self.sharedDefaults else { return false }
+        guard let defaults = Self.sharedDefaults,
+              SafariUpdateSession.consume(nonce, operation: operation, defaults: defaults) else { return false }
         defaults.set(hash, forKey: "TwitchQueryHash.observed.\(operation)")
         defaults.set(
             Date().timeIntervalSince1970,

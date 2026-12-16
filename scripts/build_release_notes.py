@@ -8,7 +8,7 @@ destination are identical. Curated pages therefore live under
 historical archive. This script merges both sources, preferring the curated page when
 the same version exists in each location:
 
-  1. copies ShipHook/archive pages and then curated pages into the website output
+  1. renders inert ShipHook/archive pages and copies curated pages into the website output
   2. writes the release-notes index from the merged set, newest version first
   3. refreshes the release-notes URLs in `Website/public/sitemap.xml`
 
@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import html
+from html.parser import HTMLParser
 import re
 import shutil
 import sys
@@ -36,6 +37,7 @@ INDEX_HEAD = """<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SwiftMiner Release Notes</title>
   <meta name="description" content="Release notes and changelog for SwiftMiner, the native macOS Twitch Drops automation app.">
@@ -99,6 +101,8 @@ INDEX_TAIL = """  </main>
 
 class ReleaseNote:
     def __init__(self, path: Path):
+        if path.is_symlink() or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+(?:[-+][a-zA-Z0-9.-]+)?\.html", path.name):
+            raise ValueError(f"Invalid release-note path: {path}")
         self.path = path
         self.filename = path.name
         self.version = path.stem
@@ -220,7 +224,8 @@ def load_notes(notes_dir: Path, curated_dir: Path | None = None) -> list[Release
 
 
 def render_index_entry(note: ReleaseNote, indent: str = "    ") -> list[str]:
-    prefix = f"{note.emoji} " if note.emoji else ""
+    glyph = note.emoji if re.fullmatch(r"&#\d+;", note.emoji) else html.escape(note.emoji)
+    prefix = f"{glyph} " if glyph else ""
     lines = [
         f'{indent}<h2>{prefix}<a href="./{note.filename}">Version {html.escape(note.version)}</a></h2>\n'
     ]
@@ -264,13 +269,58 @@ def render_index(notes: list[ReleaseNote]) -> str:
     return "".join(lines)
 
 
-def publish_pages(notes_dir: Path, site_dir: Path) -> int:
+class ArchiveBody(HTMLParser):
+    """Emit only fixed formatting tokens and escaped text, never source attributes."""
+    tags = {"h1", "h2", "h3", "section", "p", "ul", "ol", "li", "strong", "em",
+            "b", "i", "code", "pre", "blockquote", "span", "br", "details", "summary"}
+
+    def __init__(self):
+        super().__init__()
+        self.body = False
+        self.output = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "body":
+            self.body = True
+        elif self.body and tag in self.tags:
+            style = dict(attrs).get("class")
+            attribute = f' class="{style}"' if style in ("meta", "intro", "summary") else ""
+            self.output.append(f"<{tag}{attribute}>")
+
+    def handle_endtag(self, tag):
+        if tag == "body":
+            self.body = False
+        elif self.body and tag in self.tags and tag != "br":
+            self.output.append(f"</{tag}>")
+
+    def handle_data(self, data):
+        if self.body and not self.cdata_elem:
+            self.output.append(html.escape(data))
+
+
+def archive_html(note: ReleaseNote) -> str:
+    parser = ArchiveBody()
+    parser.feed(note.path.read_text(encoding="utf-8"))
+    parser.close()
+    if "<h1>" not in parser.output:
+        raise ValueError(f"{note.filename}: missing archive body or heading")
+    header = INDEX_HEAD.split("    <h1>")[0].replace(
+        "<title>SwiftMiner Release Notes", f"<title>SwiftMiner {note.version} - Release Notes"
+    ).replace('href="https://swiftminer.app/release-notes/"', f'href="{SITE_ORIGIN}/release-notes/{note.filename}"')
+    return header + "".join(parser.output) + '<p><a href="./index.html">All release notes</a></p>\n' + INDEX_TAIL
+
+
+def publish_pages(notes_dir: Path, site_dir: Path, *, curated: bool = False, skip=()) -> int:
     site_dir.mkdir(parents=True, exist_ok=True)
     copied = 0
     for path in sorted(notes_dir.glob("*.html")):
-        if path.name == "index.html":
+        if path.name == "index.html" or path.name in skip:
             continue
-        shutil.copyfile(path, site_dir / path.name)
+        note = ReleaseNote(path)
+        if curated:
+            shutil.copyfile(path, site_dir / path.name)
+        else:
+            (site_dir / path.name).write_text(archive_html(note), encoding="utf-8")
         copied += 1
     return copied
 
@@ -372,8 +422,9 @@ def main() -> int:
     for problem in problems:
         print(f"warning: {problem}")
 
-    copied = publish_pages(args.notes_dir, args.site_dir)
-    curated = publish_pages(args.curated_dir, args.site_dir) if args.curated_dir.exists() else 0
+    overrides = {path.name for path in args.curated_dir.glob("*.html")}
+    copied = publish_pages(args.notes_dir, args.site_dir, skip=overrides)
+    curated = publish_pages(args.curated_dir, args.site_dir, curated=True) if args.curated_dir.exists() else 0
     (args.site_dir / "index.html").write_text(render_index(notes), encoding="utf-8")
     sitemap_entries = update_sitemap(args.sitemap, notes)
 

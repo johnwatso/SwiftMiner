@@ -227,18 +227,17 @@ extension WebDashboardAssets {
             let label = accountRemoved ? "Add a Twitch account" : "Sign in with Discord"
             blocks += #"<a class="btn discord" href="\#(href)">\#(discordMark)\#(label)</a>"#
         }
-        // A removed account no longer has a stored miner record, so a Twitch
-        // OAuth login alone cannot restore it. Discord sign-in starts the
-        // existing account-linking flow instead.
-        if twitch && !accountRemoved {
+        if twitch {
             blocks += #"<a class="btn twitch" href="/login/twitch">\#(twitchMark)Sign in with Twitch</a>"#
         }
         if local {
             if !blocks.isEmpty { blocks += #"<div class="divider"><span></span>or<span></span></div>"# }
             blocks += """
-            <form class="local" method="POST" action="/login/local" autocomplete="off">
-              <input name="username" placeholder="Username" autocapitalize="off" autocorrect="off">
-              <input name="password" type="password" placeholder="Password">
+            <form class="local" method="POST" action="/login/local">
+              <label for="local-user">Username</label>
+              <input id="local-user" name="username" autocomplete="username" required autocapitalize="off" autocorrect="off">
+              <label for="local-password">Password</label>
+              <input id="local-password" name="password" type="password" autocomplete="current-password" required>
               <button class="btn local-btn" type="submit">Sign in locally</button>
             </form>
             """
@@ -253,7 +252,7 @@ extension WebDashboardAssets {
             ? "Your miner was removed and its Twitch authorization was revoked."
             : local && discordSSOURL == nil && !twitch
             ? "Sign in locally with your host account"
-            : "Sign in to manage your miner"
+            : twitch ? "Sign in to manage your miner or request access with Twitch." : "Sign in to manage your miner"
         let tagline = loginTaglines.randomElement() ?? "Twitch Drops, handled in the background"
         let saluteEasterEgg = tagline == "Press F to pay respects to missed Drops."
         return """
@@ -362,6 +361,7 @@ extension WebDashboardAssets {
           }
           .divider span { flex: 1; height: 1px; background: var(--glass-stroke); }
           .local { display: flex; flex-direction: column; gap: 10px; }
+          .local label { text-align: left; font-size: 14px; font-weight: 600; }
           .local input {
             width: 100%; padding: 12px 14px; border-radius: 13px; font: 15px inherit; font-family: inherit;
             color: var(--text); background: var(--field); border: 1px solid var(--field-stroke);

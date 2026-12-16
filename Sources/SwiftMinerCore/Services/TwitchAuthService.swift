@@ -148,6 +148,7 @@ public actor TwitchAuthService {
     /// Polls for token after user authorizes the device code
     public func pollForToken(
         deviceCode: String, interval: Int,
+        validateSignIn: (@Sendable (Account, Account?) async throws -> Void)? = nil,
         saveSignIn: (@Sendable (Account) async throws -> Account)? = nil
     ) async throws -> Account {
         let intervalDuration = UInt64(interval) * 1_000_000_000 // Convert to nanoseconds
@@ -169,6 +170,11 @@ public actor TwitchAuthService {
                     throw TwitchMinerError.legacySignInProtected(username: issued.account.username)
                 }
                 try Task.checkCancellation()
+                if let validateSignIn {
+                    let existing = try await tokenStore.loadAccount(twitchUserId: issued.account.id)
+                    try await validateSignIn(issued.account, existing)
+                    try Task.checkCancellation()
+                }
                 let account: Account
                 if let saveSignIn {
                     account = try await saveSignIn(issued.account)
@@ -644,6 +650,11 @@ public actor TwitchAuthService {
             login = try container.decode(String.self, forKey: .login)
             scopes = (try? container.decodeIfPresent([String].self, forKey: .scopes)) ?? []
             userId = try container.decode(String.self, forKey: .userId)
+            guard Account.isTwitchUserID(userId) else {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .userId, in: container, debugDescription: "Invalid Twitch user ID"
+                )
+            }
             expiresIn = (try? container.decodeIfPresent(Int.self, forKey: .expiresIn)) ?? 0
         }
     }

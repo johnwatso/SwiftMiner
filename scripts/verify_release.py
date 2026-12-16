@@ -15,8 +15,8 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from xml.etree import ElementTree
 
-from build_release_notes import SITE_ORIGIN, ReleaseNote, load_notes, validate
-from stamp_site_version import SPARKLE_NS
+from build_release_notes import SITE_ORIGIN, ReleaseNote, archive_html, load_notes, validate
+from stamp_site_version import SPARKLE_NS, StampError, validate_release_metadata
 
 ROOT = Path(__file__).resolve().parents[1]
 SPARKLE = f"{{{SPARKLE_NS}}}"
@@ -58,6 +58,8 @@ def latest(path: Path, *, beta: bool = False) -> Release | None:
     parsed = urlsplit(url)
     if parsed.scheme != "https" or not parsed.hostname or not parsed.path.endswith(".zip"):
         raise ValueError(f"{path}: invalid enclosure URL")
+    if not beta:
+        validate_release_metadata(version, url)
     length = enclosure.get("length", "")
     if not re.fullmatch(r"[1-9][0-9]*", length):
         raise ValueError(f"{path}: invalid enclosure length")
@@ -87,7 +89,9 @@ def check_pages(root: Path, stable: Release, beta: Release | None) -> None:
     current = next((n for n in notes if n.version == stable.version), None)
     if not current or current.build != stable.build:
         raise ValueError(f"Expected published {stable.version}.html to describe Build {stable.build}")
-    if (pages / current.filename).read_bytes() != current.path.read_bytes():
+    expected = (archive_html(current).encode() if current.path.parent == root / "docs/release-notes"
+                else current.path.read_bytes())
+    if (pages / current.filename).read_bytes() != expected:
         raise ValueError(f"Generated {current.filename} differs from the published input")
     if current.filename not in (pages / "index.html").read_text(encoding="utf-8"):
         raise ValueError(f"Missing {current.filename} in release notes index")
@@ -154,7 +158,7 @@ def main() -> None:
                 subprocess.run(["curl", "--proto", "=https", "-fsSL", "--max-time", "180",
                                 "-o", str(path), stable.url], check=True)
                 verify_archive(stable, path)
-    except (ValueError, OSError, KeyError, ElementTree.ParseError, zipfile.BadZipFile,
+    except (StampError, ValueError, OSError, KeyError, ElementTree.ParseError, zipfile.BadZipFile,
             plistlib.InvalidFileException, subprocess.CalledProcessError) as error:
         parser.error(str(error))
 

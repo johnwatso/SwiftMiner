@@ -1,6 +1,17 @@
 import XCTest
 @testable import SwiftMinerCore
 
+final class TwitchIdentityBoundaryTests: XCTestCase {
+    func testCacheKeysStayInOnePathComponent() {
+        XCTAssertEqual(Account.cacheFileName(for: "123"), "123.json")
+        for value in ["", "../invalid", "a/b", "123\n", "１２３", String(repeating: "1", count: 21)] {
+            XCTAssertFalse(Account.isTwitchUserID(value))
+            let name = Account.cacheFileName(for: value)
+            XCTAssertNotNil(name.range(of: #"^legacy-[a-f0-9]{64}\.json$"#, options: .regularExpression))
+        }
+    }
+}
+
 // MARK: - TwitchAuthService Tests
 
 /// Tests for TwitchAuthService covering auth state, token validation logic,
@@ -391,18 +402,29 @@ final class TwitchAuthServiceTests: XCTestCase {
         }
     }
 
+    func testTokenValidationRejectsNonNumericAccountID() async throws {
+        MockURLProtocol.requestHandler = { request in
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, Data(#"{"login":"miner","user_id":"invalid/id"}"#.utf8))
+        }
+        do {
+            _ = try await service.validateToken("test")
+            XCTFail("Invalid identity accepted")
+        } catch DecodingError.dataCorrupted { }
+    }
+
     func testValidateTokenUsesOAuthHeaderAndReturnsIdentity() async throws {
         MockURLProtocol.requestHandler = { request in
             let response = HTTPURLResponse(
                 url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil
             )!
-            let data = #"{"client_id":"test_client_id","login":"miner","scopes":[],"user_id":"u1","expires_in":3600}"#.data(using: .utf8)!
+            let data = #"{"client_id":"test_client_id","login":"miner","scopes":[],"user_id":"101","expires_in":3600}"#.data(using: .utf8)!
             return (response, data)
         }
 
         let identity = try await service.validateToken("secret-token")
 
-        XCTAssertEqual(identity.userId, "u1")
+        XCTAssertEqual(identity.userId, "101")
         XCTAssertEqual(identity.login, "miner")
         XCTAssertEqual(MockURLProtocol.lastRequest?.value(forHTTPHeaderField: "Authorization"), "OAuth secret-token")
     }
@@ -412,13 +434,13 @@ final class TwitchAuthServiceTests: XCTestCase {
             let response = HTTPURLResponse(
                 url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil
             )!
-            let data = #"{"client_id":"test_client_id","login":"friend","scopes":null,"user_id":"u2"}"#.data(using: .utf8)!
+            let data = #"{"client_id":"test_client_id","login":"friend","scopes":null,"user_id":"102"}"#.data(using: .utf8)!
             return (response, data)
         }
 
         let identity = try await service.validateToken("tv-token")
 
-        XCTAssertEqual(identity.userId, "u2")
+        XCTAssertEqual(identity.userId, "102")
         XCTAssertEqual(identity.login, "friend")
     }
 
@@ -447,7 +469,7 @@ final class TwitchAuthServiceTests: XCTestCase {
                 HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
             }
             if request.url?.path == "/oauth2/validate" {
-                let data = #"{"client_id":"test_client_id","login":"miner","scopes":[],"user_id":"u1","expires_in":3600}"#.data(using: .utf8)!
+                let data = #"{"client_id":"test_client_id","login":"miner","scopes":[],"user_id":"101","expires_in":3600}"#.data(using: .utf8)!
                 return (response(200), data)
             }
             if requests.increment() == 1 {
@@ -461,7 +483,7 @@ final class TwitchAuthServiceTests: XCTestCase {
 
         XCTAssertEqual(account.accessToken, "new-token")
         XCTAssertEqual(requests.value, 2)
-        let savedAccount = try await tokenStore.loadAccount(twitchUserId: "u1")
+        let savedAccount = try await tokenStore.loadAccount(twitchUserId: "101")
         XCTAssertEqual(savedAccount, account)
     }
 
@@ -537,13 +559,13 @@ final class TwitchAuthServiceTests: XCTestCase {
     }
 
     func testRevalidationKeepsNewerMetadataAndDoesNotRecreateRemovedAccount() async throws {
-        let account = makeAccount(id: "revalidate", refreshToken: "", expiresIn: -1)
+        let account = makeAccount(id: "103", refreshToken: "", expiresIn: -1)
         defer { AccountClientRegistry.shared.remove(accountId: account.id) }
         try await tokenStore.save(account: account)
         await service.setCurrentAccount(account)
         try await tokenStore.updateNickname(twitchUserId: account.id, nickname: "New name")
         MockURLProtocol.requestHandler = { request in
-            let body = #"{"client_id":"test_client_id","login":"testuser","scopes":["new"],"user_id":"revalidate","expires_in":3600}"#
+            let body = #"{"client_id":"test_client_id","login":"testuser","scopes":["new"],"user_id":"103","expires_in":3600}"#
             return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, Data(body.utf8))
         }
         _ = try await service.refreshTokenIfNeeded()
@@ -612,7 +634,7 @@ final class TwitchAuthServiceTests: XCTestCase {
 @MainActor
 final class AccountClientIDTests: XCTestCase {
     private var mockSession: URLSession!
-    private let accountId = "client-id-test-user"
+    private let accountId = "104"
 
     override func setUp() async throws {
         try await super.setUp()

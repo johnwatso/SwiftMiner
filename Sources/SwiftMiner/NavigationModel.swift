@@ -353,7 +353,7 @@ public final class NavigationModel {
                 return try? await self.minerManager.dataCoordinator.searchCategories(query: query)
             }.value
         }
-        await routes.setInvitationProvider(WebInvitationCoordinator(model: self))
+        await routes.setWebAccessRequests(webAccessRequests(database: sqliteManager))
         await routes.setNotificationProvider(WebNotificationCoordinator(model: self))
         await routes.setOnCampaignSummaries { [weak self] accountId in
             guard let self else { return [] }

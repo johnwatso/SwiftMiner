@@ -391,7 +391,7 @@ enum CampaignDiskCache {
     }
     
     private static func fileURL(accountId: String) -> URL {
-        directoryURL().appendingPathComponent("\(accountId).json")
+        directoryURL().appendingPathComponent(Account.cacheFileName(for: accountId))
     }
     
     /// Save campaigns to disk for a specific account.

@@ -119,7 +119,7 @@ final class PersistenceFailureDiagnosticsTests: XCTestCase {
                 httpVersion: nil,
                 headerFields: nil
             )!
-            let body = #"{"client_id":"test_client_id","login":"testuser","scopes":[],"user_id":"user123","expires_in":0}"#
+            let body = #"{"client_id":"test_client_id","login":"testuser","scopes":[],"user_id":"105","expires_in":0}"#
             return (response, Data(body.utf8))
         }
         defer {
@@ -143,7 +143,7 @@ final class PersistenceFailureDiagnosticsTests: XCTestCase {
 
         // No refresh grant and an expiry already in the past: the account can only be revalidated.
         await service.setCurrentAccount(Account(
-            id: "user123",
+            id: "105",
             username: "testuser",
             accessToken: "live_token",
             refreshToken: "",
@@ -159,7 +159,7 @@ final class PersistenceFailureDiagnosticsTests: XCTestCase {
             authenticated,
             "The in-memory window still has to be re-armed, or every request re-enters the refresh path."
         )
-        let persisted = try await store.loadAccount(twitchUserId: "user123")
+        let persisted = try await store.loadAccount(twitchUserId: "105")
         XCTAssertNil(persisted, "Precondition: the store really did refuse the write.")
     }
 

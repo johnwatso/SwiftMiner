@@ -7,6 +7,81 @@ import SwiftMinerCore
 final class DiscordAPIRoutesTests: XCTestCase {
     private let discordUserId = "123456789012345678"
 
+    func testConflictingActivationStopsBeforeSavingOrCallingHost() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        let tokens = TestTokenStore()
+        defer {
+            session.invalidateAndCancel()
+            MockURLProtocol.requestHandler = nil
+            MockURLProtocol.lastRequest = nil
+        }
+        MockURLProtocol.requestHandler = { request in
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            let body: String
+            switch request.url?.path {
+            case "/oauth2/device":
+                body = #"{"device_code":"test-device","user_code":"ABCD-EFGH","verification_uri":"https://www.twitch.tv/activate","expires_in":1800,"interval":0}"#
+            case "/oauth2/token":
+                body = #"{"access_token":"fixture","refresh_token":"fixture","expires_in":3600,"scope":[],"token_type":"bearer"}"#
+            case "/oauth2/validate":
+                body = #"{"client_id":"test","login":"first","user_id":"123","scopes":[]}"#
+            default:
+                throw URLError(.badURL)
+            }
+            return (response, Data(body.utf8))
+        }
+        let auth = TwitchAuthService(clientId: "test", tokenStore: tokens, urlSession: session)
+        let harness = try await RouteHarness(authService: auth)
+        try await harness.registerUser(discordUserId)
+        let owner = "223456789012345678"
+        let service = SQLiteAdminLinkingService(manager: harness.manager)
+        let assignment = AdminAccountAssignment(twitchAccountId: "123", discordId: owner,
+                                                operatorIdentity: .localAdmin, activationUsername: "first")
+        guard case .linked = await service.assignAccount(assignment, policy: .rejectIfOwned) else {
+            return XCTFail("Fixture account could not be created")
+        }
+        await harness.routes.setOnAccountActivated { _, _ in XCTFail("Rejected account reached the host") }
+        let response = await harness.routes.webStartActivation(discordId: discordUserId)
+        let id = try XCTUnwrap(decodeJSON(response.body)["sessionId"] as? String)
+        var status = "pending"
+        for _ in 0..<200 where status == "pending" {
+            try await Task.sleep(for: .milliseconds(10))
+            let result = await harness.routes.webActivationStatus(discordId: discordUserId, sessionId: id)
+            status = try XCTUnwrap(decodeJSON(result.body)["status"] as? String)
+        }
+        XCTAssertEqual(status, "failed")
+        let saved = try await tokens.loadAccount(twitchUserId: "123")
+        XCTAssertNil(saved)
+        let current = await harness.manager.ownerDiscordId(forTwitchAccount: "123")
+        XCTAssertEqual(current, owner)
+    }
+
+    func testActivationPreservesExistingOwnerAndHost() async throws {
+        let harness = try await RouteHarness()
+        let service = SQLiteAdminLinkingService(manager: harness.manager)
+        let other = "223456789012345678"
+        let first = AdminAccountAssignment(twitchAccountId: "123", discordId: discordUserId,
+                                           operatorIdentity: .bot(apiKeyId: "test"), activationUsername: "first")
+        let next = AdminAccountAssignment(twitchAccountId: "123", discordId: other,
+                                          operatorIdentity: .bot(apiKeyId: "test"), activationUsername: "second")
+        let initial = await service.assignAccount(first, policy: .rejectIfOwned)
+        guard case .linked = initial else { return XCTFail("New activation failed") }
+        let rejected = await service.assignAccount(next, policy: .rejectIfOwned)
+        XCTAssertEqual(rejected, .alreadyLinked(currentDiscordId: discordUserId))
+        await service.upsertAccountIdentity(twitchId: "123", username: "host", isOperator: true)
+        let host = await service.assignAccount(next, policy: .rejectIfOwned)
+        XCTAssertEqual(host, .alreadyLinked(currentDiscordId: discordUserId))
+        let preserved = try await harness.manager.query { db -> Bool in
+            var stmt: OpaquePointer?
+            defer { sqlite3_finalize(stmt) }
+            let sql = "SELECT 1 FROM twitch_accounts WHERE twitch_id = '123' AND username = 'host' AND is_operator = 1 AND owner_discord_id = '123456789012345678'"
+            return sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK && sqlite3_step(stmt) == SQLITE_ROW
+        }
+        XCTAssertTrue(preserved)
+    }
+
     func testProjectionDescribesWildcardTokensForWebClients() throws {
         let token = GameFamily.callOfDuty.priorityToken
         let projection = DiscordUserProjection(

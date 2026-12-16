@@ -916,7 +916,6 @@ enum MinerDiscordFormat {
         // One-time announcement; always show in history.
         case .webDashboardAvailable: return true
         // Sent by hand from Share With a Friend, so it always belongs in history.
-        case .friendInvitation: return true
         }
     }
 }

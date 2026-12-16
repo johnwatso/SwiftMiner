@@ -86,6 +86,20 @@ class ReleaseNotesBuilderTests(unittest.TestCase):
         self.assertIn('&#128029; <a href="./1.38.3.html">', index)
         self.assertIn('⚡ <a href="./1.31.html">', index)
 
+    def test_archive_rebuild_drops_active_markup_and_attributes(self):
+        self.write("1.38.3")
+        path = self.notes_dir / "1.38.3.html"
+        path.write_text(path.read_text().replace("</body>", (
+            '<script>active()</script><iframe></iframe><form></form>'
+            '<p onclick="active()">Visible &amp; safe</p><img src="invalid"></body>'
+        )))
+        BUILDER.publish_pages(self.notes_dir, self.site_dir)
+        page = (self.site_dir / path.name).read_text()
+        for forbidden in ("<script", "onclick=", "<iframe", "<form", "<img", "active()"):
+            self.assertNotIn(forbidden, page)
+        self.assertIn("Visible &amp; safe", page)
+        self.assertIn("Content-Security-Policy", page)
+
     def test_publishing_copies_pages_into_the_site(self) -> None:
         self.write("1.38.3")
         self.assertEqual(BUILDER.publish_pages(self.notes_dir, self.site_dir), 1)
@@ -137,7 +151,7 @@ class ReleaseNotesBuilderTests(unittest.TestCase):
         (self.curated_dir / "1.39.html").write_text(curated, encoding="utf-8")
 
         BUILDER.publish_pages(self.notes_dir, self.site_dir)
-        BUILDER.publish_pages(self.curated_dir, self.site_dir)
+        BUILDER.publish_pages(self.curated_dir, self.site_dir, curated=True)
 
         self.assertEqual((self.site_dir / "1.39.html").read_text(encoding="utf-8"), curated)
 

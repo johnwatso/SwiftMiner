@@ -34,6 +34,19 @@ final class SettingsBackupTests: XCTestCase {
         XCTAssertEqual(settings.webDashboardLocalSessionVersion, version, "Writing the same setting preserves sessions")
     }
 
+    func testSecretWriteFailureNeverSavesReplacementInPreferences() {
+        for key in SecretStore.Key.allCases {
+            let defaults = Settings.appStorageStore
+            let original = defaults.object(forKey: key.rawValue)
+            defer { defaults.set(original, forKey: key.rawValue) }
+            for legacy in [nil, "legacy"] as [String?] {
+                defaults.set(legacy, forKey: key.rawValue)
+                XCTAssertFalse(Settings.writeSecret(key, "replacement") { _, _ in throw CocoaError(.fileWriteUnknown) })
+                XCTAssertEqual(defaults.string(forKey: key.rawValue), legacy)
+            }
+        }
+    }
+
     func testMissingPairingSecretsAreGenerated() {
         settings.ensureSwiftBotSecrets()
 

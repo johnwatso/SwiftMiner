@@ -56,7 +56,7 @@
   // Twitch owns this origin's sessionStorage, so every resume is validated just as
   // strictly as the app-created fragment. A page cannot turn the queue into a redirect.
   const normalizedSession = value => {
-    if (!value || !Array.isArray(value.items) || value.items.length === 0) return null;
+    if (!value || !/^[a-f0-9-]{36}$/i.test(value.nonce) || !Array.isArray(value.items) || value.items.length === 0) return null;
     const items = value.items
       .filter(item => item && ALLOWED_OPERATIONS.has(item.operation) &&
         allowedPage(item.operation, item.page))
@@ -70,7 +70,7 @@
     const index = Number.isInteger(value.index)
       ? Math.max(0, Math.min(value.index, items.length))
       : 0;
-    return { items, index, hookPrimed: value.hookPrimed === true };
+    return { items, nonce: value.nonce, index, hookPrimed: value.hookPrimed === true };
   };
 
   const readSession = () => {
@@ -120,7 +120,7 @@
         state: "pending",
         hash: null
       }));
-    return normalizedSession({ items, index: 0, hookPrimed: false });
+    return normalizedSession({ items, nonce: queue[0]?.nonce, index: 0, hookPrimed: false });
   };
 
   const startedSession = sessionFromFragment();
@@ -380,7 +380,7 @@
   // still ahead of Twitch's application startup. Safari runs content scripts in an
   // isolated world, and Twitch's CSP rejects the older script-element bridge.
   const pageHookReady = browser.runtime.sendMessage({
-    type: "swiftminer:install-page-hook"
+    nonce: session.nonce, type: "swiftminer:install-page-hook"
   }).catch(() => undefined);
 
   const observedHashFor = operation => {
@@ -412,7 +412,7 @@
     });
   };
 
-  const send = message => browser.runtime.sendMessage(message)
+  const send = message => browser.runtime.sendMessage({ ...message, nonce: session.nonce })
     .catch(() => ({ accepted: false }));
 
   // ---------------------------------------------------------------- queue
@@ -473,7 +473,8 @@
 
   // The first document registers the early main-world script, then reloads once. From the
   // second document onward Safari injects that script before Twitch's application code.
-  pageHookReady.then(() => {
+  pageHookReady.then(result => {
+    if (!result?.registered) return clearSession();
     if (!session.hookPrimed) {
       session.hookPrimed = true;
       writeSession(session);

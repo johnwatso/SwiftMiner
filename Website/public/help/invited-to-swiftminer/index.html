@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head>
+    <meta http-equiv="Content-Security-Policy" content="script-src 'self'; object-src 'none'; base-uri 'none'">
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>You've Been Invited to SwiftMiner - SwiftMiner Help</title>
@@ -29,7 +30,6 @@
     <link rel="stylesheet" href="../../assets/css/tailwind.css">
     <!-- Versioned: kbase.css is served with a 4-hour CDN max-age. -->
     <link rel="stylesheet" href="../assets/css/kbase.css?v=20260911">
-    <script src="https://unpkg.com/@phosphor-icons/web" defer></script>
     <script src="../assets/js/kbase.js" defer></script>
 </head>
 <body class="invitation-article">
@@ -66,43 +66,43 @@
                 <div class="fact-grid">
                     <div class="fact-card is-yours">
                         <div class="fact-head">
-                            <i class="ph-bold ph-gift"></i>
+                            <i aria-hidden="true"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="/help/assets/icons.svg#gift"/></svg></i>
                             <h3>What happens</h3>
                         </div>
                         <ul class="fact-list">
-                            <li><i class="ph-bold ph-trophy"></i><span>Drops are claimed to your Twitch account and stay yours.</span></li>
-                            <li><i class="ph-bold ph-moon"></i><span>You install nothing and do not need to leave a device running.</span></li>
+                            <li><i aria-hidden="true"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="/help/assets/icons.svg#trophy"/></svg></i><span>Drops are claimed to your Twitch account and stay yours.</span></li>
+                            <li><i aria-hidden="true"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="/help/assets/icons.svg#moon"/></svg></i><span>You install nothing and do not need to leave a device running.</span></li>
                         </ul>
                     </div>
 
                     <div class="fact-card is-theirs">
                         <div class="fact-head">
-                            <i class="ph-bold ph-key"></i>
+                            <i aria-hidden="true"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="/help/assets/icons.svg#key"/></svg></i>
                             <h3>What they get</h3>
                         </div>
                         <ul class="fact-list">
-                            <li><i class="ph-bold ph-key"></i><span>Access to mine for your account, through a token stored in their Mac's Keychain.</span></li>
-                            <li><i class="ph-bold ph-eye"></i><span>A dashboard showing your Twitch name, game, channel, progress, and Drops.</span></li>
+                            <li><i aria-hidden="true"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="/help/assets/icons.svg#key"/></svg></i><span>Access to mine for your account, through a token stored in their Mac's Keychain.</span></li>
+                            <li><i aria-hidden="true"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="/help/assets/icons.svg#eye"/></svg></i><span>A dashboard showing your Twitch name, game, channel, progress, and Drops.</span></li>
                         </ul>
                     </div>
 
                     <div class="fact-card is-never">
                         <div class="fact-head">
-                            <i class="ph-bold ph-shield-check"></i>
+                            <i aria-hidden="true"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="/help/assets/icons.svg#shield-check"/></svg></i>
                             <h3>What stays private</h3>
                         </div>
                         <ul class="fact-list">
-                            <li><i class="ph-bold ph-lock-key"></i><span>Your password, email address, and payment details.</span></li>
-                            <li><i class="ph-bold ph-chat-circle"></i><span>Your messages. They also cannot stream, change settings, or buy anything.</span></li>
+                            <li><i aria-hidden="true"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="/help/assets/icons.svg#lock-key"/></svg></i><span>Your password, email address, and payment details.</span></li>
+                            <li><i aria-hidden="true"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="/help/assets/icons.svg#chat-circle"/></svg></i><span>Your messages. They also cannot stream, change settings, or buy anything.</span></li>
                         </ul>
                     </div>
                 </div>
 
                 <div class="decision-note">
-                    <i class="ph-bold ph-shield-warning" aria-hidden="true"></i>
+                    <i aria-hidden="true"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="/help/assets/icons.svg#shield-warning"/></svg></i>
                     <div>
                         <strong>Only accept an invitation you expected.</strong>
-                        <p>You should know the person and trust the Mac that will hold your access token. If either is uncertain, close the invitation. It expires after 30 minutes.</p>
+                        <p>Call the person using contact details you already trust. Ask them to read the code on their Mac, then enter it on the setup page. Ignore codes sent with the link. Only proceed if you trust the person and the Mac that will hold your access token. If either is uncertain, close the invitation. It expires after 30 minutes.</p>
                     </div>
                 </div>
 
@@ -166,9 +166,9 @@
                 <div class="sidebar-section">
                     <h2 class="sidebar-title">Related Articles</h2>
                     <ul class="related-links">
-                        <li><a href="../security-privacy/"><i class="ph-bold ph-shield-check"></i> Security &amp; Privacy</a></li>
-                        <li><a href="../getting-started/"><i class="ph-bold ph-rocket-launch"></i> Getting Started</a></li>
-                        <li><a href="../subscription-required-drops/"><i class="ph-bold ph-crown-simple"></i> Subscription-Required Drops</a></li>
+                        <li><a href="../security-privacy/"><i aria-hidden="true"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="/help/assets/icons.svg#shield-check"/></svg></i> Security &amp; Privacy</a></li>
+                        <li><a href="../getting-started/"><i aria-hidden="true"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="/help/assets/icons.svg#rocket-launch"/></svg></i> Getting Started</a></li>
+                        <li><a href="../subscription-required-drops/"><i aria-hidden="true"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="/help/assets/icons.svg#crown-simple"/></svg></i> Subscription-Required Drops</a></li>
                     </ul>
                 </div>
             </aside>

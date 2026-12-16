@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+  <path id="browser" d="M3 4H21V20H3ZM3 9H21M6 6.5H6.1M9 6.5H9.1"/>
+  <path id="chat-circle" d="M4 17A9 9 0 1 1 8 20L3 21Z"/>
+  <path id="check" d="M4 12L10 18L20 6"/>
+  <path id="check-circle" d="M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12M8 12L11 15L16 9"/>
+  <path id="clock-counter-clockwise" d="M3 5V10H8M3 10A9 9 0 1 1 5 18M12 7V12L16 14"/>
+  <path id="crown-simple" d="M5 19H19L22 6L16 11L12 4L8 11L2 6Z"/>
+  <path id="envelope-simple" d="M3 5H21V19H3ZM3 6L12 13L21 6"/>
+  <path id="eye" d="M2 12Q12 -3 22 12Q12 27 2 12ZM15 12A3 3 0 1 1 9 12A3 3 0 1 1 15 12"/>
+  <path id="gift" d="M3 9H21V13H3ZM5 13V21H19V13M12 9V21M12 9Q2 9 6 4Q10 1 12 9Q14 1 18 4Q22 9 12 9"/>
+  <path id="globe" d="M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12M3 12H21M12 3Q4 12 12 21Q20 12 12 3"/>
+  <path id="hash" d="M10 4L6 20M18 4L14 20M4 9H21M3 15H20"/>
+  <path id="key" d="M11 13A6 6 0 1 1 14 16L12 18H9V21H3V18ZM17 7H17.1"/>
+  <path id="lock-key" d="M5 10H19V21H5ZM8 10V7A4 4 0 0 1 16 7V10M12 14V17"/>
+  <path id="moon" d="M21 15A9 9 0 0 1 9 3A9 9 0 1 0 21 15Z"/>
+  <path id="rocket-launch" d="M7 12Q11 3 21 3Q21 13 12 17ZM8 10H4L2 14H7M14 16V20L10 22V17M6 18L3 21M15 9H15.1"/>
+  <path id="shield-check" d="M12 2L20 5V11Q20 17 12 22Q4 17 4 11V5ZM8 11L11 14L16 9"/>
+  <path id="shield-warning" d="M12 2L20 5V11Q20 17 12 22Q4 17 4 11V5ZM12 7V12M12 16H12.1"/>
+  <path id="sliders" d="M3 7H7M7 4H11V10H7ZM11 7H21M3 17H13M13 14H17V20H13ZM17 17H21"/>
+  <path id="trophy" d="M6 3H18V9A6 6 0 0 1 6 9ZM6 5H2Q2 12 7 12M18 5H22Q22 12 17 12M12 15V21M7 21H17"/>
+  <path id="wrench" d="M14 4A6 6 0 0 0 8 12L3 17A3 3 0 0 0 7 21L13 15A6 6 0 0 0 21 8L17 12L12 7L16 3Z"/>
+  <path id="x" d="M5 5L19 19M5 19L19 5"/>
+  <path id="x-circle" d="M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12M9 9L15 15M9 15L15 9"/>
+</svg>

@@ -18,9 +18,9 @@ import WebKit
 ///
 /// 1. reads the web session cookies from the probe's own data store,
 /// 2. validates the web `auth-token`,
-/// 3. asks for an integrity token from inside the page, so Twitch's SDK can attach its proof,
-/// 4. runs `ViewerDropsDashboard` and `Inventory` twice: replayed from `URLSession` (how the
-///    miner would work) and from inside the page (the browser's own request).
+/// 3. asks for an integrity token through the same native, SDK-cookie-seeded boundary used by
+///    the production issuer,
+/// 4. runs `ViewerDropsDashboard` and `Inventory` through `URLSession`, as the miner does.
 ///
 /// Credential values are never written to the report — only presence, lengths and expiry —
 /// so the report can be copied into an issue or a chat safely. The probe keeps its own
@@ -142,27 +142,41 @@ final class TwitchWebSessionProbe: NSObject, ObservableObject {
         let validation = await validate(token: authToken)
         note("   \(validation)")
 
-        // 3. Integrity from inside the page.
+        // 3. Integrity through native networking. Remote page JavaScript never receives the
+        // reusable auth token; WebKit contributes only its narrowly scoped SDK seed.
         note("")
-        note("3. Integrity token from the page (Twitch SDK attaches its proof)")
-        let integrityResult = await pageFetch(
-            url: "https://gql.twitch.tv/integrity",
-            body: nil,
-            authToken: authToken,
-            deviceID: deviceID,
-            integrity: nil
-        )
+        note("3. Integrity token from native networking (scoped SDK seed attached)")
         var integrityToken: String?
-        switch integrityResult {
-        case .failure(let message):
-            note("   ✗ \(message)")
-        case .success(let status, let body):
-            let parsed = Self.parseIntegrity(body)
-            integrityToken = parsed.token
-            note("   HTTP \(status) · \(parsed.summary)")
+        if let sdkCookie = sdkCookies.first(where: {
+            $0.name == RemoteBrowserSessionBundle.sdkCookieName
+                && $0.domain.trimmingCharacters(in: CharacterSet(charactersIn: "."))
+                    == RemoteBrowserSessionBundle.sdkCookieDomain
+        }) {
+            var request = TwitchBrowserIntegrityIssuer.makeIntegrityRequest(
+                oauthToken: authToken,
+                clientID: Self.webClientID,
+                deviceID: deviceID,
+                userAgent: userAgent,
+                proofHeaders: [:]
+            )
+            request.setValue(
+                "\(RemoteBrowserSessionBundle.sdkCookieName)=\(sdkCookie.value)",
+                forHTTPHeaderField: "Cookie"
+            )
+            let integrityResult = await nativeIntegrityFetch(request)
+            switch integrityResult {
+            case .failure(let message):
+                note("   ✗ \(message)")
+            case .success(let status, let body):
+                let parsed = Self.parseIntegrity(body)
+                integrityToken = parsed.token
+                note("   HTTP \(status) · \(parsed.summary)")
+            }
+        } else {
+            note("   ✗ Scoped SDK seed is missing")
         }
 
-        // 4. Protected queries, both ways.
+        // 4. Protected queries through the same native path used by the miner.
         let queries: [(String, GQLQuery)] = [
             ("ViewerDropsDashboard", .viewerDropsDashboard),
             ("Inventory", .inventory),
@@ -179,16 +193,7 @@ final class TwitchWebSessionProbe: NSObject, ObservableObject {
                 userAgent: userAgent,
                 integrity: integrityToken
             )
-            note("   A. URLSession replay: \(Self.summarize(replay, query: query))")
-
-            let inPage = await pageFetch(
-                url: "https://gql.twitch.tv/gql",
-                body: body,
-                authToken: authToken,
-                deviceID: deviceID,
-                integrity: integrityToken
-            )
-            note("   B. From the page:     \(Self.summarize(inPage, query: query))")
+            note("   Native URLSession: \(Self.summarize(replay, query: query))")
         }
 
         note("")
@@ -249,52 +254,15 @@ final class TwitchWebSessionProbe: NSObject, ObservableObject {
         }
     }
 
-    /// Runs `fetch` in the page's own JavaScript world, so any request hooks Twitch's SDK
-    /// installs on `window.fetch` apply exactly as they do for twitch.tv's own requests.
-    private func pageFetch(
-        url: String,
-        body: String?,
-        authToken: String,
-        deviceID: String,
-        integrity: String?
-    ) async -> FetchResult {
-        let script = """
-        const headers = { 'Client-Id': clientId, 'Authorization': 'OAuth ' + authToken };
-        if (deviceId) { headers['X-Device-Id'] = deviceId; }
-        if (integrity) { headers['Client-Integrity'] = integrity; }
-        const init = { method: 'POST', headers: headers };
-        if (body) { init.body = body; headers['Content-Type'] = 'text/plain;charset=UTF-8'; }
-        try {
-            const response = await fetch(url, init);
-            return JSON.stringify({ status: response.status, body: await response.text() });
-        } catch (error) {
-            return JSON.stringify({ status: 0, body: '', error: String(error) });
-        }
-        """
+    private func nativeIntegrityFetch(_ request: URLRequest) async -> FetchResult {
         do {
-            let raw = try await webView.callAsyncJavaScript(
-                script,
-                arguments: [
-                    "url": url,
-                    "body": body ?? "",
-                    "clientId": Self.webClientID,
-                    "authToken": authToken,
-                    "deviceId": deviceID,
-                    "integrity": integrity ?? "",
-                ],
-                in: nil,
-                contentWorld: .page
+            let (data, response) = try await TwitchBrowserIntegrityIssuer.performIntegrityRequest(request)
+            return .success(
+                status: response.statusCode,
+                body: String(decoding: data, as: UTF8.self)
             )
-            guard let text = raw as? String,
-                  let json = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else {
-                return .failure("page returned no result")
-            }
-            if let error = json["error"] as? String {
-                return .failure("page fetch threw: \(error)")
-            }
-            return .success(status: json["status"] as? Int ?? 0, body: json["body"] as? String ?? "")
         } catch {
-            return .failure("script failed: \(error.localizedDescription)")
+            return .failure(error.localizedDescription)
         }
     }
 

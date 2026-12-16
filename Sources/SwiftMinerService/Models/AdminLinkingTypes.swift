@@ -26,7 +26,13 @@ public struct AdminAccountAssignment: Sendable {
     public let discordId: String            // maps to miner_users.discord_id
     public let operatorIdentity: OperatorIdentity
 
-    public init(twitchAccountId: String, discordId: String, operatorIdentity: OperatorIdentity) {
+    /// Supplied only by a completed Discord device flow. Existing identities
+    /// retain their operator designation.
+    public let activationUsername: String?
+
+    public init(twitchAccountId: String, discordId: String, operatorIdentity: OperatorIdentity,
+                activationUsername: String? = nil) {
+        self.activationUsername = activationUsername
         self.twitchAccountId = twitchAccountId
         self.discordId = discordId
         self.operatorIdentity = operatorIdentity

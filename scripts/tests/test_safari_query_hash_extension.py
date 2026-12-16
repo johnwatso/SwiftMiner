@@ -162,7 +162,7 @@ class SafariQueryHashExtensionTests(unittest.TestCase):
         # persist the same completed-session summary that Release writes directly.
         bridge = DEBUG_BRIDGE.read_text()
         self.assertIn("sessionNotificationName", bridge)
-        self.assertIn("recordSessionResult(", bridge)
+        self.assertIn("finishSafariUpdate(", bridge)
         self.assertIn("latestSessionResult", ADVANCED_SETTINGS.read_text())
 
     def test_broken_query_report_does_not_start_safari_update(self) -> None:
@@ -288,6 +288,7 @@ global.location = {
 global.history = { replaceState: () => { location.hash = ""; } };
 global.sessionStorage = {
   values: new Map([["swiftminer.update.session", JSON.stringify({
+    nonce: "12345678-1234-4321-8234-123456789012",
     items: queue.map(item => ({ ...item, state: "pending", hash: null })),
     index: 0,
     hookPrimed: true
@@ -501,15 +502,21 @@ global.browser = { runtime: {
 eval(fs.readFileSync(process.argv[1], "utf8"));
 const hash = { type: "swiftminer:hash", operationName: "ViewerDropsDashboard", sha256Hash: "a".repeat(64) };
 (async () => {
-  await listener(hash);
-  await listener(hash);
+  const sender = { tab: { id: 42, url: "https://www.twitch.tv/drops" }, frameId: 0 };
+  const nonce = "12345678-1234-4321-8234-123456789012";
+  await listener(hash, sender);
+  await listener({ ...hash, nonce });
+  await listener({ ...hash, nonce }, { ...sender, url: "https://example.invalid/" });
+  await listener({ ...hash, nonce }, { ...sender, frameId: 1 });
+  await listener({ ...hash, nonce }, sender);
+  await listener({ ...hash, nonce }, sender);
   await listener({ type: "swiftminer:hash", operationName: "NotAnOperation", sha256Hash: "a".repeat(64) });
   await listener({ type: "swiftminer:hash", operationName: "Inventory", sha256Hash: "nope" });
-  await listener({ type: "swiftminer:done", results: [
+  await listener({ type: "swiftminer:done", nonce, results: [
     { operation: "ViewerDropsDashboard", ok: true },
     { operation: "Inventory", ok: false }
-  ] });
-  await listener({ type: "swiftminer:install-page-hook" }, { tab: { id: 42 } });
+  ] }, sender);
+  await listener({ type: "swiftminer:install-page-hook", nonce }, sender);
   console.log(JSON.stringify({ sent, registrations }));
 })().catch(error => { console.error(error); process.exit(1); });
 '''

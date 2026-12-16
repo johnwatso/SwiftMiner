@@ -383,12 +383,10 @@ public actor DiscordAPIRoutes {
     /// Active/upcoming campaign summaries for the web dashboard browser.
     public var onCampaignSummaries: (@Sendable (String) async -> [WebCampaignSummary])?
 
-    /// Operator invitations for the web dashboard; nil when the host app has not
-    /// wired them, in which case the dashboard reports them as unavailable.
-    public private(set) var invitationProvider: (any WebInvitationProvider)?
+    public private(set) var webAccess: WebAccessRequests?
 
-    public func setInvitationProvider(_ provider: any WebInvitationProvider) {
-        self.invitationProvider = provider
+    public func setWebAccessRequests(_ requests: WebAccessRequests) {
+        webAccess = requests
     }
 
     /// Per-miner notification preferences for the web dashboard; nil when the
@@ -688,7 +686,14 @@ public actor DiscordAPIRoutes {
         let task = Task { [weak self, saveSignIn] in
             do {
                 let account = try await authService.pollForToken(
-                    deviceCode: deviceCode, interval: interval, saveSignIn: saveSignIn
+                    deviceCode: deviceCode, interval: interval,
+                    validateSignIn: { [weak self] issued, existing in
+                        guard let self else { throw CancellationError() }
+                        try await self.validateActivation(
+                            sessionId: sessionId, discordId: discordUserId, issued: issued, existing: existing
+                        )
+                    },
+                    saveSignIn: saveSignIn
                 )
                 await self?.handleActivationSuccess(sessionId: sessionId, account: account, discordUserId: discordUserId)
             } catch {
@@ -698,16 +703,49 @@ public actor DiscordAPIRoutes {
         activationPollTasks[sessionId] = task
     }
 
+    private enum ActivationError: LocalizedError {
+        case unavailable
+        var errorDescription: String? { "This account is unavailable for linking." }
+    }
+
+    /// Reject conflicts before replacing credentials. The assignment transaction
+    /// checks ownership again in case it changed during the Keychain write.
+    private func validateActivation(sessionId: String, discordId: String, issued: Account, existing: Account?) async throws {
+        guard let session = activationSessions[sessionId], session.status == .pending,
+              session.discordUserId == discordId, session.expiresAt > Date(),
+              existing?.isOperator != true,
+              existing?.ownerDiscordId == nil || existing?.ownerDiscordId == discordId else {
+            throw ActivationError.unavailable
+        }
+        try await manager.query { db in
+            var statement: OpaquePointer?
+            let sql = "SELECT 1 FROM twitch_accounts WHERE twitch_id = ? AND (is_operator != 0 OR owner_discord_id != ?)"
+            guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else { throw ActivationError.unavailable }
+            defer { sqlite3_finalize(statement) }
+            sqlite3_bind_text(statement, 1, issued.id, -1, SQLITE_TRANSIENT_ROUTES)
+            sqlite3_bind_text(statement, 2, discordId, -1, SQLITE_TRANSIENT_ROUTES)
+            guard sqlite3_step(statement) == SQLITE_DONE else { throw ActivationError.unavailable }
+        }
+    }
+
     private func handleActivationSuccess(sessionId: String, account: Account, discordUserId: String) async {
-        // Make sure the row exists in twitch_accounts (the auth service persisted to the
-        // token store, but assignAccount queries SQLite).
-        await adminLinkingService.upsertAccountIdentity(twitchId: account.id, username: account.username, isOperator: false)
+        guard let pending = activationSessions[sessionId], pending.status == .pending,
+              pending.discordUserId == discordUserId, pending.expiresAt > Date(),
+              !account.isOperator, account.ownerDiscordId == nil || account.ownerDiscordId == discordUserId else {
+            await handleActivationFailure(sessionId: sessionId, reason: "Activation is no longer available.")
+            return
+        }
         let assignment = AdminAccountAssignment(
             twitchAccountId: account.id,
             discordId: discordUserId,
-            operatorIdentity: .bot(apiKeyId: String(apiKey.prefix(8)))
+            operatorIdentity: .bot(apiKeyId: String(apiKey.prefix(8))),
+            activationUsername: account.username
         )
-        _ = await adminLinkingService.assignAccount(assignment, policy: .rejectIfOwned)
+        let result = await adminLinkingService.assignAccount(assignment, policy: .rejectIfOwned)
+        guard case .linked(let owner, _, _, _) = result, owner == discordUserId else {
+            await handleActivationFailure(sessionId: sessionId, reason: "The Twitch account could not be linked.")
+            return
+        }
 
         await onAccountActivated?(account, discordUserId)
 

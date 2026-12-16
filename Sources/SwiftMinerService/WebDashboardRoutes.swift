@@ -203,7 +203,7 @@ public actor WebDashboardRoutes {
 
         // Session-scoped API. Each resolves the principal from the cookie.
         await router.register(HTTPRoute(method: "GET", pattern: "/me/session") { req, _ in
-            await me.withSession(req) { s in await me.handleSessionInfo(s) }
+            await me.withSession(req, allowSetup: true) { s in await me.handleSessionInfo(s) }
         })
         await router.register(HTTPRoute(method: "GET", pattern: "/me/projection") { req, _ in
             await me.withSession(req) { s in await me.projection(for: s) }
@@ -299,68 +299,15 @@ public actor WebDashboardRoutes {
                 return await me.controlMiner(for: s, accountId: accountId, action: action)
             }
         })
-        // Activation (linking a Twitch account) only applies to a Discord principal.
-        await router.register(HTTPRoute(method: "POST", pattern: "/me/activation") { req, _ in
-            await me.withSession(req, requireCSRF: true) { s in
-                guard s.principalType == WebProvider.discord.rawValue else {
-                    return .error(code: "not_applicable", message: "Account linking is only available for Discord sign-in.", statusCode: 409)
-                }
-                return await me.apiRoutes.webStartActivation(discordId: s.principalId)
+        await router.register(HTTPRoute(method: "POST", pattern: "/me/access") { req, _ in
+            await me.withSession(req, requireCSRF: true, allowSetup: true) { session in
+                await me.accessAction(session, id: "", action: "request")
             }
         })
-        await router.register(HTTPRoute(method: "GET", pattern: "/me/activation/:sessionId") { req, params in
-            await me.withSession(req) { s in
-                guard s.principalType == WebProvider.discord.rawValue, let sid = params["sessionId"] else { return .badRequest }
-                return await me.apiRoutes.webActivationStatus(discordId: s.principalId, sessionId: sid)
-            }
-        })
-
-        // Operator invitations. `members` is registered ahead of `:id` because
-        // the router takes the first pattern that matches.
-        await router.register(HTTPRoute(method: "GET", pattern: "/me/invitations/members") { req, _ in
-            await me.withSession(req) { s in
-                await me.withInvitationProvider(s) { provider async throws(WebInvitationError) in
-                    struct Members: Encodable { let members: [WebInvitationMember] }
-                    return .json(Members(members: try await provider.invitableMembers()))
-                }
-            }
-        })
-        await router.register(HTTPRoute(method: "POST", pattern: "/me/invitations") { req, _ in
-            await me.withSession(req, requireCSRF: true) { s in
-                await me.withInvitationProvider(s) { provider async throws(WebInvitationError) in
-                    let invitation = try await provider.createInvitation()
-                    await me.audit?("\(await me.actorName(s)) created a web invitation")
-                    return .json(invitation, statusCode: 201)
-                }
-            }
-        })
-        await router.register(HTTPRoute(method: "GET", pattern: "/me/invitations/:invitationId") { req, params in
-            await me.withSession(req) { s in
-                guard let id = params["invitationId"] else { return .badRequest }
-                return await me.withInvitationProvider(s) { provider async throws(WebInvitationError) in
-                    .json(try await provider.invitation(id: id))
-                }
-            }
-        })
-        await router.register(HTTPRoute(method: "POST", pattern: "/me/invitations/:invitationId/send") { req, params in
-            await me.withSession(req, requireCSRF: true) { s in
-                struct Body: Decodable { let discordId: String }
-                guard let id = params["invitationId"],
-                      let body = try? JSONDecoder().decode(Body.self, from: req.body) else { return .badRequest }
-                return await me.withInvitationProvider(s) { provider async throws(WebInvitationError) in
-                    let invitation = try await provider.sendInvitation(id: id, toDiscordId: body.discordId)
-                    await me.audit?("\(await me.actorName(s)) sent a web invitation through SwiftBot")
-                    return .json(invitation)
-                }
-            }
-        })
-        await router.register(HTTPRoute(method: "DELETE", pattern: "/me/invitations/:invitationId") { req, params in
-            await me.withSession(req, requireCSRF: true) { s in
-                guard let id = params["invitationId"] else { return .badRequest }
-                return await me.withInvitationProvider(s) { provider async throws(WebInvitationError) in
-                    try await provider.cancelInvitation(id: id)
-                    return .json(["ok": true])
-                }
+        await router.register(HTTPRoute(method: "POST", pattern: "/me/access/:id/:action") { req, params in
+            await me.withSession(req, requireCSRF: true, allowSetup: true) { session in
+                guard let id = params["id"], let action = params["action"], action != "request" else { return .badRequest }
+                return await me.accessAction(session, id: id, action: action)
             }
         })
 
@@ -558,6 +505,7 @@ public actor WebDashboardRoutes {
     private func withSession(
         _ req: HTTPRequest,
         requireCSRF: Bool = false,
+        allowSetup: Bool = false,
         _ body: (WebSessionRecord) async -> HTTPResponse
     ) async -> HTTPResponse {
 #if DEBUG
@@ -566,6 +514,9 @@ public actor WebDashboardRoutes {
         }
 #endif
         guard let session = await currentSession(req) else { return .unauthorized }
+        if session.principalType == "setup" && !allowSetup {
+            return .error(code: "setup_only", message: "Finish account setup first.", statusCode: 403)
+        }
         if requireCSRF {
             guard let presented = req.header(WebDashboardConfig.csrfHeaderName),
                   WebSecurity.constantTimeEquals(presented, session.csrfToken) else {
@@ -740,7 +691,13 @@ public actor WebDashboardRoutes {
         guard provider != .discord else {
             return .html(WebDashboardAssets.message("Discord sign-in is handled through SwiftBot so server membership can be verified.", linkToLogin: true), statusCode: 403)
         }
-        guard let transaction = await startLoginTransaction(provider: provider.rawValue) else {
+        var transactionType = provider.rawValue
+        if req.queryParams["setup"] == "discord" {
+            guard let session = await currentSession(req), session.principalType == "discord",
+                  await manager.firstTwitchAccountId(ownerDiscordId: session.principalId) == nil else { return .badRequest }
+            transactionType = "setup-discord-" + session.id
+        }
+        guard let transaction = await startLoginTransaction(provider: transactionType) else {
             return .error(code: "internal_error", message: "Could not start login.", statusCode: 500)
         }
         return .redirect(to: authorizeURL(provider: provider, creds: creds, state: transaction.state), setCookie: transaction.cookie)
@@ -757,7 +714,7 @@ public actor WebDashboardRoutes {
         }
         // One-time state consumption returns the provider it was minted for.
         guard let providerRaw = await manager.consumeOAuthState(state, now: Date().timeIntervalSince1970),
-              let provider = WebProvider(rawValue: providerRaw),
+              let provider = WebProvider(rawValue: providerRaw.hasPrefix("setup-discord-") ? "twitch" : providerRaw),
               let creds = await currentCredentials(for: provider) else {
             return .html(WebDashboardAssets.message("Login session expired. Please try again.", linkToLogin: true), statusCode: 400)
         }
@@ -781,10 +738,23 @@ public actor WebDashboardRoutes {
                 return .html(WebDashboardAssets.message("Could not complete Twitch login.", linkToLogin: true), statusCode: 400)
             }
             let id = twitchUser.id
-            // Only Twitch accounts that SwiftMiner actually mines may sign in.
+            var discordID: String?
+            if providerRaw.hasPrefix("setup-discord-") {
+                guard let session = await currentSession(req), session.principalType == "discord",
+                      providerRaw == "setup-discord-" + session.id,
+                      await manager.firstTwitchAccountId(ownerDiscordId: session.principalId) == nil else { return .badRequest }
+                discordID = session.principalId
+            }
             guard let account = await manager.twitchAccount(twitchId: id) else {
-                await audit?("Twitch user \(twitchUser.login) tried to sign in, but their account isn't mined here")
-                return .html(WebDashboardAssets.message("This Twitch account isn't being mined here. Ask the host to add it first.", linkToLogin: true), statusCode: 403)
+                let identity = SetupIdentity(twitchID: id, login: twitchUser.login, discordID: discordID)
+                guard await apiRoutes.webAccess != nil,
+                      let encoded = try? JSONEncoder().encode(identity) else {
+                    return .html(WebDashboardAssets.message("Remote setup is unavailable. Contact the host.", linkToLogin: true), statusCode: 403)
+                }
+                return await issueSession(principalType: "setup", principalId: String(decoding: encoded, as: UTF8.self))
+            }
+            if discordID != nil {
+                return .html(WebDashboardAssets.message("This miner already exists. Ask the host to link your Discord account.", linkToLogin: true), statusCode: 409)
             }
             await audit?("\(account.username) signed in to the web dashboard (Twitch)")
             principal = (.twitch, id)
@@ -921,8 +891,6 @@ public actor WebDashboardRoutes {
         return .html(WebDashboardAssets.appHTML)
     }
 
-    /// Invitations add accounts to the operator's fleet, so only the operator
-    /// may create, inspect or send them, whichever way they signed in.
     private func isOperatorSession(_ s: WebSessionRecord) async -> Bool {
         switch s.principalType {
         case Self.localPrincipal:
@@ -936,29 +904,41 @@ public actor WebDashboardRoutes {
         }
     }
 
-    private func invitationAvailability(for s: WebSessionRecord) async -> WebInvitationAvailability {
-        guard await isOperatorSession(s) else { return .notOperator }
-        guard let provider = await apiRoutes.invitationProvider else {
-            return WebInvitationAvailability(available: false, discordDelivery: false, reason: "Invitations aren't available on this SwiftMiner.")
+    private func accessAction(_ session: WebSessionRecord, id: String, action: String) async -> HTTPResponse {
+        guard let access = await apiRoutes.webAccess else { return .notFound }
+        let accepted: Bool
+        if action == "approve" || action == "decline" {
+            guard await isOperatorSession(session) else {
+                return .error(code: "host_only", message: "Only the host can review requests.", statusCode: 403)
+            }
+            accepted = await access.decide(id, approve: action == "approve")
+            if accepted { await audit?("\(await actorName(session)) chose to \(action) a remote account request") }
+        } else {
+            guard let identity = SetupIdentity(session: session) else { return .badRequest }
+            switch action {
+            case "request":
+                guard await currentTwitchCredentials() != nil else { return .notFound }
+                accepted = await access.request(session.id, identity: identity)
+            case "activate":
+                guard await currentTwitchCredentials() != nil else { return .notFound }
+                accepted = await access.activate(session.id, id: id)
+            case "cancel":
+                accepted = await access.cancel(session.id, id: id)
+            case "finish":
+                let view = await access.current(session.id, identity: identity)
+                guard view.id == id, view.status == .connected,
+                      let account = await manager.twitchAccount(twitchId: identity.twitchID),
+                      identity.discordID == nil || account.ownerDiscordId == identity.discordID else { return .badRequest }
+                await manager.deleteWebSession(id: session.id)
+                return await issueSession(principalType: identity.discordID == nil ? "twitch" : "discord",
+                                          principalId: identity.discordID ?? identity.twitchID)
+            default: return .badRequest
+            }
         }
-        return await provider.availability()
-    }
-
-    private func withInvitationProvider(
-        _ s: WebSessionRecord,
-        _ body: (any WebInvitationProvider) async throws(WebInvitationError) -> HTTPResponse
-    ) async -> HTTPResponse {
-        guard await isOperatorSession(s) else {
-            return .error(code: "not_operator", message: "Only the host can manage invitations.", statusCode: 403)
+        guard accepted else {
+            return .error(code: "request_changed", message: "Request unavailable. Check for an existing request or ask the host for help.", statusCode: 409)
         }
-        guard let provider = await apiRoutes.invitationProvider else {
-            return WebInvitationError.unavailable("Invitations aren't available on this SwiftMiner.").response
-        }
-        do {
-            return try await body(provider)
-        } catch {
-            return error.response
-        }
+        return .json(["ok": true])
     }
 
     /// Whether this session may manage `accountId`: its own miner, a miner its
@@ -1008,7 +988,11 @@ public actor WebDashboardRoutes {
             let allowsOperatorAccountRemoval: Bool
             let appVersion: String?
             let engineVersion: String
-            let invitations: WebInvitationAvailability
+            let setup: WebAccessRequests.View?
+            let requests: [WebAccessRequests.View]?
+            let twitchSetup: Bool
+            let editableExclusions: [String]?
+            let host: String?
 
             enum CodingKeys: String, CodingKey {
                 case provider
@@ -1016,7 +1000,7 @@ public actor WebDashboardRoutes {
                 case allowsOperatorAccountRemoval = "allows_operator_account_removal"
                 case appVersion = "app_version"
                 case engineVersion = "engine_version"
-                case invitations
+                case setup, requests, twitchSetup, editableExclusions, host
             }
         }
         #if DEBUG
@@ -1024,13 +1008,31 @@ public actor WebDashboardRoutes {
         #else
         let allowsOperatorAccountRemoval = false
         #endif
+        let access = await apiRoutes.webAccess
+        let enabled = await currentTwitchCredentials() != nil && access != nil
+        var setup: WebAccessRequests.View?
+        if let identity = SetupIdentity(session: s) { setup = await access?.current(s.id, identity: identity) }
+        let hostSession = await isOperatorSession(s)
+        var editable: [String]?
+        if s.principalType == "twitch" {
+            editable = [s.principalId]
+        } else if s.principalType == "discord" {
+            editable = []
+            for id in await manager.allTwitchAccountIds() where await apiRoutes.webVerifiesDiscordOwnership(discordId: s.principalId, accountId: id) {
+                editable?.append(id)
+            }
+        }
         return .json(Info(
             provider: s.principalType,
             csrfToken: s.csrfToken,
             allowsOperatorAccountRemoval: allowsOperatorAccountRemoval,
             appVersion: Self.runningAppVersion,
             engineVersion: MinerEngineVersion.current,
-            invitations: await invitationAvailability(for: s)
+            setup: setup,
+            requests: hostSession ? await access?.queue() : nil,
+            twitchSetup: enabled,
+            editableExclusions: editable,
+            host: config.normalisedBase
         ))
     }
 
@@ -1070,6 +1072,7 @@ public actor WebDashboardRoutes {
                 await audit?("Blocked a logout request from \(actor) — missing or invalid CSRF token")
                 return .error(code: "csrf_failed", message: "Missing or invalid CSRF token.", statusCode: 403)
             }
+            if s.principalType == "setup" { _ = await apiRoutes.webAccess?.cancel(s.id) }
             await manager.deleteWebSession(id: s.id)
             let actor = await actorName(s)
             await audit?("\(actor) signed out of the web dashboard")

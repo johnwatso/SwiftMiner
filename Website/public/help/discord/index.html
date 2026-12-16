@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head>
+    <meta http-equiv="Content-Security-Policy" content="script-src 'self'; object-src 'none'; base-uri 'none'">
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>SwiftBot Discord Setup - SwiftMiner Help</title>
@@ -28,7 +29,6 @@
     <link rel="manifest" href="/site.webmanifest">
     <link rel="stylesheet" href="../../assets/css/tailwind.css">
     <link rel="stylesheet" href="../assets/css/kbase.css">
-    <script src="https://unpkg.com/@phosphor-icons/web" defer></script>
     <script src="../assets/js/kbase.js" defer></script>
     <style>
         .do-dont {
@@ -179,22 +179,22 @@
                 
                 <div class="do-dont">
                     <div class="do-dont-card yes">
-                        <h3><i class="ph-bold ph-check-circle"></i> SwiftBot can:</h3>
+                        <h3><i aria-hidden="true"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="/help/assets/icons.svg#check-circle"/></svg></i> SwiftBot can:</h3>
                         <ul class="do-dont-list">
-                            <li><i class="ph-bold ph-check yes-icon"></i> <span>Send setup codes to link Twitch profiles.</span></li>
-                            <li><i class="ph-bold ph-check yes-icon"></i> <span>Notify you when Drops are claimed.</span></li>
-                            <li><i class="ph-bold ph-check yes-icon"></i> <span>Report current watch time and campaign info.</span></li>
-                            <li><i class="ph-bold ph-check yes-icon"></i> <span>Alert you when Twitch sessions expire.</span></li>
-                            <li><i class="ph-bold ph-check yes-icon"></i> <span>Securely expose the Web Dashboard online via Cloudflare Tunnels (or other relays) so friends can self-serve.</span></li>
+                            <li><i class="yes-icon" aria-hidden="true"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="/help/assets/icons.svg#check"/></svg></i> <span>Send setup codes to link Twitch profiles.</span></li>
+                            <li><i class="yes-icon" aria-hidden="true"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="/help/assets/icons.svg#check"/></svg></i> <span>Notify you when Drops are claimed.</span></li>
+                            <li><i class="yes-icon" aria-hidden="true"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="/help/assets/icons.svg#check"/></svg></i> <span>Report current watch time and campaign info.</span></li>
+                            <li><i class="yes-icon" aria-hidden="true"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="/help/assets/icons.svg#check"/></svg></i> <span>Alert you when Twitch sessions expire.</span></li>
+                            <li><i class="yes-icon" aria-hidden="true"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="/help/assets/icons.svg#check"/></svg></i> <span>Securely expose the Web Dashboard online via Cloudflare Tunnels (or other relays) so friends can self-serve.</span></li>
                         </ul>
                     </div>
                     <div class="do-dont-card no">
-                        <h3><i class="ph-bold ph-x-circle"></i> SwiftBot cannot:</h3>
+                        <h3><i aria-hidden="true"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="/help/assets/icons.svg#x-circle"/></svg></i> SwiftBot cannot:</h3>
                         <ul class="do-dont-list">
-                            <li><i class="ph-bold ph-x no-icon"></i> <span>Post public messages on your behalf.</span></li>
-                            <li><i class="ph-bold ph-x no-icon"></i> <span>Access your Discord passwords.</span></li>
-                            <li><i class="ph-bold ph-x no-icon"></i> <span>Read your server DMs or chat histories.</span></li>
-                            <li><i class="ph-bold ph-x no-icon"></i> <span>Access or store your Twitch passwords.</span></li>
+                            <li><i class="no-icon" aria-hidden="true"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="/help/assets/icons.svg#x"/></svg></i> <span>Post public messages on your behalf.</span></li>
+                            <li><i class="no-icon" aria-hidden="true"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="/help/assets/icons.svg#x"/></svg></i> <span>Access your Discord passwords.</span></li>
+                            <li><i class="no-icon" aria-hidden="true"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="/help/assets/icons.svg#x"/></svg></i> <span>Read your server DMs or chat histories.</span></li>
+                            <li><i class="no-icon" aria-hidden="true"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="/help/assets/icons.svg#x"/></svg></i> <span>Access or store your Twitch passwords.</span></li>
                         </ul>
                     </div>
                 </div>
@@ -331,9 +331,9 @@
                 <div class="sidebar-section">
                     <h2 class="sidebar-title">Related Articles</h2>
                     <ul class="related-links">
-                        <li><a href="../getting-started/"><i class="ph-bold ph-rocket-launch"></i> Getting Started</a></li>
-                        <li><a href="../web-dashboard/"><i class="ph-bold ph-globe"></i> Web Dashboard</a></li>
-                        <li><a href="../security-privacy/"><i class="ph-bold ph-shield-check"></i> Security & Privacy</a></li>
+                        <li><a href="../getting-started/"><i aria-hidden="true"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="/help/assets/icons.svg#rocket-launch"/></svg></i> Getting Started</a></li>
+                        <li><a href="../web-dashboard/"><i aria-hidden="true"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="/help/assets/icons.svg#globe"/></svg></i> Web Dashboard</a></li>
+                        <li><a href="../security-privacy/"><i aria-hidden="true"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="/help/assets/icons.svg#shield-check"/></svg></i> Security & Privacy</a></li>
                     </ul>
                 </div>
             </aside>

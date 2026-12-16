@@ -49,13 +49,19 @@
   };
 
   browser.runtime.onMessage.addListener((message, sender) => {
-    if (!message) return;
+    if (!message || !/^[a-f0-9-]{36}$/i.test(message.nonce) ||
+        !Number.isInteger(sender?.tab?.id) || (sender.frameId != null && sender.frameId !== 0)) return;
+    try {
+      const urls = [sender.url, sender.tab.url].filter(Boolean);
+      if (!urls.length || urls.some(url => new URL(url).origin !== "https://www.twitch.tv")) return;
+    } catch { return; }
 
     if (message.type === "swiftminer:install-page-hook") {
       if (!sender || !sender.tab || !Number.isInteger(sender.tab.id)) return;
       // Registered scripts are placed into the document before Twitch starts. A one-off
       // executeScript call arrives too late to see the page's startup GraphQL requests.
-      return ensurePageHookRegistered();
+      return toNative({ type: "queryHashSessionCheck", nonce: message.nonce })
+        .then(result => result?.accepted ? ensurePageHookRegistered() : { registered: false });
     }
 
     if (message.type === "swiftminer:hash") {
@@ -64,7 +70,7 @@
       if (!allowedOperations.has(message.operationName)) return;
       if (!HASH_PATTERN.test(message.sha256Hash)) return;
       return toNative({
-        type: "queryHashCandidate",
+        type: "queryHashCandidate", nonce: message.nonce,
         operationName: message.operationName,
         sha256Hash: message.sha256Hash
       });
@@ -73,7 +79,7 @@
     if (message.type === "swiftminer:done") {
       const results = Array.isArray(message.results) ? message.results : [];
       return toNative({
-        type: "queryHashSessionFinished",
+        type: "queryHashSessionFinished", nonce: message.nonce,
         succeeded: results.filter(r => r && r.ok === true).map(r => r.operation),
         failed: results.filter(r => r && r.ok !== true).map(r => r.operation)
       });
