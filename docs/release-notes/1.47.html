@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Release SwiftMiner 1.47 - Release Notes</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body {
+      margin: 0;
+      padding: 32px 20px 48px;
+      font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #f4f6f8;
+      color: #0f1720;
+    }
+    main {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 28px;
+      border-radius: 22px;
+      background: rgba(255, 255, 255, 0.86);
+      box-shadow: 0 20px 60px rgba(15, 23, 32, 0.10);
+    }
+    h1 { margin: 0 0 6px; font-size: 30px; line-height: 1.15; }
+    .meta { margin: 0 0 24px; color: #52606d; font-size: 14px; }
+    p { margin: 0 0 16px; }
+    a { color: #0a67a3; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    @media (prefers-color-scheme: dark) {
+      body { background: #0b1015; color: #edf2f7; }
+      main {
+        background: rgba(15, 23, 32, 0.88);
+        box-shadow: 0 24px 70px rgba(0, 0, 0, 0.45);
+      }
+      .meta { color: #9fb0c2; }
+      a { color: #73c3ff; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Release SwiftMiner 1.47</h1>
+    <p class="meta">Version 1.47</p>
+    <p>Release SwiftMiner 1.47</p>
+<p>SwiftMiner 1.47 introduces a new app icon, shows each miner’s Drops progress, retries interrupted campaign scans sooner and lets hosts approve dashboard access requests.</p>
+<p>## 🐝 Bug fixes</p>
+<p>- Claiming one reward keeps unfinished campaigns visible and leaves other reward tiers available.<br>- SwiftMiner checks inventory when a claim response goes missing or a stream stops earning minutes.<br>- Stopping all miners cancels queued starts. Restarts respect each account’s priority settings.</p>
+<p>## 🎁 Drops and Campaign Progress</p>
+<p>- Game cards show each miner’s progress and completed rewards. Coloured filters count matching campaigns for the selected miner and search.<br>- A small TV icon pulses in the theme colour while Drops loads. Refresh campaigns and inventory directly from the Drops toolbar.</p>
+<p>## 🩺 Twitch Recovery and Account History</p>
+<p>- Miners retry interrupted scans as soon as the host’s Twitch session renews. Overview, Miners and the status bar show when to expect the next attempt.<br>- Reconnecting preserves reward history, nicknames, Discord links and the host selection.</p>
+<p>## 🌐 Web Dashboard and Invitations</p>
+<p>- Hosts can open a formatted Apple Mail draft or copy a dashboard link. Invitations work once and expire after 30 minutes.<br>- Hosts review the friend’s Twitch name before approving access. Friends enter their own code on Twitch.<br>- Friends can see their own miner’s progress and next reward on desktop and phone.</p>
+<p>## ✨ Appearance and Miner Controls</p>
+<p>- SwiftMiner’s new app icon features a silver pickaxe over an amethyst. The same artwork appears in the Dock, in Safari and on the web dashboard.<br>- Atomic Purple is now Twitch Purple. Existing selections and settings backups carry over.<br>- Filters wrap in narrow windows, and selected Activity Log filters match the colours of their entries.</p>
+<p>## 🔔 SwiftBot and Discord</p>
+<p>- Integrations shows SwiftBot’s connection status and pairing controls.<br>- SwiftMiner retries unsaved notifications and pauses queued deliveries when Discord integration is off.</p>
+<p>[Full release notes](https://swiftminer.app/release-notes/1.47.html)</p>
+    <p><strong>Commit:</strong> <a href="https://github.com/johnwatso/SwiftMiner/commit/2255ecbe23da7fe2e400546087eb8fdda8b99122">2255ecb</a></p>
+  </main>
+</body>
+</html>
