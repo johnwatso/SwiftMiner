@@ -3,6 +3,7 @@ import SwiftMinerCore
 import CoreImage
 
 struct CampaignRefreshLabel: View {
+    @Environment(\.swiftMinerAppearance) private var appearance
     let title: LocalizedStringKey
     let isRefreshing: Bool
 
@@ -11,7 +12,7 @@ struct CampaignRefreshLabel: View {
             Text(isRefreshing ? "Refreshing campaigns" : title)
         } icon: {
             if isRefreshing {
-                AnimatedStatusIcon(symbol: "arrow.clockwise", color: .blue, size: 14)
+                AnimatedStatusIcon(symbol: "arrow.clockwise", color: appearance.accent, size: 14)
             } else {
                 Image(systemName: "arrow.clockwise")
             }
@@ -24,7 +25,7 @@ struct CampaignRefreshLabel: View {
 struct DropsListView: View {
     @Environment(NavigationModel.self) private var navigation
     @State private var campaigns: [CampaignViewData] = []
-    @State private var isRefreshing = false
+    private var isRefreshing: Bool { navigation.isDropsBackgroundRefreshRunning }
     @State private var hasLoadedInitialCampaignFeed = false
     @State private var searchText: String = ""
     @State private var selectedMinerFilterId: String = DropsListView.allMinersFilterId
@@ -65,13 +66,17 @@ struct DropsListView: View {
             if !hasAccounts {
                 EmptyMinersStateView()
             } else if availableCampaigns.isEmpty && (!hasLoadedInitialCampaignFeed || isRefreshing) {
-                loadingSplashState
+                DropsLoadingSplash()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(24)
             } else if availableCampaigns.isEmpty {
-                contextualStandbyState(
-                    title: "No campaigns yet",
-                    message: "No campaigns yet",
-                    description: "SwiftMiner will show campaigns here once your miners sync their latest Twitch drops data."
+                MaterialEmptyStatePanel(
+                    "No campaigns yet",
+                    systemImage: "sparkles.tv",
+                    description: "Campaigns will appear here once your miners sync with Twitch."
                 )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(24)
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 12) {
@@ -79,7 +84,7 @@ struct DropsListView: View {
                         DropsFilterBar(selection: $settings.selectedDropsFilters, counts: context.filterCounts)
 
                         if context.groupedCampaigns.isEmpty {
-                            fallbackBanner(emptyFilterMessage)
+                            emptyFilterState
                         } else {
                             ForEach(context.visibleGroupedCampaigns) { group in
                                 GameCampaignDeckCard(
@@ -111,7 +116,6 @@ struct DropsListView: View {
                 .animation(.easeInOut(duration: 0.28), value: context.renderSignature)
             }
         }
-        .navigationTitle("Drops")
         .task(id: accountSignature) {
             guard hasAccounts else { return }
             await TwitchAvatarStore.shared.refreshIfNeeded(miners: miners, manager: navigation.minerManager)
@@ -124,16 +128,12 @@ struct DropsListView: View {
             hasLoadedInitialCampaignFeed = !availableCampaigns.isEmpty
             await loadCampaignFeed()
             hasLoadedInitialCampaignFeed = true
-            isRefreshing = navigation.refreshDropsInBackground()
+            navigation.refreshDropsInBackground()
         }
         .onReceive(NotificationCenter.default.publisher(for: .dropsCampaignsDidUpdate)) { _ in
             Task { @MainActor in
                 await loadCampaignFeed(recomposeCachedFeed: true)
-                isRefreshing = navigation.isDropsBackgroundRefreshRunning
             }
-        }
-        .onChange(of: navigation.isDropsBackgroundRefreshRunning) { _, running in
-            isRefreshing = running
         }
         .onChange(of: navigation.requestedDropsFilter) { _, _ in
             applyRequestedDropsFilter()
@@ -198,28 +198,7 @@ struct DropsListView: View {
             }
 
             Spacer(minLength: 0)
-
-            if isRefreshing {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 6) {
-                        refreshIcon
-                        Text("Refreshing campaigns")
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.secondary)
-                    }
-                    .fixedSize()
-                    refreshIcon
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Refreshing campaigns")
-                .help("Refreshing campaigns")
-            }
         }
-    }
-
-    private var refreshIcon: some View {
-        AnimatedStatusIcon(symbol: "arrow.clockwise", color: .blue, size: 13)
-            .frame(width: 18, height: 18)
     }
 
     // MARK: - States
@@ -233,48 +212,21 @@ struct DropsListView: View {
         }
     }
 
-    private var loadingSplashState: some View {
-        DropsLoadingSplash()
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(24)
-    }
+    private var emptyFilterState: some View {
+        let filters = settings.selectedDropsFilters
+        let isSearching = !filters.isEmpty && !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return VStack(spacing: 8) {
+            Image(systemName: isSearching ? "magnifyingglass" : "line.3.horizontal.decrease.circle")
+                .font(.system(size: 24))
+                .foregroundStyle(.tertiary)
+                .accessibilityHidden(true)
 
-    private func contextualStandbyState(title: String = "Campaigns are syncing", message: String, description: String) -> some View {
-        VStack(alignment: .leading, spacing: 18) {
-            fallbackBanner(message)
-
-            Color.clear
-                .overlay(alignment: .bottomLeading) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(title)
-                            .font(.headline.weight(.semibold))
-
-                        Text(description)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(24)
-                }
-                .frame(height: 220)
-                .glassCard()
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .padding(24)
-    }
-
-    @ViewBuilder
-    private func fallbackBanner(_ message: String) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: "sparkles.tv")
+            Text(isSearching ? "No campaigns match your search." : emptyFilterMessage(for: filters))
                 .foregroundStyle(.secondary)
-
-            Text(message)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(.ultraThinMaterial.opacity(0.75), in: RoundedRectangle(cornerRadius: GlassRadius.medium, style: .continuous))
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 40)
     }
 
     // MARK: - Data
@@ -466,19 +418,14 @@ struct DropsListView: View {
         return campaign.withArtworkURL(customArtworkURL)
     }
 
-    private var emptyFilterMessage: String {
-        if !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return "No campaigns match your search."
+    private func emptyFilterMessage(for selectedFilters: Set<DropFilter>) -> String {
+        if selectedFilters.isEmpty {
+            return "Select a filter above to see campaigns."
         }
 
         if selectedMinerFilterId != Self.allMinersFilterId,
            let miner = miners.first(where: { $0.accountId == selectedMinerFilterId }) {
             return "No campaigns for \(miner.displayName) match the selected filters."
-        }
-
-        let selectedFilters = settings.selectedDropsFilters
-        if selectedFilters.isEmpty {
-            return "No campaign filters are selected."
         }
 
         if selectedFilters == [.active] {
@@ -512,7 +459,6 @@ struct DropsListView: View {
     private func loadCampaignFeed(recomposeCachedFeed: Bool = false) async {
         guard hasAccounts else {
             campaigns = []
-            isRefreshing = false
             resetVisibleGroups()
             return
         }
@@ -652,28 +598,28 @@ private extension DropFilter {
 }
 
 struct DropsFilterBar: View {
+    @Environment(\.swiftMinerAppearance) private var appearance
     @Binding var selection: Set<DropFilter>
     let counts: DropsFilterCounts
 
     var body: some View {
         let allSelected = DropsCampaignFilterRules.allFiltersSelected(in: selection)
         FlowLayout(spacing: 8) {
-            chip(
+            FilterChip(
                 title: "All", symbol: allSelected ? "checklist.checked" : "checklist",
-                tint: .accentColor, count: counts.total, selected: allSelected
+                tint: appearance.accent, campaignCount: counts.total, selected: allSelected
             ) {
                 selection = DropsCampaignFilterRules.togglingAllFilters(in: selection)
             }
             .help(allSelected ? "Turn all filters off" : "Turn all filters on")
             .accessibilityLabel("All campaign filters")
 
-            Rectangle().fill(.separator).frame(width: 1, height: 20).padding(.vertical, 4)
-                .accessibilityHidden(true)
+            FilterChip.separator
 
             ForEach(DropFilter.allCases) { option in
-                chip(
+                FilterChip(
                     title: option.title, symbol: option.symbol, tint: option.tint,
-                    count: counts[option], selected: selection.contains(option)
+                    campaignCount: counts[option], selected: selection.contains(option)
                 ) {
                     selection = selection.symmetricDifference([option])
                 }
@@ -684,11 +630,23 @@ struct DropsFilterBar: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Campaign filters")
     }
+}
 
-    private func chip(
-        title: String, symbol: String, tint: Color, count: Int, selected: Bool,
-        action: @escaping () -> Void
-    ) -> some View {
+/// Shared by the Drops and Activity Log filter bars.
+struct FilterChip: View {
+    let title: String
+    let symbol: String
+    let tint: Color
+    var campaignCount: Int? = nil
+    let selected: Bool
+    let action: () -> Void
+
+    static var separator: some View {
+        Rectangle().fill(.separator).frame(width: 1, height: 20).padding(.vertical, 4)
+            .accessibilityHidden(true)
+    }
+
+    var body: some View {
         Button {
             withAnimation(.spring(response: 0.3, dampingFraction: 0.85), action)
         } label: {
@@ -698,15 +656,18 @@ struct DropsFilterBar: View {
                     .foregroundStyle(selected ? tint : Color.secondary)
                 Text(title)
                     .font(.subheadline.weight(.semibold))
-                Text(count, format: .number)
-                    .font(.caption.weight(.semibold).monospacedDigit())
-                    .padding(.horizontal, 5)
-                    .frame(minWidth: 18, minHeight: 18)
-                    .background((selected ? tint : Color.secondary).opacity(selected ? 0.19 : 0.09), in: Capsule())
+                if let count = campaignCount {
+                    Text(count, format: .number)
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .padding(.horizontal, 5)
+                        .frame(minWidth: 18, minHeight: 18)
+                        .background((selected ? tint : Color.secondary).opacity(selected ? 0.19 : 0.09), in: Capsule())
+                }
             }
             .foregroundStyle(selected ? Color.primary : Color.secondary)
+            .frame(minHeight: 18)
             .padding(.leading, 10)
-            .padding(.trailing, 6)
+            .padding(.trailing, campaignCount == nil ? 10 : 6)
             .padding(.vertical, 5)
             .background(tint.opacity(selected ? 0.13 : 0), in: Capsule())
             .overlay {
@@ -716,58 +677,38 @@ struct DropsFilterBar: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
-        .accessibilityValue("\(selected ? "Selected" : "Not selected"), \(count) \(count == 1 ? "campaign" : "campaigns")")
+        .accessibilityValue(selectionDescription)
+    }
+
+    private var selectionDescription: String {
+        let state = selected ? "Selected" : "Not selected"
+        guard let count = campaignCount else { return state }
+        return "\(state), \(count) \(count == 1 ? "campaign" : "campaigns")"
     }
 }
 
 struct DropsLoadingSplash: View {
+    @Environment(\.swiftMinerAppearance) private var appearance
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.controlActiveState) private var controlActiveState
 
     var body: some View {
-        VStack(spacing: 18) {
-            ZStack {
-                Circle()
-                    .fill(Color.green.opacity(0.10))
-                    .frame(width: 84, height: 84)
+        VStack(spacing: 8) {
+            Image(systemName: "sparkles.tv")
+                .font(.system(size: 24))
+                .foregroundStyle(appearance.accent)
+                .symbolEffect(
+                    .pulse, options: .repeating.speed(0.7),
+                    isActive: !reduceMotion && controlActiveState != .inactive
+                )
+                .accessibilityHidden(true)
 
-                Circle()
-                    .strokeBorder(Color.green.opacity(0.18), lineWidth: 1)
-                    .frame(width: 84, height: 84)
-
-                if reduceMotion || controlActiveState == .inactive {
-                    loadingSymbol
-                } else {
-                    loadingSymbol
-                        .symbolEffect(.variableColor.cumulative, options: .repeating.speed(0.45))
-                        .symbolEffect(.pulse, options: .repeating.speed(0.7))
-                }
-            }
-
-            VStack(spacing: 6) {
-                Text("Loading drops")
-                    .font(.headline.weight(.semibold))
-
-                Text("Syncing Twitch campaign data.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
+            Text("Loading drops…")
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
         }
-        .padding(.horizontal, 34)
-        .padding(.vertical, 30)
-        .frame(maxWidth: 420)
-        .glassCard()
-    }
-
-    private var loadingSymbol: some View {
-        Image(systemName: "sparkles.tv")
-            .font(.system(size: 34, weight: .semibold))
-            .symbolRenderingMode(.hierarchical)
-            .foregroundStyle(.green)
-            .accessibilityHidden(true)
     }
 }
-
 
 // MARK: - Preview
 

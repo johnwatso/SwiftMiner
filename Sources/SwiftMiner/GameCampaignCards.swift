@@ -107,6 +107,7 @@ struct GameCampaignDeckCard: View {
 
     @State private var isHovered = false
     @State private var showingInspectorPopover = false
+    @Environment(\.swiftMinerAppearance) private var appearance
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var campaignGame: Game {
@@ -187,11 +188,19 @@ struct GameCampaignDeckCard: View {
         .padding(.horizontal, 16)
         .padding(.vertical, miners.isComplete ? 12 : 15)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background {
+            if appearance.usesTintedSurfaces {
+                AppearanceRoundedSurface(role: .secondary, cornerRadius: TahoeMetrics.card)
+            } else {
+                RoundedRectangle(cornerRadius: TahoeMetrics.card, style: .continuous).fill(.thinMaterial)
+            }
+        }
         .overlay {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(.primary.opacity(isHovered ? 0.18 : 0.09), lineWidth: 0.8)
-                .allowsHitTesting(false)
+            if isHovered || !appearance.usesTintedSurfaces {
+                RoundedRectangle(cornerRadius: TahoeMetrics.card, style: .continuous)
+                    .strokeBorder(.primary.opacity(isHovered ? 0.18 : 0.09), lineWidth: 0.8)
+                    .allowsHitTesting(false)
+            }
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: isHovered)
         .onHover { isHovered = $0 }
@@ -344,6 +353,7 @@ private struct DropsMinerRow: View {
     let singleColumn: Bool
     let ended: Bool
     @Environment(NavigationModel.self) private var navigation
+    @Environment(\.swiftMinerAppearance) private var appearance
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.controlActiveState) private var controlActiveState
 
@@ -427,18 +437,21 @@ private struct DropsMinerRow: View {
 
     @ViewBuilder private var value: some View {
         if let progress {
+            let active = appearance.usesTintedSurfaces && account.miningStatus == .mining
             HStack(spacing: 6) {
                 let width: CGFloat = singleColumn ? 82 : 60
                 Capsule().fill(.primary.opacity(0.12))
                     .frame(width: width, height: 4)
                     .overlay(alignment: .leading) {
-                        Capsule().fill(status.tint).frame(width: width * progress)
+                        Capsule()
+                            .fill(active ? appearance.progressFill : AnyShapeStyle(status.tint))
+                            .frame(width: width * progress)
                     }
                     .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: progress)
                 Text("\(Int(progress * 100))%")
                     .monospacedDigit()
                     .fontWeight(.semibold)
-                    .foregroundStyle(status.tint)
+                    .foregroundStyle(active ? appearance.accent : status.tint)
             }
         } else {
             Text(status.name)

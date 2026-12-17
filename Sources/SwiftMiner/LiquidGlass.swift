@@ -22,15 +22,31 @@ struct SwiftMinerAppearance {
     var usesTintedSurfaces: Bool { style == .atomicPurple }
     private var isLight: Bool { colorScheme == .light }
 
-    /// Atomic Purple is anchored to a single blue-violet hue (~256°) so every
-    /// surface reads as one family. The values below are the theme's own colours
-    /// and are painted flat: blending them out of a vibrancy material let the
-    /// desktop behind the window pull the hue around from machine to machine.
+    /// Keep small percentages legible against both ends of the card gradient.
     var accent: Color {
         guard usesTintedSurfaces else { return .accentColor }
         return isLight
-            ? Color(red: 0.518, green: 0.263, blue: 0.969)
-            : Color(red: 0.780, green: 0.620, blue: 0.969)
+            ? Color(red: 0.36, green: 0.12, blue: 0.75)
+            : Color(red: 0.86, green: 0.75, blue: 1)
+    }
+
+    /// A saturated fill for white labels, including in dark mode where the
+    /// normal accent is a pale text colour.
+    var prominentColors: [Color] {
+        [Color(red: 0.36, green: 0.16, blue: 0.77), Color(red: 0.55, green: 0.21, blue: 0.78)]
+    }
+
+    var prominentFill: AnyShapeStyle {
+        guard usesTintedSurfaces else { return AnyShapeStyle(accent) }
+        return AnyShapeStyle(LinearGradient(colors: prominentColors, startPoint: .leading, endPoint: .trailing))
+    }
+
+    var progressFill: AnyShapeStyle {
+        guard usesTintedSurfaces else { return AnyShapeStyle(accent) }
+        let highlight = isLight
+            ? Color(red: 0.66, green: 0.22, blue: 0.83)
+            : Color(red: 0.65, green: 0.49, blue: 1)
+        return AnyShapeStyle(LinearGradient(colors: [highlight, accent], startPoint: .leading, endPoint: .trailing))
     }
 
     /// Semantic activity colors follow the theme accent under a tinted style —
@@ -41,72 +57,64 @@ struct SwiftMinerAppearance {
         return accent
     }
 
-    /// The wash a themed surface paints over its blur — and, under Atomic
-    /// Purple, that is now every surface: window, sidebar and cards alike.
-    ///
-    /// This table is the whole translucency control. A wash rather than a fill
-    /// is what keeps the hue the theme's own: the blur underneath is already
-    /// blurred and muted by the material, so what comes through moves the
-    /// surface's brightness far more than its colour. The steps between roles
-    /// have to carry the surface hierarchy by themselves now that nothing is
-    /// painted solid — each role sits a little heavier than the one it lifts off.
-    func tint(for role: AppearanceSurfaceRole) -> Color {
-        guard usesTintedSurfaces else { return .clear }
-        if isLight {
-            switch role {
-            case .window:
-                return Color(red: 0.80, green: 0.73, blue: 0.94).opacity(0.18)
-            case .sidebar:
-                return Color(red: 0.70, green: 0.59, blue: 0.90).opacity(0.36)
-            case .secondary:
-                return Color(red: 0.74, green: 0.65, blue: 0.93).opacity(0.32)
-            case .elevated:
-                return Color(red: 0.69, green: 0.58, blue: 0.91).opacity(0.38)
-            case .selected:
-                return Color(red: 0.60, green: 0.44, blue: 0.86).opacity(0.46)
-            }
-        }
+    /// Stable colour stops for the window, its inset sidebar and the surfaces
+    /// above them. Reduce Transparency uses the same palette at full opacity.
+    func surfaceColors(_ role: AppearanceSurfaceRole, opaque: Bool) -> [Color] {
+        let colors: [Color]
+        let opacity: Double
         switch role {
         case .window:
-            return Color(red: 0.22, green: 0.13, blue: 0.45).opacity(0.38)
+            colors = isLight
+                ? [
+                    Color(red: 0.86, green: 0.80, blue: 1),
+                    Color(red: 0.97, green: 0.95, blue: 1),
+                    Color(red: 0.94, green: 0.83, blue: 1)
+                ]
+                : [
+                    Color(red: 0.27, green: 0.14, blue: 0.50),
+                    Color(red: 0.10, green: 0.06, blue: 0.20),
+                    Color(red: 0.26, green: 0.10, blue: 0.36)
+                ]
+            opacity = isLight ? 0.78 : 0.84
         case .sidebar:
-            return Color(red: 0.24, green: 0.15, blue: 0.46).opacity(0.56)
+            colors = isLight
+                ? [
+                    Color(red: 0.78, green: 0.67, blue: 1),
+                    Color(red: 0.89, green: 0.80, blue: 1),
+                    Color(red: 0.73, green: 0.67, blue: 0.99)
+                ]
+                : [
+                    Color(red: 0.34, green: 0.18, blue: 0.62),
+                    Color(red: 0.20, green: 0.11, blue: 0.38),
+                    Color(red: 0.18, green: 0.13, blue: 0.46)
+                ]
+            opacity = 0.72
         case .secondary:
-            return Color(red: 0.29, green: 0.19, blue: 0.54).opacity(0.50)
-        case .elevated:
-            return Color(red: 0.34, green: 0.23, blue: 0.60).opacity(0.54)
-        case .selected:
-            return Color(red: 0.47, green: 0.31, blue: 0.78).opacity(0.62)
+            colors = isLight
+                ? [.white, Color(red: 0.97, green: 0.94, blue: 1)]
+                : [Color(red: 0.28, green: 0.20, blue: 0.46), Color(red: 0.19, green: 0.14, blue: 0.32)]
+            opacity = 0.76
+        case .elevated, .selected:
+            colors = isLight
+                ? [Color(red: 0.95, green: 0.91, blue: 1), Color(red: 0.88, green: 0.81, blue: 1)]
+                : [Color(red: 0.32, green: 0.21, blue: 0.55), Color(red: 0.22, green: 0.14, blue: 0.38)]
+            opacity = 0.68
         }
+        return opaque ? colors : colors.map { $0.opacity(opacity) }
     }
 
-    func opaqueColor(for role: AppearanceSurfaceRole) -> Color {
-        guard usesTintedSurfaces else {
-            switch role {
-            case .window: return Color(nsColor: .windowBackgroundColor)
-            case .sidebar: return Color(nsColor: .underPageBackgroundColor)
-            case .secondary, .elevated, .selected: return Color(nsColor: .controlBackgroundColor)
-            }
-        }
-        if isLight {
-            switch role {
-            // Near-white with only a breath of lavender: the content plane is
-            // where text lives, and the colour belongs to the chrome around it.
-            case .window: return Color(red: 0.973, green: 0.961, blue: 0.992)
-            case .sidebar: return Color(red: 0.824, green: 0.765, blue: 0.933)
-            case .secondary: return Color(red: 0.922, green: 0.894, blue: 0.976)
-            case .elevated: return Color(red: 0.894, green: 0.855, blue: 0.965)
-            case .selected: return Color(red: 0.718, green: 0.600, blue: 0.910)
-            }
-        }
+    func surface(_ role: AppearanceSurfaceRole, opaque: Bool) -> LinearGradient {
+        LinearGradient(
+            colors: surfaceColors(role, opaque: opaque),
+            startPoint: .topLeading, endPoint: .bottomTrailing
+        )
+    }
+
+    func standardBackground(for role: AppearanceSurfaceRole) -> Color {
         switch role {
-        // Dark keeps the steps close together — deep indigo rather than black —
-        // so cards lift off the window without turning into separate slabs.
-        case .window: return Color(red: 0.173, green: 0.133, blue: 0.322)
-        case .sidebar: return Color(red: 0.176, green: 0.149, blue: 0.302)
-        case .secondary: return Color(red: 0.192, green: 0.161, blue: 0.337)
-        case .elevated: return Color(red: 0.220, green: 0.180, blue: 0.388)
-        case .selected: return Color(red: 0.443, green: 0.290, blue: 0.741)
+        case .window: Color(nsColor: .windowBackgroundColor)
+        case .sidebar: Color(nsColor: .underPageBackgroundColor)
+        case .secondary, .elevated, .selected: Color(nsColor: .controlBackgroundColor)
         }
     }
 
@@ -163,19 +171,12 @@ struct LiquidGlassBackdrop: View {
     var body: some View {
         ZStack {
             if isTranslucent {
-                // Blur first, theme colour over it. Painting the colour on top —
-                // rather than tinting a vibrancy material and letting it blend —
-                // is what keeps the hue the theme's own: the desktop underneath
-                // shifts how bright the plane reads, not what colour it is.
-                VisualEffectMaterialView(
-                    material: .fullScreenUI,
-                    blendingMode: .behindWindow
-                )
-                appearance.tint(for: .window)
+                VisualEffectMaterialView(material: .fullScreenUI, blendingMode: .behindWindow)
+            }
+            if appearance.usesTintedSurfaces {
+                appearance.surface(.window, opaque: reduceTransparency)
             } else {
-                // Standard stays exactly as it was: a flat window plane, which is
-                // also where Reduce Transparency lands.
-                appearance.opaqueColor(for: .window)
+                appearance.standardBackground(for: .window)
             }
         }
         .background(WindowTranslucencyConfigurator(isTranslucent: isTranslucent))
@@ -218,16 +219,15 @@ struct SidebarMaterialBackground: View {
 
     var body: some View {
         Group {
-            if reduceTransparency {
-                appearance.opaqueColor(for: .sidebar)
-            } else if appearance.usesTintedSurfaces {
-                // The sidebar is the most translucent surface in the app: it is
-                // chrome, it holds no body text, and it is where the desktop
-                // moving behind the window is worth seeing.
+            if appearance.usesTintedSurfaces {
                 ZStack {
-                    VisualEffectMaterialView(material: .sidebar, blendingMode: .behindWindow)
-                    appearance.tint(for: .sidebar)
+                    if !reduceTransparency {
+                        VisualEffectMaterialView(material: .sidebar, blendingMode: .behindWindow)
+                    }
+                    appearance.surface(.sidebar, opaque: reduceTransparency)
                 }
+            } else if reduceTransparency {
+                appearance.standardBackground(for: .sidebar)
             } else {
                 VisualEffectMaterialView(material: .sidebar)
             }
@@ -273,45 +273,33 @@ struct AppearanceRoundedSurface: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
 
-    /// Atomic Purple asks for real glass on every surface it owns, not only the
-    /// layers that opted in — the theme is the see-through one, so its cards are
-    /// glass for the same reason its window is. Everything else keeps whatever
-    /// its caller asked for.
-    private var prefersNativeGlass: Bool {
-        usesNativeGlass || appearance.usesTintedSurfaces
-    }
-
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        Group {
-            if reduceTransparency {
-                shape.fill(appearance.opaqueColor(for: role))
-            } else if prefersNativeGlass {
-                if #available(macOS 26, *) {
-                    // Tinting the glass rather than washing over it: the tint is
-                    // part of how the material refracts what is behind it, so the
-                    // purple stays lit instead of sitting on top as a flat film.
-                    shape
-                        .fill(.clear)
-                        .glassEffect(.regular.tint(appearance.tint(for: role)), in: shape)
-                } else {
-                    materialSurface(shape)
+        // Scrolling cards share the window blur. Only raised controls and the
+        // dock need to sample content passing behind them.
+        let tinted = appearance.usesTintedSurfaces
+        let needsGlass = usesNativeGlass || (tinted && role != .secondary)
+        ZStack {
+            if !reduceTransparency {
+                if #available(macOS 26, *), needsGlass {
+                    shape.fill(.clear).glassEffect(.regular.tint(.clear), in: shape)
+                } else if !tinted || needsGlass {
+                    shape.fill(material)
                 }
-            } else {
-                materialSurface(shape)
+            } else if !tinted {
+                shape.fill(appearance.standardBackground(for: role))
+            }
+            if tinted {
+                shape.fill(appearance.surface(role, opaque: reduceTransparency))
             }
         }
         .overlay {
-            shape
-                .strokeBorder(appearance.separator(for: colorSchemeContrast), lineWidth: colorSchemeContrast == .increased ? 1.25 : 1)
-                .allowsHitTesting(false)
+            shape.strokeBorder(
+                appearance.separator(for: colorSchemeContrast),
+                lineWidth: colorSchemeContrast == .increased ? 1.25 : 1
+            )
         }
-    }
-
-    private func materialSurface(_ shape: RoundedRectangle) -> some View {
-        shape
-            .fill(material)
-            .overlay(shape.fill(appearance.tint(for: role)))
+        .allowsHitTesting(false)
     }
 }
 
@@ -331,25 +319,17 @@ private struct GlassCardModifier: ViewModifier {
             .background {
                 AppearanceRoundedSurface(role: .secondary, cornerRadius: cornerRadius)
             }
-            .overlay(
-                shape
-                    // The white wash belongs to the glass look. On a themed fill it
-                    // only bleaches the colour the palette just chose.
-                    .fill(appearance.usesTintedSurfaces
-                          ? Color.clear
-                          : tint.opacity(colorScheme == .dark ? 1.0 : 0.50))
-                    .allowsHitTesting(false)
-            )
-            .overlay(
-                shape
-                    .strokeBorder(
-                        appearance.usesTintedSurfaces
-                            ? appearance.separator(for: colorSchemeContrast)
-                            : stroke.opacity(colorScheme == .dark ? 1.0 : 0.90),
-                        lineWidth: colorSchemeContrast == .increased ? 1.25 : 1
-                    )
-                    .allowsHitTesting(false)
-            )
+            .overlay {
+                if !appearance.usesTintedSurfaces {
+                    shape
+                        .fill(tint.opacity(colorScheme == .dark ? 1.0 : 0.50))
+                        .strokeBorder(
+                            stroke.opacity(colorScheme == .dark ? 1.0 : 0.90),
+                            lineWidth: colorSchemeContrast == .increased ? 1.25 : 1
+                        )
+                        .allowsHitTesting(false)
+                }
+            }
     }
 }
 
@@ -519,27 +499,21 @@ private struct TahoeCardModifier: ViewModifier {
                 }
             }
             .overlay {
-                shape
-                    .strokeBorder(
-                        appearance.usesTintedSurfaces
-                            ? appearance.separator(for: colorSchemeContrast)
-                            : Color(nsColor: .separatorColor).opacity(borderOpacity),
-                        lineWidth: colorSchemeContrast == .increased ? 1.25 : 1
-                    )
-                    .allowsHitTesting(false)
+                if !appearance.usesTintedSurfaces {
+                    shape
+                        .strokeBorder(
+                            Color(nsColor: .separatorColor).opacity(borderOpacity),
+                            lineWidth: colorSchemeContrast == .increased ? 1.25 : 1
+                        )
+                        .allowsHitTesting(false)
+                }
             }
     }
 }
 
 /// Raised surface for headers and action bars sitting above content.
 ///
-/// Under Standard this is deliberately *not* `.glassEffect`: a real Liquid Glass
-/// backdrop inside a scroll view resamples what's behind it every frame, which
-/// reads as scroll jank, so it takes the near-opaque `.thinMaterial` treatment
-/// the Drops feed cards use, which scrolls smoothly. Atomic Purple opts into the
-/// glass anyway — being see-through is the whole point of that style — and pays
-/// the resampling cost for it. If a list ever scrolls badly under the theme,
-/// `AppearanceRoundedSurface.prefersNativeGlass` is the one switch to reach for.
+/// Standard uses thin material. Twitch Purple adds glass behind the tint.
 private struct TahoeRaisedSurfaceModifier: ViewModifier {
     let cornerRadius: CGFloat
     @Environment(\.swiftMinerAppearance) private var appearance
@@ -556,14 +530,14 @@ private struct TahoeRaisedSurfaceModifier: ViewModifier {
                 )
             }
             .overlay {
-                shape
-                    .strokeBorder(
-                        appearance.usesTintedSurfaces
-                            ? appearance.separator(for: colorSchemeContrast)
-                            : Color(nsColor: .separatorColor).opacity(0.22),
-                        lineWidth: colorSchemeContrast == .increased ? 1.25 : 1
-                    )
-                    .allowsHitTesting(false)
+                if !appearance.usesTintedSurfaces {
+                    shape
+                        .strokeBorder(
+                            Color(nsColor: .separatorColor).opacity(0.22),
+                            lineWidth: colorSchemeContrast == .increased ? 1.25 : 1
+                        )
+                        .allowsHitTesting(false)
+                }
             }
     }
 }

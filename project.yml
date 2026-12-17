@@ -62,8 +62,8 @@ targets:
       base:
         PRODUCT_NAME: SwiftMinerSafariExtension
         PRODUCT_BUNDLE_IDENTIFIER: com.swiftminer.app.SafariQueryHash
-        MARKETING_VERSION: "1.46.8"
-        CURRENT_PROJECT_VERSION: "2026121700"
+        MARKETING_VERSION: "1.47"
+        CURRENT_PROJECT_VERSION: "2026121714"
         SWIFT_VERSION: "6.0"
         SWIFT_STRICT_CONCURRENCY: complete
         CODE_SIGN_STYLE: Automatic
@@ -129,6 +129,7 @@ targets:
       properties:
         CFBundleIconFile: SwiftMiner
         LSApplicationCategoryType: public.app-category.utilities
+        NSAppleEventsUsageDescription: SwiftMiner uses Mail to open an invitation draft for you to review, address and send.
         SFSafariWebExtensionConverterVersion: "27.0"
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
@@ -149,8 +150,8 @@ targets:
         SWIFT_STRICT_CONCURRENCY: complete
         PRODUCT_BUNDLE_IDENTIFIER: com.swiftminer.app
         MACOSX_DEPLOYMENT_TARGET: "14.0"
-        MARKETING_VERSION: "1.46.8"
-        CURRENT_PROJECT_VERSION: "2026121700"
+        MARKETING_VERSION: "1.47"
+        CURRENT_PROJECT_VERSION: "2026121714"
         INFOPLIST_KEY_CFBundleDisplayName: SwiftMiner
         INFOPLIST_KEY_CFBundleName: SwiftMiner
         CODE_SIGN_STYLE: Automatic
@@ -162,7 +163,7 @@ targets:
         LD_RUNPATH_SEARCH_PATHS:
           - "$(inherited)"
           - "@executable_path/../Frameworks"
-        SPARKLE_FEED_URL: https://johnwatso.github.io/SwiftMiner/appcast.xml
+        SPARKLE_FEED_URL: https://swiftminer.app/appcast.xml
         SPARKLE_PUBLIC_ED_KEY: "rxaJsfCpTKtpqRubSfkJwKnztT5S8RHsdAueuT+jKck="
       configs:
         Release:

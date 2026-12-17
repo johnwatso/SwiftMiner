@@ -986,6 +986,7 @@ struct MinerStreamOverridePresentation: Identifiable {
 }
 
 struct MinerSourceListRow: View {
+    @Environment(\.swiftMinerAppearance) private var appearance
     let miner: MinerManager.ManagedMiner
     let avatarURL: URL?
     let compact: Bool
@@ -1096,7 +1097,7 @@ struct MinerSourceListRow: View {
         .background {
             if isSelected {
                 RoundedRectangle(cornerRadius: TahoeMetrics.row, style: .continuous)
-                    .fill(Color.accentColor.opacity(0.16))
+                    .fill(appearance.accent.opacity(0.16))
             }
         }
         .contentShape(RoundedRectangle(cornerRadius: TahoeMetrics.row, style: .continuous))
@@ -1374,6 +1375,7 @@ struct EmptyMinersStateView: View {
 }
 
 struct RankedPriorityChip: View {
+    @Environment(\.swiftMinerAppearance) private var appearance
     let rank: Int
     let gameName: String
     let isGlobal: Bool
@@ -1386,7 +1388,7 @@ struct RankedPriorityChip: View {
                 .foregroundStyle(.white)
                 .frame(width: 15, height: 15)
                 .background(
-                    Circle().fill(isGlobal ? AnyShapeStyle(Color.gray.opacity(0.55)) : AnyShapeStyle(Color.accentColor))
+                    Circle().fill(isGlobal ? AnyShapeStyle(Color.gray.opacity(0.55)) : appearance.prominentFill)
                 )
 
             Text(gameName)
@@ -1408,7 +1410,7 @@ struct RankedPriorityChip: View {
         .padding(.vertical, 5)
         // Tahoe chips read as soft filled capsules; the outline is dropped so
         // a long list of them doesn't turn into a grid of boxes.
-        .background((isGlobal ? Color.gray.opacity(0.16) : Color.accentColor.opacity(0.16)), in: Capsule())
+        .background((isGlobal ? Color.gray.opacity(0.16) : appearance.accent.opacity(0.16)), in: Capsule())
         .contentShape(Capsule())
     }
 }

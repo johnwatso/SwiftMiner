@@ -1,3 +1,5 @@
+import AppKit
+import class SwiftUI.NSHostingController
 import XCTest
 @testable import SwiftMinerCore
 @testable import SwiftMiner
@@ -19,6 +21,43 @@ final class OnboardingPresentationTests: XCTestCase {
     }
 
     // MARK: - Tests
+
+    func testDetailToolbarStaysAnchoredAcrossSidebarChanges() async throws {
+        let manager = MinerManager(clientId: "test", tokenStore: TestTokenStore())
+        await manager.setup()
+        try manager.addAccount(Account(id: "111", username: "example", accessToken: "", refreshToken: "",
+                                       tokenExpiry: .distantPast, scopes: []))
+        let model = NavigationModel(clientId: "test", minerManager: manager)
+        let app = AppModel(clientId: "test", minerManager: manager)
+        let root = ContentView().environment(model).environment(app)
+        let window = NSWindow(contentViewController: NSHostingController(rootView: root))
+        window.isReleasedWhenClosed = false
+        window.setContentSize(NSSize(width: 960, height: 640))
+        window.alphaValue = 0
+        window.orderBack(nil)
+        defer { window.close() }
+
+        // Changes between one and two actions should resize the same native
+        // toolbar item from its leading edge, without removing it from the bar.
+        var original: NSToolbarItem?
+        var trailingEdge: CGFloat?
+        for page in [NavigationModel.SidebarItem.overview, .miners, .drops, .events, .overview, .drops] {
+            model.selectedItem = page
+            try await Task.sleep(for: .milliseconds(100))
+            window.contentView?.layoutSubtreeIfNeeded()
+            let item = try XCTUnwrap(window.toolbar?.items.last)
+            let view = try XCTUnwrap(item.view)
+            let frame = view.convert(view.bounds, to: nil)
+            XCTAssertGreaterThan(frame.width, 0)
+            if let original, let trailingEdge {
+                XCTAssertTrue(item === original, "Toolbar replaced on \(page.displayName)")
+                XCTAssertEqual(frame.maxX, trailingEdge, accuracy: 1, page.displayName)
+            } else {
+                original = item
+                trailingEdge = frame.maxX
+            }
+        }
+    }
 
     func testRefreshLeavesStoppedMinerStoppedAndPreservesSelection() async throws {
         let account = Account(id: "1", username: "test", accessToken: "token", refreshToken: "refresh",

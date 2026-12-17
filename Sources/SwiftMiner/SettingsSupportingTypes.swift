@@ -7,6 +7,7 @@ import SwiftMinerCore
 
 public enum AppearanceStyle: String, CaseIterable, Identifiable, Sendable {
     case standard
+    /// Keep the original identifier for saved preferences and settings backups.
     case atomicPurple
 
     public var id: String { rawValue }
@@ -14,7 +15,7 @@ public enum AppearanceStyle: String, CaseIterable, Identifiable, Sendable {
     public var title: String {
         switch self {
         case .standard: return "Standard"
-        case .atomicPurple: return "Atomic Purple"
+        case .atomicPurple: return "Twitch Purple"
         }
     }
 }

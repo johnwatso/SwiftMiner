@@ -786,8 +786,10 @@ final class WebDashboardSecurityTests: XCTestCase {
         XCTAssertTrue(html.contains("prefers-reduced-motion"))
         XCTAssertFalse(html.contains("Warming up SwiftMiner"))
         XCTAssertFalse(html.contains("loading-meter"))
-        XCTAssertFalse(WebDashboardAssets.appJS.contains("startLoadingCopy"))
-        XCTAssertFalse(WebDashboardAssets.routingJS.contains("behavior: 'smooth'"))
+        let script = WebDashboardAssets.appJS
+        XCTAssertFalse(script.contains("startLoadingCopy"))
+        XCTAssertTrue(script.contains("let ROUTE ="))
+        XCTAssertFalse(script.contains("behavior: 'smooth'"))
         XCTAssertTrue(html.contains("height: 100dvh"))
         XCTAssertTrue(html.contains("scrollbar-gutter: stable"))
     }

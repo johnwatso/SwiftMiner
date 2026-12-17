@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SwiftMiner 1.47 - Release Notes</title>
+  <meta name="description" content="SwiftMiner 1.47 introduces a new app icon, clearer Drops progress, faster Twitch recovery and host approval for dashboard invitations.">
+  <link rel="canonical" href="https://swiftminer.app/release-notes/1.47.html">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <style>
+    :root { color-scheme: light dark; }
+    body { margin: 0; padding: 32px 20px 48px; font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #f4f6f8; color: #0f1720; }
+    main { max-width: 760px; margin: 0 auto; padding: 28px; border-radius: 22px; background: rgba(255, 255, 255, .86); box-shadow: 0 20px 60px rgba(15, 23, 32, .10); border: 1px solid rgba(82, 96, 109, .12); }
+    h1 { margin: 0 0 6px; font-size: 30px; line-height: 1.15; }
+    .meta { color: #52606d; font-size: 14px; }
+    .intro { margin: 0 0 24px; color: #384454; }
+    section { margin: 18px 0 0; padding: 18px 18px 14px; border: 1px solid rgba(82, 96, 109, .18); border-radius: 16px; border-left: 5px solid #7b4bd9; background: rgba(255, 255, 255, .42); }
+    h2 { margin: 0 0 4px; color: #7b4bd9; font-size: 18px; }
+    ul { margin: 12px 0 0; padding-left: 22px; }
+    li { margin: 0 0 8px; }
+    @media (prefers-color-scheme: dark) { body { background: #0b1015; color: #edf2f7; } main { background: rgba(15, 23, 32, .88); border-color: rgba(159, 176, 194, .14); } .meta { color: #9fb0c2; } .intro { color: #c8d3df; } section { border-color: rgba(159, 176, 194, .18); background: rgba(255, 255, 255, .04); } }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>SwiftMiner 1.47</h1>
+    <p class="meta">Version 1.47 &middot; Build 2026121714 &middot; Updated 17 December 2026</p>
+    <p class="intro">SwiftMiner 1.47 introduces a new app icon, shows each miner’s Drops progress, retries interrupted campaign scans sooner and lets hosts approve dashboard access requests.</p>
+
+    <section>
+      <h2>🐝 Bug fixes</h2>
+      <ul>
+        <li>Claiming one reward no longer hides an unfinished campaign from Active. Games that still need account linking now stay in Prioritised.</li>
+        <li>When several reward tiers share a name, claiming one no longer marks the others as complete. If Twitch’s reply goes missing, SwiftMiner checks your inventory to confirm the claim, even after a restart.</li>
+        <li>After five minutes without progress, SwiftMiner checks Twitch inventory again. Minutes earned earlier or on another campaign no longer hide a stalled stream.</li>
+        <li>Stopping all miners now cancels any still waiting to start. Restarting miners respects each account’s choice to follow shared priorities.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>🎁 Drops and Campaign Progress</h2>
+      <ul>
+        <li>Each game card shows progress and completed rewards by miner. Select the completion count to see all miners. Finished campaigns take up less space, and reward times now use hours and minutes.</li>
+        <li>Coloured filters show how many campaigns match your search and selected miner, even when a filter is off. A campaign can appear in both Active and Prioritised, but All counts it once.</li>
+        <li>A TV icon pulses in your theme colour while Drops loads. Use Refresh in the toolbar to update campaigns and inventory without leaving the list. When all filters are off, a hint explains how to show campaigns again.</li>
+        <li>Miners skip streams confirmed offline. Stream Override picks up new campaigns without switching away from your chosen streamer.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>🩺 Twitch Recovery and Account History</h2>
+      <ul>
+        <li>If Twitch rejects a campaign scan, the miner keeps running and retries as soon as the host’s session renews. Overview, Miners and the status bar show how long the check has been running or when it will retry.</li>
+        <li>Reconnecting preserves reward history, nicknames, Discord links and the host selection. You can retry a failed account load or removal without reopening SwiftMiner.</li>
+        <li>SwiftMiner warns you if Keychain can’t save a change. Interrupted transfers resume without overwriting newer sign-ins, and SwiftMiner checks every account before offering to delete the backup.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>🌐 Web Dashboard and Invitations</h2>
+      <ul>
+        <li>Hosts can open a formatted invitation in Apple Mail from Set Up Remotely or copy a link from Requests in the dashboard. Each link works once and expires after 30 minutes.</li>
+        <li>Hosts review their friend’s Twitch name in Requests before approving the connection. Friends enter their own code on Twitch. <a href="https://swiftminer.app/help/invited-to-swiftminer/">How invitations work</a></li>
+        <li>Hosts can switch miners in the sidebar. Friends see their own miner’s progress and next reward on desktop and phone. Exclusions stay with the correct miner.</li>
+        <li>The pickaxe animation appears only on slower loads. You can retry interrupted setup, refreshes and sign-out.</li>
+        <li>Host sign-in credentials stay out of web page scripts. The Safari extension accepts query updates only during a check started in SwiftMiner.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>✨ Appearance and Miner Controls</h2>
+      <ul>
+        <li>SwiftMiner’s new app icon features a silver pickaxe over an amethyst. You’ll see it in the Dock, in Safari and on the web dashboard.</li>
+        <li>Atomic Purple is now called Twitch Purple. The theme follows macOS from lavender in light mode to deep violet in dark mode. Your selection carries over, including when you restore a backup.</li>
+        <li>In narrow windows, a picker replaces the miner list and filters wrap onto another row. Command-1 through Command-4 switch between the four main views.</li>
+        <li>Refreshing Overview updates campaigns and inventory without restarting miners. To restart them, choose Restart All Miners from the Miner Actions menu and confirm.</li>
+        <li>Selected Activity Log filters match the colours of their entries. Clearing the log asks for confirmation before removing every miner’s history, including hidden and archived entries.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>🔔 SwiftBot and Discord</h2>
+      <ul>
+        <li>Integrations in Settings now shows SwiftBot’s connection status. Select SwiftBot to manage pairing. Linking Discord preserves existing account ownership.</li>
+        <li>SwiftMiner retries notifications it couldn’t save. Turning off Discord integration pauses queued deliveries.</li>
+      </ul>
+    </section>
+
+    <p class="meta"><a href="./index.html">All release notes</a></p>
+  </main>
+</body>
+</html>

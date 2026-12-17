@@ -105,7 +105,7 @@ final class SettingsBackupTests: XCTestCase {
 
         XCTAssertEqual(
             Settings.appStorageStore.string(forKey: "appearanceStyle"),
-            AppearanceStyle.atomicPurple.rawValue
+            "atomicPurple"
         )
 
         Settings.appStorageStore.set("unknown-style", forKey: "appearanceStyle")
@@ -130,7 +130,7 @@ final class SettingsBackupTests: XCTestCase {
         XCTAssertEqual(settings.appearanceStyle, .atomicPurple)
     }
 
-    func testCombinedAtomicPurpleBackupMigratesToTheAtomicPurpleStyle() throws {
+    func testCombinedAtomicPurpleBackupRestoresTwitchPurple() throws {
         settings.appearanceStyle = .standard
         let data = try settings.exportBackupData()
         var payload = try XCTUnwrap(
@@ -143,6 +143,7 @@ final class SettingsBackupTests: XCTestCase {
         try settings.importBackupData(older)
 
         XCTAssertEqual(settings.appearanceStyle, .atomicPurple)
+        XCTAssertEqual(settings.appearanceStyle.title, "Twitch Purple")
     }
 
     func testBackupRoundTripRestoresTheMinerArrangement() throws {

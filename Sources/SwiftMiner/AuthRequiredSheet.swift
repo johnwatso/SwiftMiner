@@ -85,6 +85,8 @@ struct AuthRequiredSheet: View {
     @State private var loginService = MinerLoginService()
     @State private var browserLoginService = OperatorBrowserLoginService()
     @State private var successDismissTask: Task<Void, Never>?
+    @State private var invitationTask: Task<Void, Never>?
+    @State private var invitationError: String?
     @State private var copiedCode = false
     @State private var connectedAvatarURL: URL?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -239,7 +241,7 @@ struct AuthRequiredSheet: View {
         case .localOverview:
             return "You'll approve the account in Twitch, and this Mac will run its miner."
         case .friendOverview:
-            return "Create a one-time invitation in your Web Dashboard, then approve your friend’s Twitch name."
+            return "Invite a friend, then approve their Twitch name in your Web Dashboard."
         case .authentication:
             return reconnectingMinerId == nil
                 ? "Approve SwiftMiner in Twitch to finish adding the account."
@@ -274,7 +276,7 @@ struct AuthRequiredSheet: View {
             steps: [
                 ("Sign in on Twitch", "The Twitch website opens inside a browser owned by SwiftMiner. Your password and two-factor prompts go directly to Twitch."),
                 ("Verify the full session", "SwiftMiner checks the campaign dashboard and inventory before it saves the account."),
-                ("Add remote miners normally", "Friends can still use the WebUI or SwiftBot device-code flow. Their progress, inventory and claims remain their own.")
+                ("Invite friends", "Friends can request access through your Web Dashboard. Their progress, inventory and claims remain their own.")
             ],
             note: "This first account becomes the Host. Its complete campaign catalogue helps newer TV-session miners discover every available campaign."
         )
@@ -345,7 +347,7 @@ struct AuthRequiredSheet: View {
             SheetSelectionRow(
                 symbol: "globe",
                 title: "Set Up Remotely",
-                detail: "Review account requests in the Web Dashboard."
+                detail: "Invite a friend by email or copy a link in the Web Dashboard."
             ) {
                 stage = .friendOverview
             }
@@ -355,7 +357,7 @@ struct AuthRequiredSheet: View {
     private var dashboardAddress: URL? {
         guard settings.webDashboardEnabled, settings.webDashboardOAuthConfigured,
               let url = Settings.normalizedWebDashboardURL(from: settings.webDashboardBaseURL),
-              url.scheme == "https" else { return nil }
+              url.scheme == "https", url.user == nil, url.password == nil else { return nil }
         return url
     }
 
@@ -373,9 +375,47 @@ struct AuthRequiredSheet: View {
     private var friendSetupOverview: some View {
         stepList(steps: [
             ("Confirm your dashboard address", dashboardAddress?.absoluteString ?? "Enable the Web Dashboard and Twitch sign-in in Web settings, then set a public HTTPS address."),
-            ("Create an invitation", "In Requests, choose Create invite and Copy link. Send it privately to one friend. It expires in 30 minutes."),
-            ("Review their request", "Sign in as the host and approve their Twitch name. They finish on their own device.")
+            ("Invite one friend", "Open a draft in Apple Mail or copy a link from Requests in the dashboard. The link works once and expires in 30 minutes."),
+            ("Review their request", "In Requests, check their Twitch name before approving. They finish on their own device.")
         ], note: "Never send an activation code. Your friend enters their own code on Twitch.")
+        .onDisappear {
+            invitationTask?.cancel()
+            invitationTask = nil
+            invitationError = nil
+        }
+        .alert("Couldn’t Open Invitation", isPresented: Binding(
+            get: { invitationError != nil },
+            set: { if !$0 { invitationError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(invitationError ?? "")
+        }
+    }
+
+    private func emailInvitation() {
+        guard invitationTask == nil, let address = dashboardAddress else { return }
+        guard let dashboard = navigation.webDashboardRoutes else {
+            invitationError = "The Web Dashboard isn’t running. Check Web settings and restart SwiftMiner."
+            return
+        }
+        invitationTask = Task { @MainActor in
+            defer { invitationTask = nil }
+            do {
+                try await MailInvitationComposer.prepare()
+                guard !Task.isCancelled, dashboardAddress == address else { return }
+                let link = try await dashboard.createHostInvitation(for: address)
+                guard !Task.isCancelled else { return }
+                let host = navigation.minerManager.miners.first(where: \.isOperator)
+                try MailInvitationComposer.composeDraft(InvitationEmailBody(username: host?.username, invitationURL: link))
+            } catch let failure as MailInvitationComposer.Failure {
+                invitationError = failure.message
+            } catch WebDashboardRoutes.InvitationError.limitReached {
+                invitationError = "Too many unused invitations. Try again later."
+            } catch {
+                invitationError = "Check your HTTPS dashboard address and Twitch sign-in settings, then restart SwiftMiner."
+            }
+        }
     }
 
     private func stepList(steps: [(String, String)], note: String) -> some View {
@@ -589,6 +629,12 @@ struct AuthRequiredSheet: View {
                 }
                     .keyboardShortcut(.cancelAction)
                 Spacer()
+                if stage == .friendOverview, dashboardAddress != nil {
+                    Button(action: emailInvitation) {
+                        Label(invitationTask == nil ? "Email Invitation…" : "Opening Mail…", systemImage: "envelope")
+                    }
+                    .disabled(invitationTask != nil)
+                }
                 Button(continueTitle, action: continueAction)
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)

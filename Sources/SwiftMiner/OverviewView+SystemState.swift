@@ -443,24 +443,9 @@ extension OverviewView {
     }
 
     func refreshSummary() async {
-        isRefreshing = true
         if overviewCampaigns.isEmpty && !navigation.minerManager.dataCoordinator.lastKnownAllCampaigns.isEmpty {
             setOverviewCampaigns(navigation.minerManager.dataCoordinator.lastKnownAllCampaigns)
         }
-        applyOverviewCampaigns(await navigation.minerManager.dataCoordinator.allCampaigns())
-        isRefreshing = false
-    }
-
-    func refreshFromOverview(restart: Bool = false) async {
-        isRefreshing = true
-        defer { isRefreshing = false }
-
-        if restart {
-            await navigation.restartMinersAndRefreshOverviewData()
-        } else {
-            await navigation.refreshOverviewData()
-        }
-
         applyOverviewCampaigns(await navigation.minerManager.dataCoordinator.allCampaigns())
     }
 

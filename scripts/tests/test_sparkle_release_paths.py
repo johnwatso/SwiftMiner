@@ -117,6 +117,24 @@ class SparkleReleaseTests(unittest.TestCase):
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, key):
                 verify.check_plist({**self.info, key: ""}, "1.2.3", "2026121310")
 
+    def test_only_the_published_1468_archive_uses_the_github_redirect(self):
+        path = self.root / "test.zip"
+        for version, build in (("1.46.8", "2026121310"), ("1.47", "2026121710")):
+            info = dict(self.info, CFBundleShortVersionString=version, CFBundleVersion=build,
+                        SUFeedURL=verify.LEGACY_FEED_URL)
+            with self.assertRaisesRegex(ValueError, "SUFeedURL"):
+                verify.check_plist(info, version, build)
+            with ZipFile(path, "w") as archive:
+                archive.writestr("SwiftMiner.app/Contents/Info.plist", plistlib.dumps(info))
+            self.feed.write_text(FEED.replace("1.2.3", version).replace("2026121310", build)
+                                 .replace('length="42"', f'length="{path.stat().st_size}"'))
+            with patch.object(subprocess, "run"):
+                if version == "1.46.8":
+                    verify.verify_archive(verify.latest(self.feed), path)
+                else:
+                    with self.assertRaisesRegex(ValueError, "SUFeedURL"):
+                        verify.verify_archive(verify.latest(self.feed), path)
+
     def test_archive_checks_size_signature_result_and_released_build(self):
         path = self.root / "test.zip"
         with ZipFile(path, "w") as archive:

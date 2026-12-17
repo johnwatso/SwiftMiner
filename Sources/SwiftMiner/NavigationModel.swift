@@ -392,6 +392,7 @@ public final class NavigationModel {
         // configured; otherwise the server is byte-for-byte as before.
         var webPrefixes: [String] = []
         var webExact: Set<String> = []
+        var dashboard: WebDashboardRoutes?
         // Refresh SwiftBot's public hostname (for Discord SSO) before building
         // the config; fall back to the cached value if SwiftBot is unreachable.
         if Settings.shared.webDashboardEnabled, Settings.shared.swiftBotEnabled {
@@ -447,6 +448,7 @@ public final class NavigationModel {
                 }
             )
             await webRoutes.configure(router)
+            dashboard = webRoutes
             webPrefixes = WebDashboardConfig.publicPrefixes
             webExact = WebDashboardConfig.publicExactPaths
             logEvent(message: "Web dashboard enabled at \(webConfig.normalisedBase ?? "local-only")", level: .info)
@@ -462,6 +464,7 @@ public final class NavigationModel {
         do {
             try await server.start()
             httpAPIServer = server
+            webDashboardRoutes = dashboard
             logEvent(message: "API server listening on port \(port)", level: .info)
             autoRegisterWebDashboardHostnameIfNeeded()
             if Settings.shared.webDashboardConfigured {
@@ -835,6 +838,7 @@ public final class NavigationModel {
     }
     private let activityLogStore: ActivityLogStore
     private var httpAPIServer: HTTPAPIServer?
+    private(set) var webDashboardRoutes: WebDashboardRoutes?
     private var onboardingSetupTask: Task<Void, Never>?
     @ObservationIgnored private var dropsPreloadTask: Task<Void, Never>?
     @ObservationIgnored private var dropsBackgroundRefreshTask: Task<Void, Never>?

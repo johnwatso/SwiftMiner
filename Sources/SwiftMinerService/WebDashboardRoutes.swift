@@ -1036,24 +1036,37 @@ public actor WebDashboardRoutes {
         }
     }
 
-    /// Share only the configured HTTPS origin, even when the host is signed in locally.
     private func createInvitation(for session: WebSessionRecord) async -> HTTPResponse {
         guard await isOperatorSession(session) else {
             return .error(code: "host_only", message: "Only the host can create invitations.", statusCode: 403)
         }
-        guard config.useSecureCookies, let base = config.baseURL, let host = base.host,
-              await currentTwitchCredentials() != nil, let access = await apiRoutes.webAccess else { return .notFound }
-        guard let code = await access.createInvitation() else {
+        guard let base = config.baseURL else { return .notFound }
+        do {
+            let url = try await createHostInvitation(for: base)
+            return .json(["inviteURL": url.absoluteString])
+        } catch {
+            guard error == .limitReached else { return .notFound }
             return .error(code: "invite_limit", message: "Too many unused invitations. Try again later.", statusCode: 429)
         }
+    }
+
+    public enum InvitationError: Error { case unavailable, limitReached }
+
+    /// Used by the host Mac and the authenticated operator route above. The address
+    /// shown in Settings must still match the dashboard running on this Mac.
+    public func createHostInvitation(for address: URL) async throws(InvitationError) -> URL {
+        guard config.useSecureCookies, let base = config.baseURL, base == address,
+              let host = base.host, !host.isEmpty, await currentTwitchCredentials() != nil,
+              let access = await apiRoutes.webAccess else { throw .unavailable }
+        guard let code = await access.createInvitation() else { throw .limitReached }
         var origin = URLComponents()
         origin.scheme = "https"
         origin.host = host
         origin.port = base.port
         origin.path = WebDashboardConfig.invitePath
         origin.queryItems = [URLQueryItem(name: "code", value: code)]
-        guard let url = origin.url else { return .badRequest }
-        return .json(["inviteURL": url.absoluteString])
+        guard let url = origin.url else { throw .unavailable }
+        return url
     }
 
     private func handleSessionInfo(_ s: WebSessionRecord) async -> HTTPResponse {

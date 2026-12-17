@@ -5,7 +5,7 @@ import XCTest
 /// If these are missing (e.g. stripped by xcodegen because they aren't in project.yml
 /// info.properties), auto-updates silently break.
 final class SparkleConfigTests: XCTestCase {
-    private let expectedFeedURL = "https://johnwatso.github.io/SwiftMiner/appcast.xml"
+    private let expectedFeedURL = "https://swiftminer.app/appcast.xml"
     private let expectedPublicKey = "rxaJsfCpTKtpqRubSfkJwKnztT5S8RHsdAueuT+jKck="
     private let previousPublicKey = "4Aht0ilQOmLxGQMnSwGNJvtZ0VKH7lZoV4Raag6eEN8="
     private var testBundle: Bundle { Bundle(for: Self.self) }

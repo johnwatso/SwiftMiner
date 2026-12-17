@@ -158,6 +158,7 @@ struct MinerOperatorPresentation {
 }
 
 struct MinerOperatorHeader: View {
+    @Environment(\.swiftMinerAppearance) private var appearance
     let miner: MinerManager.ManagedMiner
     let health: MinerHealthSnapshot
     let recoveringSession: Bool
@@ -215,7 +216,7 @@ struct MinerOperatorHeader: View {
 
     private var initialAvatar: some View {
         Circle()
-            .fill(Color.accentColor)
+            .fill(appearance.prominentFill)
             .overlay {
                 Text(initial)
                     .font(.title2.weight(.semibold))
@@ -329,6 +330,7 @@ struct MinerOperatorHeader: View {
 /// updating on their own; the Overview derives an equivalent date from its
 /// average (`now - average`) instead of duplicating the formatting.
 struct MinerStatusCluster: View {
+    @Environment(\.swiftMinerAppearance) private var appearance
     var uptimeStart: Date?
     var lastPollAt: Date?
     var healthTitle: String
@@ -415,10 +417,14 @@ struct MinerStatusCluster: View {
             }
         }
         .frame(height: showsLabels ? 44 : 34)
-        .background(
-            .background.secondary,
-            in: RoundedRectangle(cornerRadius: TahoeMetrics.nested, style: .continuous)
-        )
+        .background {
+            let shape = RoundedRectangle(cornerRadius: TahoeMetrics.nested, style: .continuous)
+            if appearance.usesTintedSurfaces {
+                shape.fill(appearance.surface(.secondary, opaque: true))
+            } else {
+                shape.fill(.background.secondary)
+            }
+        }
         .overlay {
             RoundedRectangle(cornerRadius: TahoeMetrics.nested, style: .continuous)
                 .strokeBorder(.separator.opacity(0.22), lineWidth: 1)
@@ -653,6 +659,7 @@ private struct RelativeDurationText: View {
 }
 
 struct MinerMiningSequenceView: View {
+    @Environment(\.swiftMinerAppearance) private var appearance
     let miner: MinerManager.ManagedMiner
     let presentation: MinerOperatorPresentation
     let channelName: String?
@@ -681,7 +688,7 @@ struct MinerMiningSequenceView: View {
             }
         }
         .padding(18)
-        .tahoeCard(tint: Color.accentColor.opacity(0.05))
+        .tahoeCard(tint: appearance.accent.opacity(0.05))
         .accessibilityElement(children: .contain)
     }
 
@@ -714,6 +721,7 @@ struct MinerMiningSequenceView: View {
                             Text("\(progress.currentMinutes) / \(progress.requiredMinutes) minutes watched")
                             Spacer(minLength: 8)
                             Text("\(progress.percent)%")
+                                .foregroundStyle(appearance.usesTintedSurfaces ? appearance.accent : Color.primary)
                                 .fontWeight(.semibold)
                         }
                         .font(.caption)
@@ -845,6 +853,7 @@ struct CampaignArtworkThumbnail: View {
 }
 
 struct MinerCampaignQueueRow: View {
+    @Environment(\.swiftMinerAppearance) private var appearance
     let entry: MinerCampaignQueueEntry
     let compact: Bool
 
@@ -956,7 +965,7 @@ struct MinerCampaignQueueRow: View {
                     Text("\(progress.currentMinutes) / \(progress.requiredMinutes) min")
                     Spacer(minLength: 8)
                     Text("\(progress.percent)%")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(appearance.usesTintedSurfaces ? appearance.accent : Color.secondary)
                 }
                 .font(.caption.monospacedDigit())
                 AnimatedLinearProgressView(value: progress.fraction, tint: .green)

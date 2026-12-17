@@ -7,6 +7,12 @@ import UniformTypeIdentifiers
 struct ContentView: View {
     @Environment(NavigationModel.self) var navigation
     private var settings: Settings { .shared }
+    @State private var confirmsRestart = false
+    @State private var confirmsClear = false
+    @State private var isRestarting = false
+    @State private var refreshingMinerID: String?
+
+    private var page: NavigationModel.SidebarItem { navigation.selectedItem ?? .overview }
 
     var body: some View {
         @Bindable var nav = navigation
@@ -75,7 +81,7 @@ struct ContentView: View {
             LiquidGlassBackdrop()
 
             detailView
-                .id(navigation.selectedItem ?? .overview)
+                .id(page)
         }
         .tahoeSoftTopScrollEdge()
         // Applied to the container rather than to `detailView`, so the bar is
@@ -88,7 +94,106 @@ struct ContentView: View {
                 GlobalStatusBar()
             }
         }
-        .animation(nil, value: navigation.selectedItem)
+        // The native toolbar item must outlive the detail page. Inserting a new
+        // item with each tab makes AppKit slide the actions into the title bar.
+        .navigationTitle(page == .overview ? "" : page.displayName)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                toolbarActions
+            }
+        }
+        .animation(nil, value: page)
+        .sheet(isPresented: $confirmsRestart) {
+            MinerActionConfirmation(
+                title: "Restart all miners?",
+                message: "This interrupts active streams and starts all miners, including stopped miners.",
+                actionTitle: "Restart All Miners"
+            ) {
+                isRestarting = true
+                Task {
+                    defer { isRestarting = false }
+                    await navigation.restartMinersAndRefreshOverviewData()
+                    NotificationCenter.default.post(name: .dropsCampaignsDidUpdate, object: navigation.minerManager.dataCoordinator)
+                }
+            }
+        }
+        .sheet(isPresented: $confirmsClear) {
+            MinerActionConfirmation(
+                title: "Clear all activity?",
+                message: "This permanently deletes activity for every miner, including archived logs and entries hidden by filters.",
+                actionTitle: "Clear All Activity",
+                destructive: true,
+                confirm: navigation.clearEvents
+            )
+        }
+    }
+
+    private var toolbarActions: some View {
+        HStack(spacing: 8) {
+            if page == .events {
+                Button {
+                    LogExporter.beginExport(navigation: navigation)
+                } label: {
+                    Label("Export Logs", systemImage: "square.and.arrow.up")
+                }
+                .help("Export logs for a GitHub issue")
+
+                Button {
+                    confirmsClear = true
+                } label: {
+                    Label("Clear All Activity…", systemImage: "trash")
+                }
+                .help("Clear all activity, including archived logs…")
+                .disabled(navigation.events.isEmpty)
+            } else {
+                let busy = isRestarting || navigation.isDropsBackgroundRefreshRunning
+                let hasAccounts = !navigation.minerManager.miners.isEmpty
+                if page == .overview && hasAccounts {
+                    Menu {
+                        Button("Restart All Miners…") { confirmsRestart = true }
+                    } label: {
+                        Label("Miner Actions", systemImage: "ellipsis.circle")
+                    }
+                    .disabled(busy)
+                    .help("Miner actions")
+                }
+
+                // Keep Refresh on the trailing edge even when Miner Actions is visible.
+                let miner = page == .miners ? navigation.selectedWorkspaceMiner : nil
+                let single = page == .miners
+                Button {
+                    if single {
+                        if let miner { refreshMiner(miner) }
+                    } else {
+                        navigation.refreshDropsInBackground(force: true)
+                    }
+                } label: {
+                    CampaignRefreshLabel(
+                        title: single ? "Refresh Miner" : "Refresh Campaigns",
+                        isRefreshing: single ? refreshingMinerID != nil && refreshingMinerID == miner?.id : busy
+                    )
+                }
+                .help(single
+                    ? (miner?.isRunning == true
+                        ? "Refresh this miner's Twitch campaigns and inventory"
+                        : "Start this miner before refreshing its Twitch campaigns and inventory")
+                    : "Refresh campaigns and inventory without restarting miners")
+                .disabled(single ? miner?.isRunning != true || refreshingMinerID != nil : !hasAccounts || busy)
+            }
+        }
+        .labelStyle(.iconOnly)
+        .fixedSize()
+        .transaction(value: page) { $0.disablesAnimations = true }
+    }
+
+    private func refreshMiner(_ miner: MinerManager.ManagedMiner) {
+        guard miner.isRunning, refreshingMinerID == nil else { return }
+        refreshingMinerID = miner.id
+        Task {
+            defer { refreshingMinerID = nil }
+            await navigation.minerManager.forceRefreshMiner(minerId: miner.id)
+            await navigation.minerManager.dataCoordinator.refreshMiner(minerId: miner.id)
+        }
     }
 
     /// Whether the bottom status bar belongs on screen right now.
@@ -109,7 +214,7 @@ struct ContentView: View {
             OverviewView()
 
         case .miners:
-            MinersOverviewView()
+            MinersOverviewView(refreshingMinerID: refreshingMinerID)
 
         case .drops:
             DropsListView()
@@ -274,8 +379,6 @@ struct OverviewView: View {
     /// the feed, the activity section, and artwork resolution all read it, and each read
     /// used to re-run a locale comparison against every exclusion.
     @State var visibleCampaigns: [CampaignViewData] = []
-    @State var isRefreshing = false
-    @State private var confirmsRestart = false
     @State var isShowingGameManagement = false
     @State var customArtworkImportGame: Game?
     @State var isShowingArtworkImporter = false
@@ -309,47 +412,12 @@ struct OverviewView: View {
             .padding(.top, 12)
             .padding(.bottom, 24)
         }
-        // Blank rather than "Overview": `pageHeader` is the page's title now, and
-        // the navigation title renders in the same toolbar row right above it,
-        // which read as the word twice. The other tabs keep theirs — they have
-        // no page header of their own.
-        .navigationTitle("")
         .onReceive(NotificationCenter.default.publisher(for: .dropsCampaignsDidUpdate)) { _ in
             // Miner registration makes the per-account disk caches available after
             // Overview's first task may already have returned empty. Drops listens to
             // this same event; keep Overview on the same source-of-truth timeline.
             Task { @MainActor in
                 applyOverviewCampaigns(await navigation.minerManager.dataCoordinator.allCampaigns())
-            }
-        }
-        .toolbar {
-            if !displayedMiners.isEmpty {
-                ToolbarItemGroup(placement: .primaryAction) {
-                    Button {
-                        Task { await refreshFromOverview() }
-                    } label: {
-                        CampaignRefreshLabel(title: "Refresh Campaigns", isRefreshing: isRefreshing)
-                    }
-                    .help("Refresh campaigns and inventory without restarting miners")
-                    .disabled(isRefreshing)
-
-                    Menu {
-                        Button("Restart All Miners…") { confirmsRestart = true }
-                    } label: {
-                        Label("Miner Actions", systemImage: "ellipsis.circle")
-                    }
-                    .disabled(isRefreshing)
-                    .help("Miner actions")
-                }
-            }
-        }
-        .sheet(isPresented: $confirmsRestart) {
-            MinerActionConfirmation(
-                title: "Restart all miners?",
-                message: "This interrupts active streams and starts all miners, including stopped miners.",
-                actionTitle: "Restart All Miners"
-            ) {
-                Task { await refreshFromOverview(restart: true) }
             }
         }
         .task { await refreshSummary() }

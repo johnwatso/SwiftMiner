@@ -56,9 +56,7 @@ struct SidebarView: View {
             selectionHighlightNamespace: selectionHighlightNamespace,
             attentionCount: attention
         ) {
-            withAnimation(.easeInOut(duration: 0.18)) {
-                navigation.selectedItem = item.id
-            }
+            navigation.selectedItem = item.id
         }
     }
 
@@ -73,6 +71,7 @@ struct SidebarView: View {
 
                 Spacer(minLength: 0)
             }
+            .animation(.easeInOut(duration: 0.18), value: currentSelection)
             .padding(.horizontal, 8)
             .padding(.top, 10)
             .coordinateSpace(name: Self.dragCoordinateSpace)
@@ -98,9 +97,7 @@ struct SidebarView: View {
             return
         }
         guard navigation.selectedItem != target.id else { return }
-        withAnimation(.easeInOut(duration: 0.18)) {
-            navigation.selectedItem = target.id
-        }
+        navigation.selectedItem = target.id
     }
 }
 
@@ -122,6 +119,7 @@ fileprivate struct SidebarItemSpec: Identifiable {
 }
 
 private struct SidebarRow: View {
+    @Environment(\.swiftMinerAppearance) private var appearance
     let item: SidebarItemSpec
     let isSelected: Bool
     let selectionHighlightNamespace: Namespace.ID
@@ -150,7 +148,7 @@ private struct SidebarRow: View {
                         .background(Color.orange, in: Capsule())
                 }
             }
-            .foregroundStyle(.primary)
+            .foregroundStyle(isSelected && appearance.usesTintedSurfaces ? Color.white : Color.primary)
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
             .background {
@@ -177,14 +175,22 @@ private struct SidebarRow: View {
 }
 
 private struct SidebarSelectionHighlight: View {
+    @Environment(\.swiftMinerAppearance) private var appearance
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.controlActiveState) private var controlActiveState
 
     var body: some View {
-        AppearanceRoundedSurface(
-            role: .selected,
-            cornerRadius: 11,
-            material: controlActiveState == .active ? .ultraThinMaterial : .bar
-        )
+        if appearance.usesTintedSurfaces {
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .fill(appearance.prominentFill)
+                .strokeBorder(Color.primary.opacity(contrast == .increased ? 0.65 : 0), lineWidth: 1.25)
+        } else {
+            AppearanceRoundedSurface(
+                role: .selected,
+                cornerRadius: 11,
+                material: controlActiveState == .active ? .ultraThinMaterial : .bar
+            )
+        }
     }
 }
 

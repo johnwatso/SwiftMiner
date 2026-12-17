@@ -2,6 +2,23 @@ import SwiftUI
 import SwiftMinerCore
 import SwiftMinerService
 
+extension NavigationModel {
+    var workspaceMiners: [MinerManager.ManagedMiner] {
+        #if DEBUG
+        if MarketingScreenshotFixture.isEnabled {
+            return MarketingScreenshotFixture.miners(from: minerManager.miners)
+        }
+        #endif
+        return Settings.shared.orderedMiners(minerManager.miners)
+    }
+
+    var selectedWorkspaceMiner: MinerManager.ManagedMiner? {
+        let miners = workspaceMiners
+        guard let selectedId = selectedMinerId else { return miners.first }
+        return miners.first { $0.id == selectedId } ?? miners.first
+    }
+}
+
 /// Execution layer overview - scalable multi-miner workspace.
 struct MinersOverviewView: View {
     @Environment(NavigationModel.self) private var navigation
@@ -16,26 +33,14 @@ struct MinersOverviewView: View {
     @State private var linkNotice: LinkNotice?
     @State private var nicknameEditor: MinerNicknameEditorPresentation?
     @State private var streamOverrideEditor: MinerStreamOverridePresentation?
-    @State private var refreshingMinerID: String?
+    var refreshingMinerID: String? = nil
+    private var miners: [MinerManager.ManagedMiner] { navigation.workspaceMiners }
+    private var selectedMiner: MinerManager.ManagedMiner? { navigation.selectedWorkspaceMiner }
     @State private var compactQueue = true
     @State private var reminderDMStates: [String: ReminderDMSendState] = [:]
     /// When each pending item's reminder was last delivered over Discord,
     /// keyed by `PendingItem.id`. Rebuilt per selected miner.
     @State private var reminderDeliveries: [String: Date] = [:]
-
-    private var miners: [MinerManager.ManagedMiner] {
-        #if DEBUG
-        if MarketingScreenshotFixture.isEnabled {
-            return MarketingScreenshotFixture.miners(from: navigation.minerManager.miners)
-        }
-        #endif
-        return Settings.shared.orderedMiners(navigation.minerManager.miners)
-    }
-
-    private var selectedMiner: MinerManager.ManagedMiner? {
-        guard let selectedId = navigation.selectedMinerId else { return miners.first }
-        return miners.first { $0.id == selectedId } ?? miners.first
-    }
 
     private var hasMultipleMiners: Bool {
         Self.shouldShowGlobalPriorityToggle(minerCount: miners.count)
@@ -85,23 +90,9 @@ struct MinersOverviewView: View {
                 selectedMinerPane
             }
         }
-        .navigationTitle("Miners")
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    guard let miner = selectedMiner else { return }
-                    refreshMiner(miner)
-                } label: {
-                    CampaignRefreshLabel(
-                        title: "Refresh",
-                        isRefreshing: refreshingMinerID != nil && refreshingMinerID == selectedMiner?.id
-                    )
-                }
-                .help(selectedMiner?.isRunning == true
-                    ? "Refresh this miner's Twitch campaigns and inventory"
-                    : "Start this miner before refreshing its Twitch campaigns and inventory")
-                .disabled(selectedMiner?.isRunning != true || refreshingMinerID != nil)
-            }
+        .onChange(of: refreshingMinerID) { previous, current in
+            guard current == nil, let previous, previous == selectedMiner?.id else { return }
+            Task { await refreshSelectedActivitySummary(for: previous) }
         }
         .task {
             syncSelection()
@@ -384,21 +375,6 @@ struct MinersOverviewView: View {
                 prioritiseFollowedStreamers: settings.prioritiseFollowedStreamers,
                 failoverStreamers: settings.gameFailoverStreamers
             )
-            await refreshSelectedActivitySummary(for: miner.id)
-        }
-    }
-
-    /// Refreshes only the selected miner. This leaves every other miner's
-    /// engine, channel and Twitch request budget untouched.
-    private func refreshMiner(_ miner: MinerManager.ManagedMiner) {
-        guard miner.isRunning, refreshingMinerID == nil else { return }
-
-        refreshingMinerID = miner.id
-        Task {
-            defer { refreshingMinerID = nil }
-
-            await navigation.minerManager.forceRefreshMiner(minerId: miner.id)
-            await navigation.minerManager.dataCoordinator.refreshMiner(minerId: miner.id)
             await refreshSelectedActivitySummary(for: miner.id)
         }
     }

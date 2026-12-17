@@ -5,7 +5,7 @@ import SwiftUI
 /// The theme chooser, drawn the way System Settings draws Appearance: each
 /// option is a small picture of what the app becomes, not a word for it.
 ///
-/// A segmented control could only say "Standard" and "Atomic Purple", which
+/// A segmented control could only say "Standard" and "Twitch Purple", which
 /// tells you nothing until you pick one and look. Each swatch is built from the
 /// same `SwiftMinerAppearance` values the app itself paints with — including the
 /// translucency — so the preview cannot drift away from the real thing.
@@ -41,7 +41,7 @@ private struct AppearanceStyleSwatchButton: View {
                         RoundedRectangle(cornerRadius: AppearanceStyleSwatch.cornerRadius + 3, style: .continuous)
                             // `.tint`, not `Color.accentColor`: the app sets its
                             // tint from the theme, so the ring is purple while
-                            // Atomic Purple is the thing selected.
+                            // Twitch Purple is selected.
                             .strokeBorder(.tint, lineWidth: 3)
                             .padding(-3.5)
                             .opacity(isSelected ? 1 : 0)
@@ -80,23 +80,12 @@ private struct AppearanceStyleSwatch: View {
         SwiftMinerAppearance(colorScheme: colorScheme, style: style)
     }
 
-    /// Stands in for one of the app's surfaces at swatch scale.
-    ///
-    /// A real `.glassEffect` this small would refract the tile's own edges into
-    /// mush, so the preview approximates it: a scrim for the material's body,
-    /// the theme's own wash over it, and the desktop showing through both. What
-    /// the swatch has to get right is how much comes through, not how the glass
-    /// bends it. Reduce Transparency turns the real chrome opaque, so the
-    /// preview follows it rather than promising a window the app will not draw.
     @ViewBuilder
     private func surface(_ role: AppearanceSurfaceRole) -> some View {
-        if reduceTransparency || !appearance.usesTintedSurfaces {
-            appearance.opaqueColor(for: role)
+        if appearance.usesTintedSurfaces {
+            appearance.surface(role, opaque: reduceTransparency)
         } else {
-            ZStack {
-                appearance.opaqueColor(for: role).opacity(0.42)
-                appearance.tint(for: role)
-            }
+            appearance.standardBackground(for: role)
         }
     }
 
@@ -142,7 +131,7 @@ private struct AppearanceStyleSwatch: View {
             }
 
             RoundedRectangle(cornerRadius: 1, style: .continuous)
-                .fill(appearance.accent)
+                .fill(appearance.prominentFill)
                 .frame(height: 3.5)
             RoundedRectangle(cornerRadius: 1, style: .continuous)
                 .fill(Color.primary.opacity(0.22))
@@ -171,7 +160,7 @@ private struct AppearanceStyleSwatch: View {
                 }
                 .overlay(alignment: .bottomLeading) {
                     Capsule()
-                        .fill(appearance.accent)
+                        .fill(appearance.progressFill)
                         .frame(width: 18, height: 3)
                         .padding(4)
                 }

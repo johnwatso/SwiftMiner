@@ -79,7 +79,7 @@ struct MinerStateCard: View {
 
             AnimatedLinearProgressView(
                 value: progress.progressFraction,
-                tint: appearance.activityAccent(.green)
+                tint: .green
             )
 
             HStack {
@@ -679,7 +679,7 @@ struct MinerActivityCard: View {
     /// own type or spacing changes; this cannot.
     private func progressRow(progress: Double, percent: Int?, accent: Color) -> some View {
         HStack(spacing: 8) {
-            AnimatedLinearProgressView(value: progress, tint: effectiveAccent(accent))
+            AnimatedLinearProgressView(value: progress, tint: accent)
 
             // Reads as the bar's own value rather than metadata below
             // it, and comes off the same fraction the bar is drawn
@@ -923,7 +923,26 @@ private struct ActivityLabel: View {
     }
 }
 
+/// The system linear bar loses its tint when the window is inactive.
+private struct AtomicProgressStyle: ProgressViewStyle {
+    let appearance: SwiftMinerAppearance
+
+    func makeBody(configuration: Configuration) -> some View {
+        Capsule()
+            .fill(appearance.accent.opacity(0.15))
+            .frame(height: 8)
+            .overlay(alignment: .leading) {
+                GeometryReader { proxy in
+                    Capsule()
+                        .fill(appearance.progressFill)
+                        .frame(width: proxy.size.width * (configuration.fractionCompleted ?? 0))
+                }
+            }
+    }
+}
+
 struct AnimatedLinearProgressView: View {
+    @Environment(\.swiftMinerAppearance) private var appearance
     let value: Double
     let tint: Color
     var duration: Double = 0.65
@@ -944,10 +963,16 @@ struct AnimatedLinearProgressView: View {
         // Drawn straight from `value` rather than a mirrored @State copy. The
         // copy only moved when onChange fired, and a change it missed left the
         // bar frozen near empty while the percent beside it read 100%.
-        ProgressView(value: clampedValue)
-            .progressViewStyle(.linear)
-            .tint(tint)
-            .animation(reduceMotion ? nil : .easeInOut(duration: duration), value: clampedValue)
+        let progress = ProgressView(value: clampedValue)
+        Group {
+            if appearance.usesTintedSurfaces && tint == .green {
+                progress.progressViewStyle(AtomicProgressStyle(appearance: appearance))
+                    .frame(height: 15) // Match the native linear control’s layout height.
+            } else {
+                progress.progressViewStyle(.linear).tint(tint)
+            }
+        }
+        .animation(reduceMotion ? nil : .easeInOut(duration: duration), value: clampedValue)
     }
 }
 

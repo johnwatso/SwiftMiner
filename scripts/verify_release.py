@@ -21,7 +21,8 @@ from stamp_site_version import SPARKLE_NS, StampError, validate_release_metadata
 ROOT = Path(__file__).resolve().parents[1]
 SPARKLE = f"{{{SPARKLE_NS}}}"
 PUBLIC_KEY = "rxaJsfCpTKtpqRubSfkJwKnztT5S8RHsdAueuT+jKck="
-FEED_URL = "https://johnwatso.github.io/SwiftMiner/appcast.xml"
+FEED_URL = f"{SITE_ORIGIN}/appcast.xml"
+LEGACY_FEED_URL = "https://johnwatso.github.io/SwiftMiner/appcast.xml"
 
 
 @dataclass(frozen=True)
@@ -81,7 +82,7 @@ def check_pages(root: Path, stable: Release, beta: Release | None) -> None:
         if not release or not release.notes:
             continue
         link = urlsplit(release.notes)
-        origins = (SITE_ORIGIN, FEED_URL.rsplit("/", 1)[0])
+        origins = (SITE_ORIGIN, LEGACY_FEED_URL.rsplit("/", 1)[0])
         targets = {f"{origin}/release-notes/{release.version}.html" for origin in origins}
         target = link._replace(query="", fragment="").geturl()
         if target not in targets or not (pages / f"{release.version}.html").is_file():
@@ -111,9 +112,9 @@ def check_draft(root: Path, release: Release, version: str, build: str) -> None:
         raise ValueError(f"Expected Build {build} in {draft.path}")
 
 
-def check_plist(info: dict, version: str, build: str) -> None:
+def check_plist(info: dict, version: str, build: str, *, feed_url: str = FEED_URL) -> None:
     expected = {"CFBundleShortVersionString": version, "CFBundleVersion": build,
-                "SUFeedURL": FEED_URL, "SUPublicEDKey": PUBLIC_KEY}
+                "SUFeedURL": feed_url, "SUPublicEDKey": PUBLIC_KEY}
     for key, value in expected.items():
         if info.get(key) != value:
             raise ValueError(f"Info.plist: expected {key} = {value}, got {info.get(key)!r}")
@@ -126,7 +127,9 @@ def verify_archive(release: Release, path: Path) -> None:
                     PUBLIC_KEY, release.signature, str(path)], check=True)
     with zipfile.ZipFile(path) as archive:
         info = plistlib.loads(archive.read("SwiftMiner.app/Contents/Info.plist"))
-    check_plist(info, release.version, release.build)
+    # The published 1.46.8 archive predates the switch to direct HTTPS in 1.47.
+    legacy = (release.version, release.build) == ("1.46.8", "2026121310")
+    check_plist(info, release.version, release.build, feed_url=LEGACY_FEED_URL if legacy else FEED_URL)
     print("Stable ZIP length, Ed25519 signature and app Info.plist verified.")
 
 

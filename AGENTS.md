@@ -138,6 +138,21 @@ The polished, curated release notes are authoritative. ShipHook may create a gen
 page from the tip commit message as part of publishing; that output is a transport
 fallback, not acceptable final release copy.
 
+- Use [SwiftMiner 1.46.6](Documentation/ReleaseNotes/1.46.6.html) as the HTML
+  template. Preserve its light and dark styles, typography, spacing, purple
+  section borders and “All release notes” footer. Update the page title,
+  description, canonical URL, `<h1>` and version, build and date line.
+- Start the `<p class="intro">` summary with `SwiftMiner <version>` and describe
+  the main improvements in one short sentence.
+- When the release includes fixes, put `<h2>🐝 Bug fixes</h2>` first. Omit empty
+  sections. Give each other section a short Title Case heading with one leading
+  emoji, such as `<h2>🎁 Drops and Campaign Progress</h2>`. The release index
+  uses the first heading’s emoji.
+- Use one `<section>` per topic with an `<h2>` followed by a plain `<ul>` of
+  concise, user-facing `<li>` entries. Avoid inline bold labels and emphasis.
+  Keep the same heading order, emoji and plain bullets in the GitHub Release.
+- Compare the rendered draft with the published example before handing it to
+  ShipHook. The release-note checker does not verify visual consistency.
 - A finished release note should be easy to scan while retaining useful detail:
   group related changes into a small number of outcome-focused sections, lead with
   what improved for the user, and combine closely related implementation details.
