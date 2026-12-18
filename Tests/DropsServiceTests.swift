@@ -168,6 +168,49 @@ final class DropsServiceTests: XCTestCase {
         }
     }
 
+    /// A missing claim flag on a part-watched tier must neither claim that tier nor
+    /// make it a possible recipient of the award its sibling received.
+    func testPartWatchedDropStaysUnclaimedWhenClaimFlagIsMissing() {
+        let start = Date(timeIntervalSince1970: 10_000)
+        let short = Drop(id: "short", name: "Pack", requiredMinutes: 60, benefitID: "pack")
+        let long = Drop(id: "long", name: "Pack", requiredMinutes: 180, benefitID: "pack")
+        let authService = TwitchAuthService(clientId: "test_client", tokenStore: TestTokenStore())
+        let apiClient = TwitchAPIClient(authService: authService, clientId: "test_client", persistsCampaignCaches: false)
+
+        let longRow: [String: Any] = [
+            "id": long.id, "name": long.name, "requiredMinutesWatched": 180,
+            "self": ["currentMinutesWatched": 63, "dropInstanceID": "long-instance"]
+        ]
+        let unclaimedShortRow: [String: Any] = [
+            "id": short.id, "name": short.name, "requiredMinutesWatched": 60,
+            "self": ["currentMinutesWatched": 60, "dropInstanceID": "short-instance", "isClaimed": false]
+        ]
+
+        func claimedDrops(_ drops: [Drop], rows: [[String: Any]]) -> Set<String> {
+            let campaign = Campaign(
+                id: "campaign",
+                name: "Campaign",
+                game: Game(id: "game", name: "Game"),
+                status: .active,
+                startDate: start,
+                endDate: start.addingTimeInterval(90_000),
+                drops: drops
+            )
+            let snapshot = InventorySnapshot(
+                accountId: "account",
+                benefitIDs: ["pack"],
+                benefitAwardedAt: ["pack": start.addingTimeInterval(4_000)],
+                progress: apiClient.parseDropProgress(from: [["id": campaign.id, "timeBasedDrops": rows]])
+            )
+            let merged = DropsService.mergeInventory(snapshot, into: [campaign])[0]
+            return Set(merged.drops.filter(\.isClaimed).map(\.id))
+        }
+
+        XCTAssertEqual(claimedDrops([short, long], rows: [longRow]), ["short"])
+        XCTAssertEqual(claimedDrops([short, long], rows: [unclaimedShortRow, longRow]), [])
+        XCTAssertEqual(claimedDrops([long], rows: [longRow]), [])
+    }
+
     func testMissingClaimFlagIsNotPersistenceEquivalentToExplicitFalse() {
         let unknown = Progress(dropId: "drop", campaignId: "campaign", currentMinutes: 60, requiredMinutes: 60, isClaimed: nil)
         var unclaimed = unknown

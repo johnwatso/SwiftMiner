@@ -264,11 +264,12 @@ public struct Drop: Codable, Sendable, Identifiable, Equatable {
         imageURL = try container.decodeIfPresent(URL.self, forKey: .imageURL)
         requiredMinutes = try container.decode(Int.self, forKey: .requiredMinutes)
         reward = try container.decodeIfPresent(Reward.self, forKey: .reward)
-        progress = try container.decodeIfPresent(Progress.self, forKey: .progress)
+        let decodedProgress = try container.decodeIfPresent(Progress.self, forKey: .progress)
+        progress = decodedProgress
         benefitIds = try container.decodeIfPresent([String].self, forKey: .benefitIds) ?? []
         let decodedBenefitID = try container.decodeIfPresent(String.self, forKey: .benefitID) ?? ""
         benefitID = decodedBenefitID.isEmpty ? benefitIds.first ?? "" : decodedBenefitID
-        isClaimed = try container.decodeIfPresent(Bool.self, forKey: .isClaimed) ?? progress?.isClaimed ?? false
+        isClaimed = try container.decodeIfPresent(Bool.self, forKey: .isClaimed) ?? decodedProgress?.isClaimed ?? false
         preconditionDrops = try container.decodeIfPresent([String].self, forKey: .preconditionDrops) ?? []
         requiredSubs = try container.decodeIfPresent(Int.self, forKey: .requiredSubs) ?? 0
         dropStartDate = try container.decodeIfPresent(Date.self, forKey: .dropStartDate)
