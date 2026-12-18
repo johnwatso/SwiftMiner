@@ -208,7 +208,7 @@ public actor DropsService {
         )
 
         // A dated award can identify a missing tier only if exactly one drop could
-        // have received it. Rows still earning cannot be that drop. A confirmed
+        // have received it. Explicitly unclaimed rows cannot be that drop. A confirmed
         // row remains a possible recipient, even when its siblings are absent.
         var dropsPerBenefit: [String: Set<String>] = [:]
         var possibleRecipients: [String: Set<String>] = [:]
@@ -219,7 +219,7 @@ public actor DropsService {
                     guard let date = snapshot.benefitAwardedAt[benefit],
                           date >= campaign.startDate, date <= campaign.endDate,
                           drop.isTimeActive(at: date),
-                          progressByDropId[drop.id]?.isClaimed != false else { continue }
+                          progressByDropId[drop.id]?.reportedIsClaimed != false else { continue }
                     possibleRecipients[benefit, default: []].insert(drop.id)
                 }
             }
@@ -231,8 +231,20 @@ public actor DropsService {
                 var d = drop
                 let claimedFromInventory = Self.knownBenefitIds(of: drop).contains { benefit in
                     guard let drops = dropsPerBenefit[benefit] else { return false }
-                    if drops.count == 1 { return true }
-                    if let record = progressByDropId[drop.id] { return record.isClaimed }
+                    // An explicit per-drop claim flag disambiguates a reused benefit even
+                    // when its older recipient is no longer in the campaign catalogue.
+                    if let isClaimed = progressByDropId[drop.id]?.reportedIsClaimed { return isClaimed }
+                    if drops.count == 1 {
+                        // A historical award predating this drop cannot prove this
+                        // occurrence was claimed. Preserve the undated fallback and
+                        // allow awards after the end of the earning window (late claims).
+                        if let date = snapshot.benefitAwardedAt[benefit],
+                           date != .distantPast,
+                           date < max(campaign.startDate, drop.dropStartDate ?? campaign.startDate) {
+                            return false
+                        }
+                        return true
+                    }
                     return possibleRecipients[benefit] == [drop.id]
                 }
                 d.isClaimed = claimedFromInventory

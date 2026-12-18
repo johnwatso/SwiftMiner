@@ -61,6 +61,250 @@ final class DropsServiceTests: XCTestCase {
         XCTAssertEqual(merged[0].drops[0].progress?.currentMinutes, 45)
     }
     
+    /// A previously claimed generic lootbox can be reused by a later campaign.
+    /// The catalogue may contain only the latest occurrence of its benefit ID.
+    func testIncompleteUniqueBenefitRemainsUnclaimedDespiteHistoricalAward() {
+        let start = Date(timeIntervalSince1970: 10_000)
+        let reward = Drop(
+            id: "current-epic",
+            name: "RoT Epic Lootbox",
+            requiredMinutes: 900,
+            benefitID: "epic-lootbox"
+        )
+        let campaign = Campaign(
+            id: "current-season",
+            name: "S6: Chasing Shadows",
+            game: Game(id: "overwatch", name: "Overwatch"),
+            status: .active,
+            startDate: start,
+            endDate: start.addingTimeInterval(90_000),
+            drops: [reward]
+        )
+
+        // Both partial progress and a fully earned but not yet claimed reward
+        // must stay unclaimed, even if an older benefit already exists.
+        for minutes in [600, 900] {
+            let snapshot = InventorySnapshot(
+                accountId: "account",
+                benefitIDs: ["epic-lootbox"],
+                benefitAwardedAt: ["epic-lootbox": start.addingTimeInterval(-100)],
+                progress: [
+                    Progress(
+                        id: "progress",
+                        dropId: reward.id,
+                        dropName: reward.name,
+                        campaignId: campaign.id,
+                        currentMinutes: minutes,
+                        requiredMinutes: 900,
+                        isClaimed: false
+                    )
+                ]
+            )
+            let merged = DropsService.mergeInventory(snapshot, into: [campaign])[0]
+            XCTAssertFalse(merged.drops[0].isClaimed)
+            XCTAssertEqual(merged.drops[0].progress?.currentMinutes, minutes)
+            XCTAssertFalse(merged.isFullyComplete)
+            XCTAssertEqual(merged.drops[0].isClaimable, minutes == 900)
+        }
+    }
+
+    func testMergeInventoryUsesBenefitWhenClaimFlagIsMissing() throws {
+        let start = Date(timeIntervalSince1970: 10_000)
+        let reward = Drop(id: "drop", name: "Reward", requiredMinutes: 60, benefitID: "benefit")
+        let campaign = Campaign(
+            id: "campaign",
+            name: "Campaign",
+            game: Game(id: "game", name: "Game"),
+            status: .active,
+            startDate: start,
+            endDate: start.addingTimeInterval(3_600),
+            drops: [reward]
+        )
+        var sharedCampaign = campaign
+        sharedCampaign.drops.append(Drop(
+            id: "earlier-drop",
+            name: "Earlier reward",
+            requiredMinutes: 60,
+            benefitID: "benefit",
+            dropEndDate: start.addingTimeInterval(30)
+        ))
+        let authService = TwitchAuthService(clientId: "test_client", tokenStore: TestTokenStore())
+        let apiClient = TwitchAPIClient(authService: authService, clientId: "test_client", persistsCampaignCaches: false)
+
+        for flag in [nil, false, true] as [Bool?] {
+            var selfData: [String: Any] = [
+                "currentMinutesWatched": 60,
+                "dropInstanceID": "instance"
+            ]
+            if let flag { selfData["isClaimed"] = flag }
+            let progress = apiClient.parseDropProgress(from: [[
+                "id": campaign.id,
+                "timeBasedDrops": [[
+                    "id": reward.id,
+                    "name": reward.name,
+                    "requiredMinutesWatched": 60,
+                    "self": selfData
+                ]]
+            ]])
+            XCTAssertEqual(try XCTUnwrap(progress.first).reportedIsClaimed, flag)
+
+            let snapshot = InventorySnapshot(
+                accountId: "account",
+                benefitIDs: ["benefit"],
+                benefitAwardedAt: ["benefit": start.addingTimeInterval(60)],
+                progress: progress
+            )
+            // Missing and explicit false must also stay distinct across a cache reload.
+            let cached = try JSONDecoder().decode(
+                InventorySnapshot.self,
+                from: JSONEncoder().encode(snapshot)
+            )
+            XCTAssertEqual(cached, snapshot)
+            for candidate in [campaign, sharedCampaign] {
+                let merged = DropsService.mergeInventory(cached, into: [candidate])[0]
+                XCTAssertEqual(merged.drops[0].isClaimed, flag ?? true)
+                XCTAssertEqual(merged.drops[0].isClaimable, flag == false)
+            }
+        }
+    }
+
+    /// A missing claim flag on a part-watched tier must neither claim that tier nor
+    /// make it a possible recipient of the award its sibling received.
+    func testPartWatchedDropStaysUnclaimedWhenClaimFlagIsMissing() {
+        let start = Date(timeIntervalSince1970: 10_000)
+        let short = Drop(id: "short", name: "Pack", requiredMinutes: 60, benefitID: "pack")
+        let long = Drop(id: "long", name: "Pack", requiredMinutes: 180, benefitID: "pack")
+        let authService = TwitchAuthService(clientId: "test_client", tokenStore: TestTokenStore())
+        let apiClient = TwitchAPIClient(authService: authService, clientId: "test_client", persistsCampaignCaches: false)
+
+        let longRow: [String: Any] = [
+            "id": long.id, "name": long.name, "requiredMinutesWatched": 180,
+            "self": ["currentMinutesWatched": 63, "dropInstanceID": "long-instance"]
+        ]
+        let unclaimedShortRow: [String: Any] = [
+            "id": short.id, "name": short.name, "requiredMinutesWatched": 60,
+            "self": ["currentMinutesWatched": 60, "dropInstanceID": "short-instance", "isClaimed": false]
+        ]
+
+        func claimedDrops(_ drops: [Drop], rows: [[String: Any]]) -> Set<String> {
+            let campaign = Campaign(
+                id: "campaign",
+                name: "Campaign",
+                game: Game(id: "game", name: "Game"),
+                status: .active,
+                startDate: start,
+                endDate: start.addingTimeInterval(90_000),
+                drops: drops
+            )
+            let snapshot = InventorySnapshot(
+                accountId: "account",
+                benefitIDs: ["pack"],
+                benefitAwardedAt: ["pack": start.addingTimeInterval(4_000)],
+                progress: apiClient.parseDropProgress(from: [["id": campaign.id, "timeBasedDrops": rows]])
+            )
+            let merged = DropsService.mergeInventory(snapshot, into: [campaign])[0]
+            return Set(merged.drops.filter(\.isClaimed).map(\.id))
+        }
+
+        XCTAssertEqual(claimedDrops([short, long], rows: [longRow]), ["short"])
+        XCTAssertEqual(claimedDrops([short, long], rows: [unclaimedShortRow, longRow]), [])
+        XCTAssertEqual(claimedDrops([long], rows: [longRow]), [])
+    }
+
+    func testMissingClaimFlagIsNotPersistenceEquivalentToExplicitFalse() {
+        let unknown = Progress(dropId: "drop", campaignId: "campaign", currentMinutes: 60, requiredMinutes: 60, isClaimed: nil)
+        var unclaimed = unknown
+        unclaimed.isClaimed = false
+
+        XCTAssertFalse(unknown.isPersistenceEquivalent(to: unclaimed))
+    }
+
+    func testUniqueBenefitWithoutProgressRejectsAwardBeforeDropStarts() {
+        let start = Date(timeIntervalSince1970: 10_000)
+        let dropStart = start.addingTimeInterval(100)
+        let reward = Drop(
+            id: "new-drop",
+            name: "Repeat reward",
+            requiredMinutes: 60,
+            benefitID: "shared-benefit",
+            dropStartDate: dropStart
+        )
+        let campaign = Campaign(
+            id: "new-campaign",
+            name: "New campaign",
+            game: Game(id: "game", name: "Game"),
+            status: .active,
+            startDate: start,
+            endDate: start.addingTimeInterval(3_600),
+            drops: [reward]
+        )
+        let snapshot = InventorySnapshot(
+            accountId: "account",
+            benefitIDs: ["shared-benefit"],
+            benefitAwardedAt: ["shared-benefit": start.addingTimeInterval(50)],
+            progress: []
+        )
+        let merged = DropsService.mergeInventory(snapshot, into: [campaign])[0]
+        XCTAssertFalse(merged.drops[0].isClaimed)
+        XCTAssertNil(merged.drops[0].progress)
+    }
+
+    func testUniqueBenefitWithNoProgressPreservesCurrentLateAndUndatedAwards() {
+        let start = Date(timeIntervalSince1970: 10_000)
+        let end = start.addingTimeInterval(3_600)
+        let reward = Drop(id: "drop", name: "Reward", requiredMinutes: 60, benefitID: "benefit")
+        let campaign = Campaign(
+            id: "campaign",
+            name: "Campaign",
+            game: Game(id: "game", name: "Game"),
+            status: .active,
+            startDate: start,
+            endDate: end,
+            drops: [reward]
+        )
+        for awardDate in [start.addingTimeInterval(60), end.addingTimeInterval(60), .distantPast] {
+            let snapshot = InventorySnapshot(
+                accountId: "account",
+                benefitIDs: ["benefit"],
+                benefitAwardedAt: ["benefit": awardDate],
+                progress: []
+            )
+            let merged = DropsService.mergeInventory(snapshot, into: [campaign])[0]
+            XCTAssertTrue(merged.drops[0].isClaimed)
+            XCTAssertEqual(merged.drops[0].progress?.currentMinutes, 60)
+        }
+    }
+
+    func testUniqueBenefitWithExplicitClaimRemainsClaimed() {
+        let start = Date(timeIntervalSince1970: 10_000)
+        let reward = Drop(id: "drop", name: "Reward", requiredMinutes: 60, benefitID: "benefit")
+        let campaign = Campaign(
+            id: "campaign",
+            name: "Campaign",
+            game: Game(id: "game", name: "Game"),
+            status: .active,
+            startDate: start,
+            endDate: start.addingTimeInterval(3_600),
+            drops: [reward]
+        )
+        let snapshot = InventorySnapshot(
+            accountId: "account",
+            benefitIDs: ["benefit"],
+            progress: [
+                Progress(
+                    id: "progress",
+                    dropId: reward.id,
+                    dropName: reward.name,
+                    campaignId: campaign.id,
+                    currentMinutes: 60,
+                    requiredMinutes: 60,
+                    isClaimed: true
+                )
+            ]
+        )
+        XCTAssertTrue(DropsService.mergeInventory(snapshot, into: [campaign])[0].drops[0].isClaimed)
+    }
+
     func testMergeInventoryClaimedFallback_BenefitIdMatch() async throws {
         let campaignId = "c1"
         let dropId = "d1"

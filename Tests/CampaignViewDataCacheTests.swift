@@ -89,7 +89,8 @@ final class CampaignViewDataCacheTests: XCTestCase {
         )
         var cache = CampaignViewDataCache()
         let single = cache.snapshot(campaigns: [today], inventory: oldAward, now: now)
-        XCTAssertTrue(try XCTUnwrap(single.byID[today.id]).isClaimed)
+        // Yesterday's award predates today's campaign, even when it is the only one listed.
+        XCTAssertFalse(try XCTUnwrap(single.byID[today.id]).isClaimed)
 
         let both = cache.snapshot(campaigns: [yesterday, today], inventory: oldAward, now: now)
         XCTAssertFalse(both === single)
