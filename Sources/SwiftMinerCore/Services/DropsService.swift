@@ -231,8 +231,19 @@ public actor DropsService {
                 var d = drop
                 let claimedFromInventory = Self.knownBenefitIds(of: drop).contains { benefit in
                     guard let drops = dropsPerBenefit[benefit] else { return false }
-                    if drops.count == 1 { return true }
+                    // A current per-drop record disambiguates a reused benefit even
+                    // when its older recipient is no longer in the campaign catalogue.
                     if let record = progressByDropId[drop.id] { return record.isClaimed }
+                    if drops.count == 1 {
+                        // A historical award predating this drop cannot prove this
+                        // occurrence was claimed. Preserve the undated fallback and
+                        // allow awards after the end of the earning window (late claims).
+                        if let date = snapshot.benefitAwardedAt[benefit],
+                           date < max(campaign.startDate, drop.dropStartDate ?? campaign.startDate) {
+                            return false
+                        }
+                        return true
+                    }
                     return possibleRecipients[benefit] == [drop.id]
                 }
                 d.isClaimed = claimedFromInventory
