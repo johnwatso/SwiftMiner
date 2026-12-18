@@ -108,6 +108,74 @@ final class DropsServiceTests: XCTestCase {
         }
     }
 
+    func testMergeInventoryUsesBenefitWhenClaimFlagIsMissing() throws {
+        let start = Date(timeIntervalSince1970: 10_000)
+        let reward = Drop(id: "drop", name: "Reward", requiredMinutes: 60, benefitID: "benefit")
+        let campaign = Campaign(
+            id: "campaign",
+            name: "Campaign",
+            game: Game(id: "game", name: "Game"),
+            status: .active,
+            startDate: start,
+            endDate: start.addingTimeInterval(3_600),
+            drops: [reward]
+        )
+        var sharedCampaign = campaign
+        sharedCampaign.drops.append(Drop(
+            id: "earlier-drop",
+            name: "Earlier reward",
+            requiredMinutes: 60,
+            benefitID: "benefit",
+            dropEndDate: start.addingTimeInterval(30)
+        ))
+        let authService = TwitchAuthService(clientId: "test_client", tokenStore: TestTokenStore())
+        let apiClient = TwitchAPIClient(authService: authService, clientId: "test_client", persistsCampaignCaches: false)
+
+        for flag in [nil, false, true] as [Bool?] {
+            var selfData: [String: Any] = [
+                "currentMinutesWatched": 60,
+                "dropInstanceID": "instance"
+            ]
+            if let flag { selfData["isClaimed"] = flag }
+            let progress = apiClient.parseDropProgress(from: [[
+                "id": campaign.id,
+                "timeBasedDrops": [[
+                    "id": reward.id,
+                    "name": reward.name,
+                    "requiredMinutesWatched": 60,
+                    "self": selfData
+                ]]
+            ]])
+            XCTAssertEqual(try XCTUnwrap(progress.first).reportedIsClaimed, flag)
+
+            let snapshot = InventorySnapshot(
+                accountId: "account",
+                benefitIDs: ["benefit"],
+                benefitAwardedAt: ["benefit": start.addingTimeInterval(60)],
+                progress: progress
+            )
+            // Missing and explicit false must also stay distinct across a cache reload.
+            let cached = try JSONDecoder().decode(
+                InventorySnapshot.self,
+                from: JSONEncoder().encode(snapshot)
+            )
+            XCTAssertEqual(cached, snapshot)
+            for candidate in [campaign, sharedCampaign] {
+                let merged = DropsService.mergeInventory(cached, into: [candidate])[0]
+                XCTAssertEqual(merged.drops[0].isClaimed, flag ?? true)
+                XCTAssertEqual(merged.drops[0].isClaimable, flag == false)
+            }
+        }
+    }
+
+    func testMissingClaimFlagIsNotPersistenceEquivalentToExplicitFalse() {
+        let unknown = Progress(dropId: "drop", campaignId: "campaign", currentMinutes: 60, requiredMinutes: 60, isClaimed: nil)
+        var unclaimed = unknown
+        unclaimed.isClaimed = false
+
+        XCTAssertFalse(unknown.isPersistenceEquivalent(to: unclaimed))
+    }
+
     func testUniqueBenefitWithoutProgressRejectsAwardBeforeDropStarts() {
         let start = Date(timeIntervalSince1970: 10_000)
         let dropStart = start.addingTimeInterval(100)
@@ -138,7 +206,7 @@ final class DropsServiceTests: XCTestCase {
         XCTAssertNil(merged.drops[0].progress)
     }
 
-    func testUniqueBenefitWithNoProgressPreservesCurrentAndLateAwards() {
+    func testUniqueBenefitWithNoProgressPreservesCurrentLateAndUndatedAwards() {
         let start = Date(timeIntervalSince1970: 10_000)
         let end = start.addingTimeInterval(3_600)
         let reward = Drop(id: "drop", name: "Reward", requiredMinutes: 60, benefitID: "benefit")
@@ -151,7 +219,7 @@ final class DropsServiceTests: XCTestCase {
             endDate: end,
             drops: [reward]
         )
-        for awardDate in [start.addingTimeInterval(60), end.addingTimeInterval(60)] {
+        for awardDate in [start.addingTimeInterval(60), end.addingTimeInterval(60), .distantPast] {
             let snapshot = InventorySnapshot(
                 accountId: "account",
                 benefitIDs: ["benefit"],

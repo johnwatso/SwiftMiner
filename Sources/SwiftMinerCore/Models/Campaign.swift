@@ -654,7 +654,7 @@ extension Progress {
             && campaignId == other.campaignId
             && currentMinutes == other.currentMinutes
             && requiredMinutes == other.requiredMinutes
-            && isClaimed == other.isClaimed
+            && reportedIsClaimed == other.reportedIsClaimed
     }
 }
 

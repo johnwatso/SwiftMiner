@@ -8,8 +8,19 @@ public struct Progress: Codable, Sendable, Equatable {
     public let campaignId: String
     public var currentMinutes: Int
     public let requiredMinutes: Int
-    public var isClaimed: Bool
+    /// The claim flag is nil when Twitch did not report it.
+    var reportedIsClaimed: Bool?
+    public var isClaimed: Bool {
+        get { reportedIsClaimed ?? false }
+        set { reportedIsClaimed = newValue }
+    }
     public var lastUpdated: Date
+
+    private enum CodingKeys: String, CodingKey {
+        case id, dropId, dropName, campaignId, currentMinutes, requiredMinutes
+        case reportedIsClaimed = "isClaimed"
+        case lastUpdated
+    }
 
     public init(
         id: String,
@@ -18,7 +29,7 @@ public struct Progress: Codable, Sendable, Equatable {
         campaignId: String,
         currentMinutes: Int,
         requiredMinutes: Int,
-        isClaimed: Bool = false,
+        isClaimed: Bool? = false,
         lastUpdated: Date = Date()
     ) {
         self.id = id
@@ -27,7 +38,7 @@ public struct Progress: Codable, Sendable, Equatable {
         self.campaignId = campaignId
         self.currentMinutes = currentMinutes
         self.requiredMinutes = requiredMinutes
-        self.isClaimed = isClaimed
+        self.reportedIsClaimed = isClaimed
         self.lastUpdated = lastUpdated
     }
 
@@ -57,7 +68,7 @@ public struct Progress: Codable, Sendable, Equatable {
         campaignId: String,
         currentMinutes: Int,
         requiredMinutes: Int,
-        isClaimed: Bool = false
+        isClaimed: Bool? = false
     ) {
         self.id = "\(campaignId)_\(dropId)"
         self.dropId = dropId
@@ -65,7 +76,7 @@ public struct Progress: Codable, Sendable, Equatable {
         self.campaignId = campaignId
         self.currentMinutes = currentMinutes
         self.requiredMinutes = requiredMinutes
-        self.isClaimed = isClaimed
+        self.reportedIsClaimed = isClaimed
         self.lastUpdated = Date()
     }
 }

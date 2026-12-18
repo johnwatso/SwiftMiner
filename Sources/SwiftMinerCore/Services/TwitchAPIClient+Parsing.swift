@@ -302,7 +302,7 @@ extension TwitchAPIClient {
     /// Parse drop progress from Inventory GQL response.
     /// Actual Twitch structure:
     ///   dropCampaignsInProgress[]: { id: campaignId, timeBasedDrops[]: { id, name, requiredMinutesWatched, self: { currentMinutesWatched, isClaimed, dropInstanceID } } }
-    func parseDropProgress(from progressDicts: [[String: Any]]) -> [Progress] {
+    nonisolated func parseDropProgress(from progressDicts: [[String: Any]]) -> [Progress] {
         var results: [Progress] = []
 
         for campaignEntry in progressDicts {
@@ -318,7 +318,7 @@ extension TwitchAPIClient {
                 else { continue }
 
                 let currentMinutes = selfDict["currentMinutesWatched"] as? Int ?? 0
-                let isClaimed = selfDict["isClaimed"] as? Bool ?? false
+                let isClaimed = selfDict["isClaimed"] as? Bool
                 let dropInstanceId = selfDict["dropInstanceID"] as? String
 
                 // Twitch can omit dropInstanceID while a drop is still earning. Keep those
