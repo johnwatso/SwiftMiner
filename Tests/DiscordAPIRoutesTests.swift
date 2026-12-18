@@ -348,6 +348,36 @@ final class DiscordAPIRoutesTests: XCTestCase {
 
     }
 
+    func testWebOverviewKeepsCampaignsWithTheSelectedAccount() async throws {
+        let harness = try await RouteHarness()
+        try await harness.manager.execute("""
+            INSERT INTO twitch_accounts (twitch_id, username, access_token, token_expiry, link_state)
+            VALUES ('first', 'First', 'token', '2099-01-01', 'unowned'),
+                   ('second', 'Second', 'token', '2099-01-01', 'unowned');
+            """)
+        await harness.routes.setOnCampaignSummaries { accountId in
+            [WebCampaignSummary(
+                campaignId: "arc", campaignName: "Rewards", game: "ARC Raiders", status: "available",
+                startsAt: Date(), endsAt: Date().addingTimeInterval(3600), dropCount: 2,
+                claimedDrops: accountId == "first" ? 1 : 0, subscriptionRequiredDropCount: 1,
+                requiresSubscription: accountId == "first",
+                earnableDropIDs: accountId == "first" ? [] : ["watch"], boxArtURL: nil
+            )]
+        }
+        let overview = await harness.routes.webOverview()
+        let miners = try XCTUnwrap(decodeJSON(overview.body)["miners"] as? [[String: Any]])
+        XCTAssertEqual(miners.count, 2)
+        for miner in miners {
+            let account = try XCTUnwrap(miner["account"] as? [String: Any])
+            let id = try XCTUnwrap(account["twitchAccountId"] as? String)
+            let campaigns = try XCTUnwrap(miner["campaigns"] as? [[String: Any]])
+            XCTAssertEqual(campaigns.first?["earnableDropIDs"] as? [String], id == "first" ? [] : ["watch"])
+        }
+        let member = await harness.routes.webProjectionTwitch(twitchId: "second")
+        let campaigns = try XCTUnwrap(decodeJSON(member.body)["campaigns"] as? [[String: Any]])
+        XCTAssertEqual(campaigns.first?["earnableDropIDs"] as? [String], ["watch"])
+    }
+
     func testDiscordProjectionUsesLinkedTwitchRuntimeState() async throws {
         let harness = try await RouteHarness()
         let twitchAccountId = "twitch-1"

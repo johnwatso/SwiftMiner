@@ -331,6 +331,7 @@ extension NavigationModel {
 
     static func webCampaignSummary(from campaign: Campaign) -> WebCampaignSummary {
         let subscriptionRequiredDrops = campaign.subscriptionRequiredDrops
+        let earnable = campaign.canAttemptMining ? campaign.earnableDrops.filter { $0.requiredMinutes > 0 } : []
         return WebCampaignSummary(
             campaignId: campaign.id,
             campaignName: campaign.name,
@@ -341,7 +342,8 @@ extension NavigationModel {
             dropCount: campaign.drops.count,
             claimedDrops: campaign.drops.filter(\.isClaimed).count,
             subscriptionRequiredDropCount: subscriptionRequiredDrops.count,
-            requiresSubscription: !subscriptionRequiredDrops.isEmpty && campaign.eligibleDrops.isEmpty,
+            requiresSubscription: !subscriptionRequiredDrops.isEmpty && earnable.isEmpty,
+            earnableDropIDs: earnable.map(\.id),
             boxArtURL: campaign.game.boxArtURL?.absoluteString,
             rewards: campaign.drops.map { drop in
                 WebCampaignReward(

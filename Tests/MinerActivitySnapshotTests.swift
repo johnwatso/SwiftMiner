@@ -1317,6 +1317,31 @@ final class MinerActivitySnapshotTests: XCTestCase {
         XCTAssertTrue(summary.requiresSubscription)
         XCTAssertEqual(summary.subscriptionRequiredDropCount, 1)
     }
+
+    func testWebCampaignSummaryOnlyQueuesWatchableRewards() {
+        let paid = Drop(id: "paid", name: "Subscriber Reward", requiredMinutes: 0, requiredSubs: 1)
+        let claimed = Drop(id: "done", name: "Claimed", requiredMinutes: 30, isClaimed: true)
+        var timed = Drop(id: "timed", name: "Watch", requiredMinutes: 60)
+        func summary(_ drops: [Drop]) -> WebCampaignSummary {
+            NavigationModel.webCampaignSummary(from: makeCampaign(
+                id: "arc", gameName: "ARC Raiders", isAccountConnected: true, drops: drops
+            ))
+        }
+
+        XCTAssertEqual(summary([claimed, paid, timed]).earnableDropIDs, ["timed"])
+        XCTAssertTrue(summary([claimed, paid]).requiresSubscription)
+        let untimed = Drop(id: "untimed", name: "Bonus", requiredMinutes: 0)
+        XCTAssertEqual(summary([claimed, untimed]).earnableDropIDs, [])
+        timed.progress = Progress(dropId: timed.id, campaignId: "arc", currentMinutes: 60, requiredMinutes: 60)
+        let finished = summary([claimed, paid, timed])
+        XCTAssertEqual(finished.earnableDropIDs, [])
+        XCTAssertTrue(finished.requiresSubscription)
+        XCTAssertEqual(finished.subscriptionRequiredDropCount, 1)
+        XCTAssertEqual(finished.claimedDrops, 1)
+        XCTAssertEqual(summary([timed]).earnableDropIDs, [])
+        XCTAssertFalse(summary([timed]).requiresSubscription)
+    }
+
     func testWebRewardProjectionUsesIsolatedPersistedAccountSnapshots() async throws {
         let accountA = "web-rewards-a-\(UUID().uuidString)"
         let accountB = "web-rewards-b-\(UUID().uuidString)"

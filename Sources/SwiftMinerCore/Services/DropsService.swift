@@ -192,8 +192,7 @@ public actor DropsService {
         return DropState.deduplicatedByDropID(states)
     }
 
-    /// Merges inventory progress into campaigns using Twitch inventory benefit IDs
-    /// as the SOLE source of truth for claimed state.
+    /// Matches inventory benefits to drops using per-drop claim flags and award dates.
     internal static func mergeInventory(
         _ snapshot: InventorySnapshot,
         into campaigns: [Campaign],
@@ -295,10 +294,15 @@ public actor DropsService {
         if current.isClaimed != candidate.isClaimed {
             return candidate.isClaimed ? candidate : current
         }
+        var preferred: Progress
         if current.currentMinutes != candidate.currentMinutes {
-            return candidate.currentMinutes > current.currentMinutes ? candidate : current
+            preferred = candidate.currentMinutes > current.currentMinutes ? candidate : current
+        } else {
+            preferred = candidate.lastUpdated > current.lastUpdated ? candidate : current
         }
-        return candidate.lastUpdated > current.lastUpdated ? candidate : current
+        // The row with the most progress can omit an explicit false from its duplicate.
+        preferred.reportedIsClaimed = current.reportedIsClaimed ?? candidate.reportedIsClaimed
+        return preferred
     }
 
     /// Fetch current inventory (drops in progress)

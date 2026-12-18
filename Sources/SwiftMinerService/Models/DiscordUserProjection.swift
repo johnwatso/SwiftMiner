@@ -8,6 +8,8 @@ public struct DiscordUserProjection: Codable, Sendable {
     public let state: ProjectionState
     public let account: Account?
     public let activeCampaign: ActiveCampaign?
+    /// Web only. Keep the campaign list with the miner whose inventory it describes.
+    public internal(set) var campaigns: [WebCampaignSummary]?
     public let recentCompletedCampaigns: [RecentCampaign]
     /// Drops claimed by this account within the trailing 7 days (rolling).
     public let dropsClaimedThisWeek: Int

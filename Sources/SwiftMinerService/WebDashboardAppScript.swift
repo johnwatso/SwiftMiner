@@ -5,7 +5,6 @@ extension WebDashboardAssets {
     let CSRF = null;
     let SESSION = null;
     let PROJ = null;          // last projection (user sessions)
-    let CAMPAIGNS = [];
     let personal = [];        // editable personal priority list (working copy)
     let includeGlobalPriorities = true;
     let prioritySource = 'global';
@@ -252,8 +251,8 @@ extension WebDashboardAssets {
       `;
     }
 
-    function activeCampaignSubtitle(c) {
-      const name = c.campaignName || CAMPAIGNS.find(item => item.campaignId === c.campaignId)?.campaignName;
+    function activeCampaignSubtitle(c, campaigns) {
+      const name = c.campaignName || campaigns.find(item => item.campaignId === c.campaignId)?.campaignName;
       const campaign = name && name.toLowerCase() !== c.game.toLowerCase() ? name : '';
       return [campaign, c.currentChannelName ? 'Watching ' + c.currentChannelName : ''].filter(Boolean).join(' · ');
     }
@@ -347,7 +346,7 @@ extension WebDashboardAssets {
         const done = pct >= 100;
         const ends = endsInPhrase(c.endsAt);
         const next = upNextDecision(p);
-        const subtitle = activeCampaignSubtitle(c);
+        const subtitle = activeCampaignSubtitle(c, p.campaigns || []);
         const reward = !done && c.nextDropName;
         return `${open}
           <div class="state-feature mining-feature" data-campaign-id="${esc(c.campaignId || '')}">
@@ -828,7 +827,7 @@ extension WebDashboardAssets {
 
     /// Art for a wildcard: the franchise's current campaign, newest first.
     function familyArtworkURL(p, rule) {
-      const matches = CAMPAIGNS
+      const matches = (p.campaigns || [])
         .filter(c => priorityRuleMatches(p, rule, c.game) && typeof c.boxArtURL === 'string' && c.boxArtURL.toLowerCase().startsWith('https://'))
         .sort((a, b) => (b.status === 'available') - (a.status === 'available') || new Date(b.startsAt || 0) - new Date(a.startsAt || 0));
       return matches.length ? matches[0].boxArtURL : '';
@@ -1160,7 +1159,7 @@ extension WebDashboardAssets {
 
     function campaignArtworkURL(game) {
       const needle = String(game || '').trim().toLowerCase();
-      const campaign = CAMPAIGNS.find(item => String(item.game || '').trim().toLowerCase() === needle);
+      const campaign = (PROJ?.campaigns || []).find(item => String(item.game || '').trim().toLowerCase() === needle);
       const url = campaign && campaign.boxArtURL;
       return typeof url === 'string' && url.toLowerCase().startsWith('https://') ? url : '';
     }
@@ -1277,15 +1276,19 @@ extension WebDashboardAssets {
       // a guess the miner would not act on.
       const blocked = new Set((p.issues || []).map(is => String(is.game || '').toLowerCase()).filter(Boolean));
       const activeGame = p.activeCampaign ? String(p.activeCampaign.game || '').toLowerCase() : '';
-      const eligible = CAMPAIGNS.filter(c => !c.requiresSubscription).filter(c => {
+      const campaigns = (p.campaigns || []).filter(c => !c.requiresSubscription);
+      const eligible = campaigns.filter(c => {
         if (c.status !== 'available') return false;
         const game = String(c.game || '').toLowerCase();
         if (!game || game === activeGame || excluded.has(game) || blocked.has(game)) return false;
-        return Number(c.claimedDrops || 0) < Number(c.dropCount || 0);
+        // Account history can reflect a claim before the miner refreshes its catalogue.
+        const history = (p.recentCompletedCampaigns || []).find(item => item.campaignId === c.campaignId);
+        const earned = new Set((history?.rewards || []).filter(r => r.isClaimed || r.isClaimable).map(r => r.id));
+        return (c.earnableDropIDs || []).some(id => !earned.has(id));
       });
       if (!eligible.length) {
-        const upcoming = CAMPAIGNS
-          .filter(c => !c.requiresSubscription && c.status !== 'available' && c.startsAt)
+        const upcoming = campaigns
+          .filter(c => c.status === 'upcoming' && c.startsAt)
           .sort((a, b) => new Date(a.startsAt) - new Date(b.startsAt))[0];
         return { kind: 'none', upcoming: upcoming || null };
       }
@@ -1313,7 +1316,7 @@ extension WebDashboardAssets {
     /// is still where a game gets prioritised from.
     function campaignsModal(p) {
       const accountId = p && p.account && p.account.twitchAccountId;
-      const campaigns = CAMPAIGNS.filter(c => !c.requiresSubscription);
+      const campaigns = (p.campaigns || []).filter(c => !c.requiresSubscription);
       let rows = '';
       for (const c of campaigns) {
         const active = c.status === 'available';
@@ -1371,8 +1374,8 @@ extension WebDashboardAssets {
       modal.addEventListener('click', event => { if (event.target === modal) closeCampaignsModal(); });
     }
 
-    function subscriptionRequiredCard() {
-      const campaigns = CAMPAIGNS.filter(c => c.requiresSubscription).slice(0, 6);
+    function subscriptionRequiredCard(p) {
+      const campaigns = (p.campaigns || []).filter(c => c.requiresSubscription).slice(0, 6);
       if (!campaigns.length) return '';
       let rows = '';
       for (const c of campaigns) {
@@ -1523,13 +1526,12 @@ extension WebDashboardAssets {
       const dropsThisWeek = Number(p.dropsClaimedThisWeek || 0);
       const rows = recents.slice(0, 4).map(c => {
         const claimed = (c.rewards || []).filter(r => r.isClaimed);
-        const reward = claimed.length === 1 ? claimed[0] : null;
-        const art = reward && rewardArt(reward.imageURL);
+        const rewardName = claimed.length === 1 ? claimed[0].name : '';
         const count = Number(c.claimedDrops || 0) + ' / ' + Number(c.totalDrops || 0) + ' claimed';
         return `<article class="recent-drop">
-          ${art || `<img alt="" data-game="${esc(c.game)}" data-art="${esc(c.boxArtURL || '')}">`}
-          <div><strong>${reward?.name ? esc(reward.name) : completedTitle(c)}</strong>
-            <small>${reward?.name ? esc(c.game) + ' · ' : ''}${count}</small></div>
+          <img alt="" data-game="${esc(c.game)}" data-art="${esc(c.boxArtURL || '')}">
+          <div><strong>${completedTitle(c)}</strong>
+            <small>${rewardName ? esc(rewardName) + ' · ' : ''}${count}</small></div>
           <small>${esc(agoText(c.completedAt))}</small>
         </article>`;
       }).join('');
@@ -1732,7 +1734,7 @@ extension WebDashboardAssets {
       includeGlobalPriorities = prioritySource !== 'personal';
       const isDropsPage = ROUTE.name === 'drops';
       const checked = agoText((p.diagnostics && (p.diagnostics.lastCampaignRefreshAt || p.diagnostics.lastSuccessfulPollAt)) || '');
-      const dashboard = `<div class="account-status-header">${minerIdentity(p)}<div class="account-status-body">${minerStateCard(p)}<p class="last-checked muted">${checked && (p.activeCampaign || ['offline', 'error', 'blocked', 'notConfigured', 'waiting'].includes(getStatusConfig(p).kind) || ['campaign', 'unranked'].includes(upNextDecision(p).kind)) ? `Checked ${esc(checked)}` : ''}</p></div></div>${p.account && p.account.twitchAccountId ? `<div id="linkwarnings" class="link-warnings-slot" data-account-id="${esc(p.account.twitchAccountId)}">${linkWarningsBanner(p.account.twitchAccountId)}</div>` : ''}<div class="dashboard-grid">${prioritiesCard(p)}${dropsCard(p)}</div>${issuesCard(p)}${subscriptionRequiredCard()}`;
+      const dashboard = `<div class="account-status-header">${minerIdentity(p)}<div class="account-status-body">${minerStateCard(p)}<p class="last-checked muted">${checked && (p.activeCampaign || ['offline', 'error', 'blocked', 'notConfigured', 'waiting'].includes(getStatusConfig(p).kind) || ['campaign', 'unranked'].includes(upNextDecision(p).kind)) ? `Checked ${esc(checked)}` : ''}</p></div></div>${p.account && p.account.twitchAccountId ? `<div id="linkwarnings" class="link-warnings-slot" data-account-id="${esc(p.account.twitchAccountId)}">${linkWarningsBanner(p.account.twitchAccountId)}</div>` : ''}<div class="dashboard-grid">${prioritiesCard(p)}${dropsCard(p)}</div>${issuesCard(p)}${subscriptionRequiredCard(p)}`;
       $('app').innerHTML = `<main class="miner-detail">${isDropsPage ? minerIdentity(p) + completedDropsPageHTML(p) : dashboard}${notificationModalOpen ? notificationSettingsModal(p) : ''}${globalPrioritiesModalOpen ? globalPrioritiesModal(p) : ''}${campaignsModalOpen ? campaignsModal(p) : ''}${exclusionsModalOpen ? exclusionsModal(p) : ''}${accountRemovalModalOpen ? accountRemovalModal() : ''}</main>`;
       for (const id of ['removeaccount', 'backoverview']) {
         const old = $(id);
@@ -2156,8 +2158,6 @@ extension WebDashboardAssets {
           return;
         }
         if (!GAMES.length) loadGames();
-        const previousCampaigns = CAMPAIGNS;
-        const campaignsReady = loadCampaigns(generation);
         const pr = await api('/me/projection');
         if (!pr || generation !== loadGeneration || accessBusy) return;
         if (pr.status === 404) {
@@ -2176,17 +2176,9 @@ extension WebDashboardAssets {
         accessFailures = 0;
         scheduleAccess(session);
         lastSuccess = new Date();
-        // Campaign metadata often arrives before the projection. Only redraw if
-        // the list changes after this paint, while the same load is still current.
-        const displayedCampaigns = CAMPAIGNS;
-        campaignsReady.then(() => {
-          if (generation !== loadGeneration || displayedCampaigns === CAMPAIGNS || !PROJ || ROUTE.name === 'drops'
-              || needsOnboarding(PROJ) || editingNow() || document.querySelector('[aria-modal="true"]')) return;
-          render(PROJ);
-        });
         // Background refresh with identical data: leave the DOM alone entirely.
         // The link-warning banner has its own state, so it still refreshes.
-        if (soft && !sessionChanged && text === lastPayload && previousCampaigns === CAMPAIGNS) {
+        if (soft && !sessionChanged && text === lastPayload) {
           const slot = $('linkwarnings');
           if (slot) loadLinkWarnings(slot.dataset.accountId);
           return;
@@ -2246,8 +2238,7 @@ extension WebDashboardAssets {
     }
 
     let GAMES = [];
-    // These two only populate suggestion lists, so a failure degrades to an empty picker
-    // rather than a broken page — but it should not be indistinguishable from "no games".
+    // A missing suggestion list should not prevent the dashboard from loading.
     async function loadGames() {
       try {
         const r = await api('/me/games');
@@ -2259,19 +2250,6 @@ extension WebDashboardAssets {
         fillGameOptions();
       } catch (err) {
         console.warn('Could not load the game list:', err);
-      }
-    }
-    async function loadCampaigns(generation) {
-      try {
-        const r = await api('/me/campaigns');
-        if (!r || !r.ok) {
-          console.warn('Could not load the campaign list:', r && r.status);
-          return;
-        }
-        const updated = (await r.json()).campaigns || [];
-        if (generation === loadGeneration && JSON.stringify(updated) !== JSON.stringify(CAMPAIGNS)) CAMPAIGNS = updated;
-      } catch (err) {
-        console.warn('Could not load the campaign list:', err);
       }
     }
     function fillGameOptions() {

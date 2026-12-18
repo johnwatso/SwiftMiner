@@ -125,6 +125,25 @@ struct WebDashboardSettingsView: View {
 
     private var localAccessSection: some View {
         Section {
+            if settings.swiftBotEnabled, let origin = webDashboardOrigin, let url = URL(string: origin) {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Label("Local HTTPS via SwiftBot", systemImage: "network")
+                        Spacer()
+                        Button("Refresh") { Task { await loadSwiftBotTunnelInfo() } }
+                            .disabled(!swiftBotIsConnected || isFetchingTunnelInfo)
+                            .controlSize(.small)
+                    }
+                    if swiftBotIsConnected, let address = swiftBotTunnelInfo?.localAddress(for: url) {
+                        SettingsSecondaryText("Point \(url.host ?? origin) to \(address) in your home DNS. Use the same secure address at home and away.")
+                        Button("Open Dashboard") { openWebpage(origin) }
+                            .controlSize(.small)
+                    } else {
+                        SettingsSecondaryText("If you use your own reverse proxy, forward this address to SwiftMiner on this Mac. Otherwise, register it on the paired SwiftBot tunnel, then turn on Local Network Access and SwiftMiner Dashboard in SwiftBot’s Web Interface settings.")
+                    }
+                }
+            }
+
             Toggle("Allow local sign-in", isOn: $settings.webDashboardLocalEnabled)
 
             if settings.webDashboardLocalEnabled {

@@ -53,6 +53,14 @@ Download the latest stable version from [swiftminer.app](https://swiftminer.app/
 
 SwiftMiner requires macOS 14.0 or later and an internet connection. Release builds support Apple silicon and Intel Macs. See the [getting started guide](https://swiftminer.app/help/getting-started/) for setup help.
 
+### Dashboard access at home and away
+
+If SwiftBot and SwiftMiner run on the same Mac, pair them and register your SwiftMiner dashboard address on SwiftBot’s Cloudflare tunnel. In SwiftBot 2.2.1 or later, open **Web Interface → Local Network** and enable **Local Network Access** and **SwiftMiner Dashboard**. Wait for HTTPS to start. In SwiftMiner’s **Web Dashboard → Local Access**, refresh the local HTTPS status.
+
+Reserve the displayed IPv4 address on your router and point both dashboard hostnames to it in your home DNS. Keep public DNS on Cloudflare. The same HTTPS URLs work in both locations. Use the existing Discord or Twitch sign-in on the shared address. The local operator password stays on the local-only page. For uptime monitoring, use `GET /health` or `HEAD /health`.
+
+If your own reverse proxy handles HTTPS on this Mac, turn on **Reverse Proxy** in SwiftBot’s **Web Interface → Local Network** and leave it on. Forward your SwiftMiner hostname to SwiftMiner’s dashboard port on this Mac (8080 by default). SwiftMiner only accepts connections from the same Mac, so run monitors through the proxy or on that Mac.
+
 ## Why SwiftMiner?
 
 SwiftMiner began because I wanted a proper macOS app for managing Twitch Drops without coordinating several miners or virtual machines. A single place for accounts, progress, updates, and activity made that workflow much easier to look after.

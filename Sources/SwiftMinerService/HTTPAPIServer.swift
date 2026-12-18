@@ -314,10 +314,16 @@ public actor HTTPRouter {
     }
 
     public func handle(_ request: HTTPRequest) async -> HTTPResponse {
+        // Monitors probe these two public routes with HEAD. Keep the GET
+        // headers, including Content-Length, without running any login flows.
+        let probe = request.method == "HEAD" && (request.path == "/health" || request.path == "/")
+        let method = probe ? "GET" : request.method.uppercased()
         for route in routes {
-            guard route.method.uppercased() == request.method.uppercased() else { continue }
+            guard route.method.uppercased() == method else { continue }
             if let params = match(pattern: route.pattern, path: request.path) {
-                return await route.handler(request, params)
+                let response = await route.handler(request, params)
+                if probe { return HTTPResponse(statusCode: response.statusCode, headers: response.headers) }
+                return response
             }
         }
         return .notFound

@@ -208,6 +208,8 @@ public struct WebCampaignSummary: Codable, Sendable {
     public let claimedDrops: Int
     public let subscriptionRequiredDropCount: Int
     public let requiresSubscription: Bool
+    /// Drop IDs the miner can still progress by watching, excluding pending claims.
+    public let earnableDropIDs: [String]?
     public let boxArtURL: String?
     /// Nil for legacy campaign records without individual reward detail.
     public let rewards: [WebCampaignReward]?
@@ -223,6 +225,7 @@ public struct WebCampaignSummary: Codable, Sendable {
         claimedDrops: Int,
         subscriptionRequiredDropCount: Int = 0,
         requiresSubscription: Bool = false,
+        earnableDropIDs: [String]? = nil,
         boxArtURL: String?,
         rewards: [WebCampaignReward]? = nil
     ) {
@@ -236,6 +239,7 @@ public struct WebCampaignSummary: Codable, Sendable {
         self.claimedDrops = claimedDrops
         self.subscriptionRequiredDropCount = subscriptionRequiredDropCount
         self.requiresSubscription = requiresSubscription
+        self.earnableDropIDs = earnableDropIDs
         self.boxArtURL = boxArtURL
         self.rewards = rewards
     }
@@ -600,7 +604,7 @@ public actor DiscordAPIRoutes {
         }
     }
 
-    private func handleGetProjection(request: HTTPRequest, params: [String: String]) async -> HTTPResponse {
+    private func handleGetProjection(request: HTTPRequest, params: [String: String], forWeb: Bool = false) async -> HTTPResponse {
         guard let discordUserId = params["discordUserId"],
               discordUserId.count >= 17, discordUserId.count <= 19,
               discordUserId.allSatisfy({ $0.isNumber }) else {
@@ -611,6 +615,7 @@ public actor DiscordAPIRoutes {
             return .error(code: "user_not_found", message: "User not found.", statusCode: 404)
         }
 
+        if forWeb { return .json(await webMiner(projection)) }
         return HTTPResponse.json(projection)
     }
 
@@ -1023,7 +1028,14 @@ public actor DiscordAPIRoutes {
 #endif
 
     public func webProjection(discordId: String) async -> HTTPResponse {
-        await handleGetProjection(request: emptyRequest(), params: ["discordUserId": discordId])
+        await handleGetProjection(request: emptyRequest(), params: ["discordUserId": discordId], forWeb: true)
+    }
+
+    private func webMiner(_ projection: DiscordUserProjection) async -> DiscordUserProjection {
+        guard let accountId = projection.account?.twitchAccountId else { return projection }
+        var miner = projection
+        miner.campaigns = await onCampaignSummaries?(accountId) ?? []
+        return miner
     }
 
     public func webCampaignAction(discordId: String, campaignId: String, action: String, body: Data) async -> HTTPResponse {
@@ -1104,7 +1116,7 @@ public actor DiscordAPIRoutes {
         guard let projection = await projectionBuilder.buildProjection(twitchId: twitchId) else {
             return .error(code: "miner_not_found", message: "No miner is running for this Twitch account.", statusCode: 404)
         }
-        return HTTPResponse.json(projection)
+        return .json(await webMiner(projection))
     }
 
     public func isOperatorTwitch(twitchId: String) async -> Bool {
@@ -1123,7 +1135,7 @@ public actor DiscordAPIRoutes {
         var projections: [DiscordUserProjection] = []
         for id in ids {
             if let p = await projectionBuilder.buildProjection(twitchId: id) {
-                projections.append(p)
+                projections.append(await webMiner(p))
             }
         }
         let totalMiners = projections.count

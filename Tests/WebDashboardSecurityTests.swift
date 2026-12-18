@@ -8,6 +8,31 @@ import XCTest
 import SwiftMinerCore
 
 final class WebDashboardSecurityTests: XCTestCase {
+    func testPairedLANAddressRequiresMatchingSecureOrigin() throws {
+        let old = #"{"internetAccessEnabled":true,"domain":"example.com","swiftBotHostname":"bot.example.com"}"#
+        let both = #"{"internetAccessEnabled":true,"domain":"example.com","swiftBotHostname":"bot.example.com","localDashboardAddress":"192.168.1.9","localDashboardHostname":"miner.example.com"}"#
+        let url = try XCTUnwrap(URL(string: "https://miner.example.com"))
+        let decoder = JSONDecoder()
+        XCTAssertNil(try decoder.decode(SwiftBotTunnelInfo.self, from: Data(old.utf8)).localAddress(for: url))
+        let info = try decoder.decode(SwiftBotTunnelInfo.self, from: Data(both.utf8))
+        XCTAssertEqual(info.localAddress(for: url), "192.168.1.9")
+        for other in ["https://other.example.com", "http://miner.example.com", "https://miner.example.com:8080"] {
+            XCTAssertNil(info.localAddress(for: try XCTUnwrap(URL(string: other))))
+        }
+    }
+
+    func testProxyHeadProbesAreBodylessAndLimitedToPublicPages() async {
+        let router = HTTPRouter()
+        for path in ["/", "/health", "/me/session"] {
+            await router.register(HTTPRoute(method: "GET", pattern: path) { _, _ in .json(["ok": true]) })
+            let response = await router.handle(HTTPRequest(method: "HEAD", path: path, headers: [:], body: Data()))
+            if path == "/me/session" { XCTAssertEqual(response.statusCode, 404); continue }
+            XCTAssertEqual(response.statusCode, 200)
+            XCTAssertEqual(response.headers["Content-Length"], "11")
+            XCTAssertTrue(response.body.isEmpty)
+        }
+    }
+
 
     func testPublicSessionsIgnoreCookiesPlantedUnderTheLegacyName() async throws {
         let mgr = try await openTempManager()
@@ -820,8 +845,8 @@ final class WebDashboardSecurityTests: XCTestCase {
     }
 
     func testDashboardSeparatesSubscriptionRequiredCampaignsFromUpNext() {
-        XCTAssertTrue(WebDashboardAssets.appJS.contains("CAMPAIGNS.filter(c => !c.requiresSubscription)"))
-        XCTAssertTrue(WebDashboardAssets.appJS.contains("CAMPAIGNS.filter(c => c.requiresSubscription)"))
+        XCTAssertTrue(WebDashboardAssets.appJS.contains("(p.campaigns || []).filter(c => !c.requiresSubscription)"))
+        XCTAssertTrue(WebDashboardAssets.appJS.contains("(p.campaigns || []).filter(c => c.requiresSubscription)"))
         XCTAssertTrue(WebDashboardAssets.appJS.contains("Paid Twitch sub required"))
         // Sub-gated campaigns are their own exception card and never leak into
         // the Up Next decision; the render order is asserted alongside the other
@@ -1023,6 +1048,41 @@ final class WebDashboardSecurityTests: XCTestCase {
         XCTAssertTrue(js.contains("excluded.has(game) || blocked.has(game)"))
     }
 
+    func testUpNextUsesSelectedMinersWatchableDropsAndSkipsFinishedRewards() throws {
+        let context = try XCTUnwrap(JSContext())
+        let script = WebDashboardAssets.appJS
+        let start = try XCTUnwrap(script.range(of: "function upNextDecision(p)"))
+        let end = try XCTUnwrap(script.range(of: "function campaignsModal(p)"))
+        context.evaluateScript(String(script[start.lowerBound..<end.lowerBound]))
+        let helpers = try XCTUnwrap(script.range(of: "function esc(s)"))
+        let afterCard = try XCTUnwrap(script.range(of: "function allowedProfileImageURL("))
+        context.evaluateScript(String(script[helpers.lowerBound..<afterCard.lowerBound]))
+        context.evaluateScript("""
+        function priorityRuleIndex(p, rules, game) { return rules.indexOf(game); }
+        function prioritySourceOf() { return 'global'; }
+        const arc = {game:'ARC Raiders', campaignId:'arc', status:'available', dropCount:3,
+                     claimedDrops:1, subscriptionRequiredDropCount:1, earnableDropIDs:['watch']};
+        const next = {game:'THE FINALS', campaignId:'next', status:'available', earnableDropIDs:['other']};
+        const CAMPAIGNS = [arc];
+        const miner = {state:'idle', priorityGames:['ARC Raiders','THE FINALS'], campaigns:[arc]};
+        const done = {...miner, campaigns:[{...arc, requiresSubscription:true, earnableDropIDs:[]}]};
+        const pending = {...miner, campaigns:[{...arc, earnableDropIDs:[]}]};
+        const fresh = {...miner, campaigns:[arc,next], recentCompletedCampaigns:[
+            {campaignId:'arc', rewards:[{id:'watch',isClaimed:true}, {id:'paid',requiresSubscription:true}]}
+        ]};
+        """)
+        let idleCard = try XCTUnwrap(context.evaluateScript("minerStateCard(done)")?.toString())
+        XCTAssertTrue(idleCard.contains("Up to Date"))
+        XCTAssertFalse(idleCard.contains("Up next"))
+        XCTAssertFalse(idleCard.contains("ARC Raiders"))
+        XCTAssertEqual(context.evaluateScript("upNextDecision(done).kind")?.toString(), "none")
+        XCTAssertEqual(context.evaluateScript("upNextDecision(pending).kind")?.toString(), "none")
+        XCTAssertEqual(context.evaluateScript("upNextDecision(fresh).campaign.game")?.toString(), "THE FINALS")
+        XCTAssertEqual(context.evaluateScript("upNextDecision({...done, priorityGames:[]}).kind")?.toString(), "none")
+        XCTAssertEqual(context.evaluateScript("upNextDecision(miner).campaign.game")?.toString(), "ARC Raiders")
+        XCTAssertNil(context.exception)
+    }
+
     /// The Up Next action is labelled for where it actually lands: the campaign
     /// list opened on the named campaign, or the whole list when none is named.
     func testUpNextActionLabelFollowsItsDestination() {
@@ -1038,7 +1098,7 @@ final class WebDashboardSecurityTests: XCTestCase {
     /// the status accent that belongs to Current Status.
     func testActionableExceptionsRemainAvailableBelowDashboard() {
         let js = WebDashboardAssets.appJS
-        XCTAssertTrue(js.contains("${dropsCard(p)}</div>${issuesCard(p)}${subscriptionRequiredCard()}"))
+        XCTAssertTrue(js.contains("${dropsCard(p)}</div>${issuesCard(p)}${subscriptionRequiredCard(p)}"))
         XCTAssertTrue(js.contains("section-card exception-card\" id=\"route-issues\""))
         XCTAssertTrue(js.contains("section-card exception-card\" id=\"route-subscription\""))
         // Both return early when there is nothing to report, so no empty space
@@ -1946,6 +2006,41 @@ final class WebDashboardSecurityTests: XCTestCase {
         XCTAssertTrue(js.contains("$('signout').addEventListener('click', () => doLogout());"))
         XCTAssertFalse(js.contains("addEventListener('click', doLogout)"))
         XCTAssertTrue(js.contains("accountRemoved === true ? '/login?account_removed=1' : '/login'"))
+    }
+
+    func testRecentDropsAlwaysLeadWithGameArtworkAndCampaignTitle() throws {
+        let context = try XCTUnwrap(JSContext())
+        let script = WebDashboardAssets.appJS
+        let start = try XCTUnwrap(script.range(of: "function completedTitle(c)"))
+        let end = try XCTUnwrap(script.range(of: "function completedDropsPageHTML(p)"))
+        context.evaluateScript(String(script[start.lowerBound..<end.lowerBound]))
+        let html = try XCTUnwrap(context.evaluateScript("""
+            function esc(s) { return String(s).replaceAll('&', '&amp;'); }
+            function agoText() { return ''; }
+            function priorityPreviewGames() { return []; }
+            function rewardArt(url) { return '<img data-reward-art="' + url + '">'; }
+            const game = {game:'THE FINALS', boxArtURL:'https://example.com/finals.jpg'};
+            const charm = {name:'NVIDIA Charm', imageURL:'https://example.com/charm.png', isClaimed:true};
+            dropsCard({recentCompletedCampaigns:[
+              {...game, campaignName:'THE FINALS x NVIDIA', claimedDrops:1, totalDrops:1, rewards:[charm]},
+              {...game, campaignName:'Holiday Gifts', claimedDrops:2, totalDrops:2,
+               rewards:[{name:'Gift 1', isClaimed:true}, {name:'Gift 2', isClaimed:true}]},
+              {...game, campaignName:'Spring', claimedDrops:1, totalDrops:2,
+               rewards:[{name:'Cap & Badge', isClaimed:true}, {name:'Boots', isClaimed:false}]},
+              {...game, campaignName:'THE FINALS', claimedDrops:1, totalDrops:1}
+            ]})
+            """)?.toString())
+        XCTAssertNil(context.exception)
+        let artwork = #"data-game="THE FINALS" data-art="https://example.com/finals.jpg""#
+        XCTAssertEqual(html.components(separatedBy: artwork).count - 1, 4)
+        XCTAssertFalse(html.contains("charm.png"))
+        XCTAssertTrue(html.contains("<strong>THE FINALS — THE FINALS x NVIDIA</strong>"))
+        XCTAssertTrue(html.contains("<small>NVIDIA Charm · 1 / 1 claimed</small>"))
+        XCTAssertTrue(html.contains("<strong>THE FINALS — Holiday Gifts</strong>"))
+        XCTAssertTrue(html.contains("<small>2 / 2 claimed</small>"))
+        XCTAssertTrue(html.contains("<small>Cap &amp; Badge · 1 / 2 claimed</small>"))
+        XCTAssertTrue(html.contains("<strong>THE FINALS</strong>"))
+        XCTAssertTrue(html.contains("<small>1 / 1 claimed</small>"))
     }
 
     func testCompletedRowsDistinguishPartialAndUnknownTotals() throws {

@@ -355,6 +355,16 @@ public struct SwiftBotTunnelInfo: Sendable, Decodable {
     public let domain: String
     /// SwiftBot's own hostname, e.g. "swiftbot.example.com".
     public let swiftBotHostname: String
+    /// Only available over the paired Mac's loopback connection.
+    public let localDashboardHostname: String?
+    public let localDashboardAddress: String?
+
+    public func localAddress(for dashboard: URL) -> String? {
+        guard dashboard.scheme == "https", dashboard.port == nil || dashboard.port == 443,
+              let host = dashboard.host?.lowercased(), host == localDashboardHostname?.lowercased(),
+              let address = localDashboardAddress, !address.isEmpty else { return nil }
+        return address
+    }
 }
 
 /// Outcome of registering a hostname on SwiftBot's Cloudflare tunnel.

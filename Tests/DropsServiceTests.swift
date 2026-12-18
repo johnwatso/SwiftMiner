@@ -61,6 +61,40 @@ final class DropsServiceTests: XCTestCase {
         XCTAssertEqual(merged[0].drops[0].progress?.currentMinutes, 45)
     }
     
+    func testDuplicateProgressKeepsExplicitUnclaimedFlagAndBestMinutesInEitherOrder() {
+        let start = Date(timeIntervalSince1970: 10_000)
+        let drop = Drop(id: "drop", name: "Reward", requiredMinutes: 60, benefitID: "benefit")
+        let campaign = Campaign(
+            id: "campaign", name: "Campaign", game: Game(id: "game", name: "Game"),
+            status: .active, startDate: start, endDate: start.addingTimeInterval(7_200),
+            drops: [drop]
+        )
+        let missing = Progress(
+            id: "instance", dropId: drop.id, dropName: drop.name, campaignId: campaign.id,
+            currentMinutes: 60, requiredMinutes: 60, isClaimed: nil,
+            lastUpdated: start.addingTimeInterval(4_000)
+        )
+
+        for minutes in [60, 45] {
+            var unclaimed = missing
+            unclaimed.isClaimed = false
+            unclaimed.currentMinutes = minutes
+            unclaimed.lastUpdated = start.addingTimeInterval(3_600)
+
+            for records in [[unclaimed, missing], [missing, unclaimed]] {
+                let snapshot = InventorySnapshot(
+                    accountId: "account", benefitIDs: [drop.benefitID],
+                    benefitAwardedAt: [drop.benefitID: start.addingTimeInterval(60)],
+                    progress: records
+                )
+                let merged = DropsService.mergeInventory(snapshot, into: [campaign])[0].drops[0]
+                XCTAssertFalse(merged.isClaimed)
+                XCTAssertEqual(merged.progress?.currentMinutes, 60)
+                XCTAssertTrue(merged.isClaimable)
+            }
+        }
+    }
+
     /// A previously claimed generic lootbox can be reused by a later campaign.
     /// The catalogue may contain only the latest occurrence of its benefit ID.
     func testIncompleteUniqueBenefitRemainsUnclaimedDespiteHistoricalAward() {
