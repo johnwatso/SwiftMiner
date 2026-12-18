@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Release SwiftMiner 1.47.1 - Release Notes</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body {
+      margin: 0;
+      padding: 32px 20px 48px;
+      font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #f4f6f8;
+      color: #0f1720;
+    }
+    main {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 28px;
+      border-radius: 22px;
+      background: rgba(255, 255, 255, 0.86);
+      box-shadow: 0 20px 60px rgba(15, 23, 32, 0.10);
+    }
+    h1 { margin: 0 0 6px; font-size: 30px; line-height: 1.15; }
+    .meta { margin: 0 0 24px; color: #52606d; font-size: 14px; }
+    p { margin: 0 0 16px; }
+    a { color: #0a67a3; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    @media (prefers-color-scheme: dark) {
+      body { background: #0b1015; color: #edf2f7; }
+      main {
+        background: rgba(15, 23, 32, 0.88);
+        box-shadow: 0 24px 70px rgba(0, 0, 0, 0.45);
+      }
+      .meta { color: #9fb0c2; }
+      a { color: #73c3ff; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Release SwiftMiner 1.47.1</h1>
+    <p class="meta">Version 1.47.1</p>
+    <p>Release SwiftMiner 1.47.1</p>
+<p>SwiftMiner 1.47.1 fixes incorrect reward claims, improves the dashboard and adds local HTTPS support through SwiftBot.</p>
+<p>## 🐝 Bug fixes</p>
+<p>- Earning a reward in an earlier campaign no longer marks it as claimed in a new campaign. Thanks to [@onlyPureYogurt](https://github.com/onlyPureYogurt) for the fix in [pull request #13](https://github.com/johnwatso/SwiftMiner/pull/13).<br>- When Twitch reports the same drop twice, SwiftMiner keeps your watched minutes and leaves unclaimed rewards ready to claim.<br>- “Up next” on the web dashboard now follows the selected miner and skips campaigns when the remaining rewards require a subscription or are ready to claim.<br>- Every campaign in “Recent drops” now shows the game artwork and campaign title. If you’ve claimed one reward, its name appears beside the claim count.<br>- Uptime monitors can now send HEAD requests to /health and the dashboard home page without receiving a “Not Found” error.</p>
+<p>## 🏠 Local Dashboard Access</p>
+<p>- When SwiftBot 2.2.1 or later and SwiftMiner run on the same Mac, you can use local HTTPS at home and Cloudflare Tunnel when away.<br>- Open Web Dashboard → Local Access to check the connection and find the IP address to use in your home DNS settings.</p>
+<p>[Full release notes](https://swiftminer.app/release-notes/1.47.1.html)</p>
+    <p><strong>Commit:</strong> <a href="https://github.com/johnwatso/SwiftMiner/commit/4fd381f7d9c2545ab53f837af3a2bf28d51c9ca9">4fd381f</a></p>
+  </main>
+</body>
+</html>

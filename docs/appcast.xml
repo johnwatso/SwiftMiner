@@ -3,12 +3,12 @@
     <channel>
         <title>SwiftMiner</title>
         <item>
-            <title>1.47</title>
-            <pubDate>Thu, 17 Dec 2026 14:36:24 +1300</pubDate>
-            <sparkle:version>2026121714</sparkle:version>
-            <sparkle:shortVersionString>1.47</sparkle:shortVersionString>
+            <title>1.47.1</title>
+            <pubDate>Sat, 19 Dec 2026 09:44:07 +1300</pubDate>
+            <sparkle:version>2026121909</sparkle:version>
+            <sparkle:shortVersionString>1.47.1</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <enclosure url="https://github.com/johnwatso/SwiftMiner/releases/download/v1.47/SwiftMiner-1.47.zip" length="14664989" type="application/octet-stream" sparkle:edSignature="iMkAaxABvabf9Xib2EnJSYGM3hZ4OjG8IWxXMnZ0OPkykEfKsxrVAgPONjfCuEq630FSQikz5DOwVUY2n87lCQ=="/>
+            <enclosure url="https://github.com/johnwatso/SwiftMiner/releases/download/v1.47.1/SwiftMiner-1.47.1.zip" length="14683459" type="application/octet-stream" sparkle:edSignature="iuPNUgbuRx5UsZ1L2XDMCMi4OGoKXeNrkt5YVvqzxRphdBgFBq+dGrdmov1tt7On3JZt7OiJhRbFhPYxZuz4CA=="/>
         </item>
     </channel>
 </rss>
