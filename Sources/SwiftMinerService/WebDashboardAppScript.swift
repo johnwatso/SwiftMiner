@@ -5,9 +5,6 @@ extension WebDashboardAssets {
     let CSRF = null;
     let SESSION = null;
     let PROJ = null;          // last projection (user sessions)
-    let personal = [];        // editable personal priority list (working copy)
-    let includeGlobalPriorities = true;
-    let prioritySource = 'global';
     let notificationSettings = new Map();
     let notificationModalOpen = false;
     // Account-link warnings per miner: { warnings, suppressed }, from the server.
@@ -17,15 +14,10 @@ extension WebDashboardAssets {
     let globalPrioritiesModalOpen = false;
     let campaignsModalOpen = false;
     let campaignsModalFocusId = null;
-    let prioritySourceMenuClose = null;
     let accountMenuClose = null;
-    let personalAddOpen = false;
-    let personalMenuIndex = null;
     let completedDropsPage = 0;
     const COMPLETED_PAGE_SIZE = 20;
     let completedDropsFilter = readCompletedDropsFilter();
-    let prioritiesModalOpen = false;
-    let activityModalOpen = false;
     var exclusionsModalOpen = false;
     var excludedGames = [];
     var accountRemovalModalOpen = false;
@@ -61,7 +53,11 @@ extension WebDashboardAssets {
       }
     }
 
-    function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+    function esc(s) {
+      return String(s ?? '').replace(/[&<>"']/g, c => ({
+        '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
+      })[c]);
+    }
     function endsIn(iso) {
       if (!iso) return '';
       const ms = new Date(iso) - Date.now();
@@ -96,19 +92,6 @@ extension WebDashboardAssets {
       if (isNaN(d)) return '';
       return prefix + ' ' + d.toLocaleDateString([], { month: 'short', day: 'numeric' });
     }
-    function shortDateTime(iso) {
-      if (!iso) return '—';
-      const d = new Date(iso);
-      if (isNaN(d)) return '—';
-      return d.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-    }
-    function healthConfig(d) {
-      const h = d && d.health ? String(d.health) : '';
-      if (h === 'mining') return { label: 'Mining', color: '#34c759' };
-      if (h === 'blocked' || h === 'needsAuth' || h === 'stalled' || h === 'attention') return { label: h === 'stalled' ? 'Stalled' : 'Attention', color: '#ff9f0a' };
-      if (h === 'recovering') return { label: 'Recovering', color: '#56bcff' };
-      return { label: 'Idle', color: '#8e8e93' };
-    }
     function boxart(name, w = 144, h = 192) {
       return 'https://static-cdn.jtvnw.net/ttv-boxart/' + encodeURIComponent(name) + '-' + w + 'x' + h + '.jpg';
     }
@@ -117,12 +100,6 @@ extension WebDashboardAssets {
       img.addEventListener('error', hide);
       if (img.hasAttribute('src') && img.complete && !img.naturalWidth) hide();
     }
-    function pillClass(state) {
-      if (state === 'active') return 'active';
-      if (state === 'blocked' || state === 'notConfigured') return 'blocked';
-      return 'idle';
-    }
-
     // ---------- user dashboard ----------
 
     function getStatusConfig(p) {
@@ -192,63 +169,6 @@ extension WebDashboardAssets {
           icon: `<svg class="status-svg" viewBox="0 0 24 24" fill="none" stroke="#8e8e93" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="16" r="1"></circle><rect x="3" y="10" width="18" height="12" rx="2"></rect><path d="M7 10V7a5 5 0 0 1 10 0v3"></path></svg>`
         };
       }
-    }
-
-    function progressStateCard(p, cfg, style = '') {
-      const styleAttr = style ? ` style="${style}"` : '';
-      if (p.activeCampaign) {
-        const c = p.activeCampaign;
-        const pr = c.progress || {};
-        const pct = Math.max(0, Math.min(100, Number(pr.pct || 0)));
-        const isCompleted = pct >= 100;
-        const ends = endsIn(c.endsAt);
-        const metaStatus = isCompleted
-          ? '<span style="color:var(--green);font-weight:600;">Drop earned</span>'
-          : `<span>Mining${ends ? ' · ' + ends : ''}</span>`;
-        return `
-          <div class="hero-progress"${styleAttr}>
-            <div class="progress-header">
-              <span class="progress-title">${esc(c.game)}</span>
-              <span class="progress-pct" style="color: ${isCompleted ? 'var(--green)' : 'var(--blue-a)'}">${pct}%</span>
-            </div>
-            <div class="bar"><i style="width:${pct}%${isCompleted ? ';background:linear-gradient(90deg, var(--green), #30d158);box-shadow:0 0 12px rgba(52,199,89,0.45);' : ''}"></i></div>
-            <div class="progress-meta">
-              <span>${esc(pr.current || 0)} / ${esc(pr.required || 0)} ${esc(pr.unit || '')}</span>
-              ${metaStatus}
-            </div>
-          </div>
-        `;
-      }
-
-      if (p.state === 'idle') {
-        return `
-          <div class="up-to-date-state"${styleAttr}>
-            <span class="up-to-date-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="m9 12 2 2 4-4"></path></svg>
-            </span>
-            <div>
-              <div class="up-to-date-title">Up to Date</div>
-              <div class="up-to-date-detail">All currently available drops are complete.</div>
-            </div>
-          </div>
-        `;
-      }
-
-      const title = cfg.headline;
-      const meta = cfg.subtitle || 'Waiting for the next campaign update.';
-      return `
-        <div class="hero-progress"${styleAttr}>
-          <div class="progress-header">
-            <span class="progress-title">${esc(title)}</span>
-            <span class="progress-pct" style="color:${cfg.color}">0%</span>
-          </div>
-          <div class="bar"><i style="width:0%;background:linear-gradient(90deg, ${cfg.color}, ${cfg.color});box-shadow:none"></i></div>
-          <div class="progress-meta">
-            <span>${esc(meta)}</span>
-            <span>${esc(p.state || 'idle')}</span>
-          </div>
-        </div>
-      `;
     }
 
     function activeCampaignSubtitle(c, campaigns) {
@@ -429,11 +349,12 @@ extension WebDashboardAssets {
       const detail = ['Nothing waiting to be mined'];
       if (checked) detail.push('Checked ' + checked);
       if (upcoming && starts) detail.push('Next: ' + upcoming.game + ' ' + starts);
+      const summary = esc(detail.join(' · '));
       return `<section class="card status-card status-strip" id="route-campaigns" style="--status-color:${cfg.color}" aria-label="Miner state">
         <span class="status-strip-icon" aria-hidden="true">${cfg.icon}</span>
         <div class="status-strip-copy">
-          <h3>${esc(cfg.headline)}</h3>
-          <p title="${esc(detail.join(' · '))}">${esc(detail.join(' · '))}</p>
+          <h3 class="up-to-date-state">${esc(cfg.headline)}</h3>
+          <p title="${summary}">${summary}</p>
         </div>
         ${refresh}
       </section>`;
@@ -1020,18 +941,6 @@ extension WebDashboardAssets {
       });
     }
 
-    function hasMultipleConfiguredMiners(p) {
-      return Number(p && p.configuredMinerCount || 0) > 1;
-    }
-
-    /// Artwork for a personal entry: the projection's own map first, then the
-    /// campaign list, and hydrateArt falls back to the CDN guess after that.
-    function personalArtworkURL(p, game) {
-      return priorityArtworkURL(p, game) || campaignArtworkURL(game);
-    }
-
-    /// Move / remove for one row. Move Up is disabled at the top, Move Down at
-    /// the bottom, and both when there is nothing to reorder against.
     function exclusionsRow(p) {
       if (!(p && p.account && p.account.twitchAccountId)) return '';
       const canEdit = SESSION?.provider === 'local' || SESSION?.editableExclusions?.includes(String(p.account.twitchAccountId));
@@ -1221,7 +1130,11 @@ extension WebDashboardAssets {
       document.querySelectorAll('[data-exclusion-game]').forEach(button => button.addEventListener('click', () => toggle(button.dataset.exclusionGame)));
       document.querySelectorAll('[data-remove-exclusion]').forEach(button => button.addEventListener('click', () => toggle(button.dataset.removeExclusion)));
       const search = $('exclusionsearch');
-      search.addEventListener('input', () => {
+      if (!GAMES.length) loadGames().then(() => {
+        if (search === $('exclusionsearch') && search.value) updateOptions();
+      });
+      search.addEventListener('input', updateOptions);
+      function updateOptions() {
         const query = search.value;
         const options = query.trim()
           ? GAMES.filter(game => String(game).toLowerCase().includes(query.toLowerCase())).slice(0, 60)
@@ -1229,7 +1142,7 @@ extension WebDashboardAssets {
         $('exclusionoptions').innerHTML = options.map(exclusionOption).join('') || `<div class="muted" style="font-size:13px">${query.trim() ? 'No matching active games.' : 'Search for a game to exclude.'}</div>`;
         hydrateArt($('exclusionoptions'));
         document.querySelectorAll('[data-exclusion-game]').forEach(button => button.addEventListener('click', () => toggle(button.dataset.exclusionGame)));
-      });
+      }
     }
 
     async function saveExclusions() {
@@ -1716,6 +1629,21 @@ extension WebDashboardAssets {
       if (button) button.hidden = !visible;
     }
 
+    function dashboardHTML(p) {
+      const checked = agoText((p.diagnostics && (p.diagnostics.lastCampaignRefreshAt || p.diagnostics.lastSuccessfulPollAt)) || '');
+      const kind = getStatusConfig(p).kind;
+      const showChecked = checked && (p.activeCampaign
+        || ['offline', 'error', 'blocked', 'notConfigured', 'waiting'].includes(kind)
+        || ['campaign', 'unranked'].includes(upNextDecision(p).kind));
+      const id = p.account?.twitchAccountId;
+      const warnings = id
+        ? `<div id="linkwarnings" class="link-warnings-slot" data-account-id="${esc(id)}">${linkWarningsBanner(id)}</div>`
+        : '';
+      return `<div class="account-status-header">${minerIdentity(p)}<div class="account-status-body">
+        ${minerStateCard(p)}<p class="last-checked muted">${showChecked ? `Checked ${esc(checked)}` : ''}</p>
+        </div></div>${warnings}<div class="dashboard-grid">${prioritiesCard(p)}${dropsCard(p)}</div>${issuesCard(p)}${subscriptionRequiredCard(p)}`;
+    }
+
     function render(p) {
       if (PROJ?.account?.twitchAccountId !== p?.account?.twitchAccountId) {
         exclusionsModalOpen = notificationModalOpen = accountRemovalModalOpen = globalPrioritiesModalOpen = campaignsModalOpen = false;
@@ -1729,13 +1657,8 @@ extension WebDashboardAssets {
         renderOnboarding(p);
         return;
       }
-      personal = (p.personalPriorityGames || []).slice();
-      prioritySource = p.prioritySource || (p.includesGlobalPriorityGames === false ? 'personal' : 'global');
-      includeGlobalPriorities = prioritySource !== 'personal';
       const isDropsPage = ROUTE.name === 'drops';
-      const checked = agoText((p.diagnostics && (p.diagnostics.lastCampaignRefreshAt || p.diagnostics.lastSuccessfulPollAt)) || '');
-      const dashboard = `<div class="account-status-header">${minerIdentity(p)}<div class="account-status-body">${minerStateCard(p)}<p class="last-checked muted">${checked && (p.activeCampaign || ['offline', 'error', 'blocked', 'notConfigured', 'waiting'].includes(getStatusConfig(p).kind) || ['campaign', 'unranked'].includes(upNextDecision(p).kind)) ? `Checked ${esc(checked)}` : ''}</p></div></div>${p.account && p.account.twitchAccountId ? `<div id="linkwarnings" class="link-warnings-slot" data-account-id="${esc(p.account.twitchAccountId)}">${linkWarningsBanner(p.account.twitchAccountId)}</div>` : ''}<div class="dashboard-grid">${prioritiesCard(p)}${dropsCard(p)}</div>${issuesCard(p)}${subscriptionRequiredCard(p)}`;
-      $('app').innerHTML = `<main class="miner-detail">${isDropsPage ? minerIdentity(p) + completedDropsPageHTML(p) : dashboard}${notificationModalOpen ? notificationSettingsModal(p) : ''}${globalPrioritiesModalOpen ? globalPrioritiesModal(p) : ''}${campaignsModalOpen ? campaignsModal(p) : ''}${exclusionsModalOpen ? exclusionsModal(p) : ''}${accountRemovalModalOpen ? accountRemovalModal() : ''}</main>`;
+      $('app').innerHTML = `<main class="miner-detail">${isDropsPage ? minerIdentity(p) + completedDropsPageHTML(p) : dashboardHTML(p)}${notificationModalOpen ? notificationSettingsModal(p) : ''}${globalPrioritiesModalOpen ? globalPrioritiesModal(p) : ''}${campaignsModalOpen ? campaignsModal(p) : ''}${exclusionsModalOpen ? exclusionsModal(p) : ''}${accountRemovalModalOpen ? accountRemovalModal() : ''}</main>`;
       for (const id of ['removeaccount', 'backoverview']) {
         const old = $(id);
         if (old) old.remove();
@@ -1770,7 +1693,6 @@ extension WebDashboardAssets {
         wireNotificationModal(notifications, accountId);
         if (!notificationSettings.has(String(accountId))) loadNotificationSettings(accountId);
       }
-      fillGameOptions();
       applyRoute();
     }
 
@@ -2157,7 +2079,6 @@ extension WebDashboardAssets {
           scheduleAccess(session);
           return;
         }
-        if (!GAMES.length) loadGames();
         const pr = await api('/me/projection');
         if (!pr || generation !== loadGeneration || accessBusy) return;
         if (pr.status === 404) {
@@ -2171,14 +2092,17 @@ extension WebDashboardAssets {
         if (!pr.ok) throw new Error('Projection request failed with status ' + pr.status);
         const text = await pr.text();
         if (generation !== loadGeneration || accessBusy) return;
-        const data = JSON.parse(text);
+        // Parse only a new payload. An identical successful poll still
+        // refreshes the independent link warnings and access timers.
+        const unchanged = soft && !sessionChanged && text === lastPayload;
+        const data = unchanged ? null : JSON.parse(text);
         $('loadnotice').hidden = true;
         accessFailures = 0;
         scheduleAccess(session);
         lastSuccess = new Date();
         // Background refresh with identical data: leave the DOM alone entirely.
         // The link-warning banner has its own state, so it still refreshes.
-        if (soft && !sessionChanged && text === lastPayload) {
+        if (unchanged) {
           const slot = $('linkwarnings');
           if (slot) loadLinkWarnings(slot.dataset.accountId);
           return;
@@ -2238,7 +2162,6 @@ extension WebDashboardAssets {
     }
 
     let GAMES = [];
-    // A missing suggestion list should not prevent the dashboard from loading.
     async function loadGames() {
       try {
         const r = await api('/me/games');
@@ -2247,15 +2170,9 @@ extension WebDashboardAssets {
           return;
         }
         GAMES = (await r.json()).games || [];
-        fillGameOptions();
       } catch (err) {
         console.warn('Could not load the game list:', err);
       }
-    }
-    function fillGameOptions() {
-      const dl = $('gamesuggest');
-      if (!dl) return;
-      dl.innerHTML = GAMES.map(g => `<option value="${esc(g)}"></option>`).join('');
     }
 
     document.addEventListener('click', async (e) => {
@@ -2285,10 +2202,10 @@ extension WebDashboardAssets {
         } else if (r) {
           let detail = 'Refresh failed';
           try { detail = (await r.json()).message || detail; } catch {}
-          alert(detail);
+          showToast(detail);
         }
       } catch (err) {
-        alert('Failed to trigger refresh: ' + err.message);
+        showToast('Failed to trigger refresh: ' + err.message);
       } finally {
         // load() may have re-rendered the card; update whichever button is live.
         const live = document.querySelector(`.refresh-btn[data-account-id="${CSS.escape(accountId)}"]`) || btn;

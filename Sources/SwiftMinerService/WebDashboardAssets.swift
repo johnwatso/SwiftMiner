@@ -337,9 +337,6 @@ enum WebDashboardAssets {
           border-radius: 14px; background: rgba(52,199,89,0.13); box-shadow: inset 0 1px rgba(255,255,255,0.08);
         }
         .removal-notice strong { color: #e6ffec; }
-        .detail-nav { margin: 0 0 14px; }
-        .back-row { display: flex; align-items: center; gap: 10px; }
-        .back-row .hero-info { min-width: 0; }
         .issue-row {
           display: flex; align-items: flex-start; gap: 10px; padding: 10px 0;
           border-top: 1px solid var(--glass-stroke);
@@ -416,22 +413,6 @@ enum WebDashboardAssets {
         .savemsg.ok { color: var(--green); }
         .savemsg.err { color: var(--orange); }
 
-        /* New Redesigned UI Elements aligned with Native GUI */
-        .hero-card {
-          background: linear-gradient(180deg, var(--glass-top), var(--glass-bottom));
-          border: 1px solid var(--glass-stroke); border-radius: 18px;
-          box-shadow: 0 10px 26px rgba(0,0,0,0.26);
-          backdrop-filter: blur(20px) saturate(1.4); -webkit-backdrop-filter: blur(20px) saturate(1.4);
-          padding: 22px; margin: 0 0 14px;
-          display: flex;
-          flex-direction: column;
-          gap: 18px;
-        }
-        .hero-header {
-          display: flex;
-          align-items: flex-start;
-          gap: 16px;
-        }
         .status-icon-container {
           width: 44px; height: 44px; border-radius: 50%;
           display: grid; place-items: center; flex: none;
@@ -441,55 +422,6 @@ enum WebDashboardAssets {
         .status-svg {
           width: 22px; height: 22px;
         }
-        .hero-info {
-          flex: 1; min-width: 0;
-        }
-        .hero-headline {
-          font-size: 19px; font-weight: 700; margin: 0 0 4px; letter-spacing: -0.02em;
-        }
-        .hero-subtitle {
-          font-size: 13px; color: var(--muted); margin: 0; line-height: 1.4;
-        }
-        .hero-progress {
-          padding: 14px;
-          background: rgba(255,255,255,0.04);
-          border: 1px solid var(--glass-stroke);
-          border-radius: 12px;
-          display: flex;
-          flex-direction: column;
-          gap: 10px;
-        }
-        .hero-progress .progress-header {
-          display: flex; justify-content: space-between; align-items: center;
-        }
-        .hero-progress .progress-title {
-          font-size: 13px; font-weight: 600; color: var(--text);
-        }
-        .hero-progress .progress-pct {
-          font-size: 13px; font-weight: 700; color: var(--green);
-        }
-        .hero-progress .bar {
-          margin: 0;
-        }
-        .hero-progress .bar > i {
-          background: linear-gradient(90deg, #34c759, #30d158);
-          box-shadow: 0 0 12px rgba(52,199,89,0.45);
-        }
-        .hero-progress .progress-meta {
-          display: flex; justify-content: space-between; font-size: 11px; color: var(--muted);
-        }
-        .up-to-date-state {
-          display: flex; align-items: center; gap: 12px; padding: 14px;
-          border: 1px solid rgba(52,199,89,0.28); border-radius: 12px;
-          background: rgba(52,199,89,0.10);
-        }
-        .up-to-date-icon {
-          width: 28px; height: 28px; flex: none; display: grid; place-items: center;
-          color: var(--green); border-radius: 50%; background: rgba(52,199,89,0.16);
-        }
-        .up-to-date-icon svg { width: 18px; height: 18px; }
-        .up-to-date-title { color: var(--text); font-size: 14px; font-weight: 700; }
-        .up-to-date-detail { margin-top: 2px; color: var(--muted); font-size: 12px; }
         /* Your priorities: an ordered queue. The rank is the point, so it leads
            each row, and the row itself stays a row — not a card. */
         .priority-rows { list-style: none; margin: 9px 0 0; padding: 0; }

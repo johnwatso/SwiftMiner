@@ -147,28 +147,24 @@ public actor WebDashboardRoutes {
         await router.register(HTTPRoute(method: "GET", pattern: WebDashboardConfig.appPath) { req, _ in
             await me.handleApp(req)
         })
-        await router.register(HTTPRoute(method: "GET", pattern: "/app/app.js") { _, _ in
-            var script = WebDashboardAssets.appJS
+        // Immutable for the lifetime of this router, including the Debug fixture.
+        var script = WebDashboardAssets.appJS
 #if DEBUG
-            // Declares the one same-origin portrait the avatar guard will accept.
-            // Absent from every build that is not taking marketing captures.
-            if MarketingDashboardFixture.isEnabled {
-                script = MarketingDashboardFixture.scriptPrelude + script
-            }
+        if MarketingDashboardFixture.isEnabled {
+            script = MarketingDashboardFixture.scriptPrelude + script
+        }
 #endif
-            return HTTPResponse(statusCode: 200,
-                                headers: ["Content-Type": "application/javascript; charset=utf-8",
-                                          "X-Content-Type-Options": "nosniff",
-                                          "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"],
-                                body: Data(script.utf8))
-        })
-        await router.register(HTTPRoute(method: "GET", pattern: "/app/login.js") { _, _ in
-            HTTPResponse(statusCode: 200,
-                         headers: ["Content-Type": "application/javascript; charset=utf-8",
-                                   "X-Content-Type-Options": "nosniff",
-                                   "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"],
-                         body: Data(WebDashboardAssets.loginJS.utf8))
-        })
+        for (path, source) in [("/app/app.js", script), ("/app/login.js", WebDashboardAssets.loginJS)] {
+            let bytes = Data(source.utf8)
+            await router.register(HTTPRoute(method: "GET", pattern: path) { _, _ in
+                HTTPResponse(statusCode: 200,
+                             headers: ["Content-Type": "application/javascript; charset=utf-8",
+                                       "Content-Length": String(bytes.count),
+                                       "X-Content-Type-Options": "nosniff",
+                                       "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"],
+                             body: bytes)
+            })
+        }
         // Browsers request /favicon.ico unprompted; modern ones accept PNG
         // bytes there. The <link rel="icon"> tags on each page make the format
         // explicit anyway.

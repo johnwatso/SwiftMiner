@@ -4,6 +4,7 @@ extension WebDashboardAssets {
       const canvas = document.getElementById('nebula-canvas');
       if (!canvas) return;
       const ctx = canvas.getContext('2d');
+      if (!ctx) return;
       
       const viewport = () => window.visualViewport || window;
       const resizeCanvas = () => {
@@ -14,9 +15,6 @@ extension WebDashboardAssets {
       let width = 0;
       let height = 0;
       resizeCanvas();
-
-      window.addEventListener('resize', resizeCanvas);
-      window.visualViewport?.addEventListener('resize', resizeCanvas);
 
       const saluteLayer = document.querySelector('.salute-layer');
       const saluteEnabled = document.body?.dataset.saluteEasterEgg === 'true';
@@ -95,7 +93,7 @@ extension WebDashboardAssets {
         });
       }
       
-      function animate() {
+      function draw() {
         ctx.clearRect(0, 0, width, height);
         
         ctx.globalCompositeOperation = 'screen';
@@ -142,9 +140,26 @@ extension WebDashboardAssets {
           ctx.fill();
         }
         
-        requestAnimationFrame(animate);
       }
-      
+
+      let frame = null;
+      function animate() {
+        draw();
+        frame = prefersReducedMotion.matches ? null : requestAnimationFrame(animate);
+      }
+
+      function resize() {
+        resizeCanvas();
+        // Resizing clears the canvas, even when animation is paused.
+        if (prefersReducedMotion.matches) draw();
+      }
+
+      window.addEventListener('resize', resize);
+      window.visualViewport?.addEventListener('resize', resize);
+      prefersReducedMotion.addEventListener('change', () => {
+        if (frame !== null) cancelAnimationFrame(frame);
+        animate();
+      });
       animate();
     })();
     """
@@ -507,6 +522,9 @@ extension WebDashboardAssets {
             transform: translate3d(0, 42px, 0) scale(0.72) rotate(calc(var(--spin, 0deg) * -1));
             animation: salute-rise 3.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
             will-change: transform, opacity;
+          }
+          @media (prefers-reduced-motion: reduce) {
+            .salute { animation: none; opacity: 0.9; transform: none; }
           }
           @keyframes salute-rise {
             0% { opacity: 0; transform: translate3d(0, 42px, 0) scale(0.72) rotate(calc(var(--spin, 0deg) * -1)); }
