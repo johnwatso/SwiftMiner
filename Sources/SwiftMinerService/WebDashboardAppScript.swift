@@ -988,10 +988,10 @@ extension WebDashboardAssets {
       return `<div class="modal-backdrop" id="notificationsmodal" data-notification-account="${esc(accountId)}">
         <section class="modal-card notification-modal" role="dialog" aria-modal="true" aria-labelledby="notificationstitle" tabindex="-1">
           <div class="modal-header">
-            <div class="copy"><div class="modal-title" id="notificationstitle">Notification settings</div><div class="modal-subtitle">Choose when SwiftMiner sends you a direct message on Discord.</div></div>
+            <div class="copy"><div class="modal-title" id="notificationstitle">Notifications for @${esc(p.account.username || accountDisplayName(p.account))}</div><div class="modal-subtitle">These alerts go to the Discord account linked to this miner.</div></div>
             <button class="modal-close" id="closenotifications" type="button" aria-label="Close notification settings"><!-- @license lucide-static v0.460.0 - ISC --><svg class="lucide lucide-x" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg></button>
           </div>
-          <div id="notificationsbody" class="notification-body">${settings ? notificationSettingsForm(accountId, settings) : '<p class="muted">Loading notification preferences…</p>'}</div>
+          <div id="notificationsbody" class="notification-body">${settings ? notificationSettingsForm(accountId, settings) : '<p class="muted" role="status">Loading notification preferences…</p>'}</div>
         </section>
       </div>`;
     }
@@ -1006,7 +1006,7 @@ extension WebDashboardAssets {
     function notificationSettingsForm(accountId, s) {
       const eventRow = (key, label, note, locked = false) => `<label class="notification-row"><span><strong>${label}</strong><small>${note}</small></span><input type="checkbox" role="switch" data-notification-event="${key}" ${s.events[key] || locked ? 'checked' : ''} ${locked ? 'disabled' : ''}></label>`;
       return `<div class="notification-settings" data-notification-form="${esc(accountId)}">
-        ${s.discordAvailable ? '' : '<p class="notification-note">Alerts are sent as Discord direct messages, which need a linked Discord account and SwiftBot. Your choices are kept for when that is set up.</p>'}
+        <p class="notification-note">${s.discordAvailable ? 'Discord direct messages are available.' : 'Discord messages are unavailable. Your choices are saved until a Discord account and SwiftBot are connected.'}</p>
         ${eventRow('campaignClaimed', 'Campaign complete', 'Every reward in a campaign has been claimed.')}
         ${eventRow('accountLinking', 'Account linking required', 'You need to link a game account to Twitch to receive drops for a priority game.')}
         ${eventRow('campaignDetected', 'Priority campaign found', 'A new campaign matches your priority games.')}
@@ -1023,17 +1023,26 @@ extension WebDashboardAssets {
     }
 
     async function loadNotificationSettings(accountId) {
-      const r = await api('/me/miners/' + encodeURIComponent(accountId) + '/notifications');
-      if (!r || !r.ok) {
-        const modal = document.getElementById('notificationsmodal');
-        if (modal && modal.dataset.notificationAccount === String(accountId)) modal.querySelector('#notificationsbody').innerHTML = '<p class="muted">Could not load notification preferences. Close and try again.</p>';
-        return;
-      }
-      notificationSettings.set(String(accountId), await r.json());
-      const modal = document.getElementById('notificationsmodal');
-      if (modal && modal.dataset.notificationAccount === String(accountId)) {
-        modal.querySelector('#notificationsbody').innerHTML = notificationSettingsForm(accountId, notificationSettings.get(String(accountId)));
+      const modal = $('notificationsmodal');
+      if (!modal || modal.dataset.notificationAccount !== String(accountId)) return;
+      const body = modal.querySelector('#notificationsbody');
+      try {
+        const response = await api('/me/miners/' + encodeURIComponent(accountId) + '/notifications');
+        if (!response?.ok) throw new Error();
+        const settings = await response.json();
+        if (!settings?.events) throw new Error();
+        if (!modal.isConnected) return;
+        notificationSettings.set(String(accountId), settings);
+        body.innerHTML = notificationSettingsForm(accountId, settings);
         wireNotificationSettings(modal, accountId);
+      } catch {
+        if (!modal.isConnected) return;
+        body.innerHTML = '<p role="alert">Couldn’t load notification settings. Check your connection and try again.</p><button type="button" class="btn-secondary">Retry</button>';
+        body.querySelector('button').onclick = () => {
+          modal.querySelector('[role="dialog"]').focus();
+          body.innerHTML = '<p role="status">Loading notification preferences…</p>';
+          loadNotificationSettings(accountId);
+        };
       }
     }
 
@@ -1056,22 +1065,29 @@ extension WebDashboardAssets {
       if (!LINK_WARNINGS.has(String(accountId))) loadLinkWarnings(accountId);
       const save = card.querySelector('[data-notification-save]');
       if (save) save.onclick = async () => {
+        if (save.getAttribute('aria-disabled') === 'true') return;
         const form = card.querySelector('[data-notification-form]');
         const events = {};
-        form.querySelectorAll('[data-notification-event]:not([disabled])').forEach(input => { events[input.dataset.notificationEvent] = input.checked; });
-        save.disabled = true;
+        const switches = form.querySelectorAll('[data-notification-event]:not([disabled])');
+        switches.forEach(input => { events[input.dataset.notificationEvent] = input.checked; });
+        save.setAttribute('aria-disabled', 'true');
+        switches.forEach(input => input.disabled = true);
         const message = form.querySelector('[data-notification-message]');
         message.textContent = 'Saving…';
         try {
           const r = await api('/me/miners/' + encodeURIComponent(accountId) + '/notifications', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ events }) });
           if (!r || !r.ok) { const error = r ? await r.json().catch(() => ({})) : {}; throw new Error(error.message || 'Could not save notification settings.'); }
           const updated = await r.json();
+          if (!updated?.events) throw new Error('Could not confirm notification settings. Try again.');
           notificationSettings.set(String(accountId), updated);
-          card.querySelector('#notificationsbody').innerHTML = notificationSettingsForm(accountId, updated);
-          card.querySelector('[data-notification-message]').textContent = 'Saved.';
-          wireNotificationSettings(card, accountId);
-        } catch (error) { message.textContent = error.message || 'Could not save notification settings.'; }
-        finally { const button = card.querySelector('[data-notification-save]'); if (button) button.disabled = false; }
+          switches.forEach(input => input.checked = !!updated.events[input.dataset.notificationEvent]);
+          message.textContent = 'Saved.';
+        } catch (error) {
+          message.textContent = error.message || 'Could not save notification settings.';
+        } finally {
+          switches.forEach(input => input.disabled = false);
+          save.removeAttribute('aria-disabled');
+        }
       };
     }
 
@@ -1092,10 +1108,12 @@ extension WebDashboardAssets {
       </button>`;
     }
 
+    function exclusionChips() {
+      return excludedGames.map(game => `<span class="chip">${esc(game)} <button class="remove-btn" data-remove-exclusion="${esc(game)}" aria-label="Include ${esc(game)} again">Include</button></span>`).join('')
+        || '<span class="muted">No games excluded.</span>';
+    }
+
     function exclusionsModal(p) {
-      const filter = String($('exclusionsearch') ? $('exclusionsearch').value : '').trim().toLowerCase();
-      const matches = filter ? GAMES.filter(game => String(game).toLowerCase().includes(filter)).slice(0, 60) : [];
-      const rows = matches.map(exclusionOption).join('');
       return `<div class="modal-backdrop" id="exclusionsmodal">
         <section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="exclusionstitle" tabindex="-1">
           <div class="modal-header">
@@ -1104,10 +1122,10 @@ extension WebDashboardAssets {
               <div class="modal-subtitle">This miner will not watch or claim drops for these games. Other miners are unaffected.</div>
             </div>
           </div>
-          <div class="chips" style="margin-bottom:12px">${excludedGames.length ? excludedGames.map(game => `<span class="chip">${esc(game)} <button class="remove-btn" data-remove-exclusion="${esc(game)}" aria-label="Include ${esc(game)} again">×</button></span>`).join('') : '<span class="muted" style="font-size:13px">No games excluded.</span>'}</div>
-          <div class="addrow" style="margin:0"><input id="exclusionsearch" aria-label="Search active games to exclude" placeholder="Search active games…" autocomplete="off"><button class="btn-secondary" id="closeexclusions" type="button">Done</button></div>
-          <div class="campaign-list" id="exclusionoptions" style="margin-top:12px">${rows || `<div class="muted" style="font-size:13px">${filter ? 'No matching active games.' : 'Search for a game to exclude.'}</div>`}</div>
-          <div class="savemsg" id="exclusionsmsg"></div>
+          <div class="chips" id="exclusionchips">${exclusionChips()}</div>
+          <div class="addrow"><input id="exclusionsearch" aria-label="Search active games to exclude" placeholder="Search active games…" autocomplete="off"><button class="btn-secondary" id="closeexclusions" type="button">Close</button></div>
+          <div class="savemsg" id="exclusionsmsg" role="status">Changes save automatically.</div>
+          <div class="campaign-list" id="exclusionoptions"></div>
         </section>
       </div>`;
     }
@@ -1130,58 +1148,103 @@ extension WebDashboardAssets {
       wireDialogKeys(modal, closeExclusionsModal);
       $('closeexclusions').addEventListener('click', closeExclusionsModal);
       modal.addEventListener('click', event => { if (event.target === modal) closeExclusionsModal(); });
-      const toggle = game => {
-        if (pendingExclusions.has(PROJ?.account?.twitchAccountId)) return;
-        const index = excludedGames.findIndex(item => item.toLowerCase() === String(game).toLowerCase());
-        if (index >= 0) excludedGames.splice(index, 1); else excludedGames.push(game);
-        saveExclusions();
-      };
-      document.querySelectorAll('[data-exclusion-game]').forEach(button => button.addEventListener('click', () => toggle(button.dataset.exclusionGame)));
-      document.querySelectorAll('[data-remove-exclusion]').forEach(button => button.addEventListener('click', () => toggle(button.dataset.removeExclusion)));
-      const search = $('exclusionsearch');
-      if (!GAMES.length) loadGames().then(() => {
-        if (search === $('exclusionsearch') && search.value) updateOptions();
+      $('exclusionsearch').addEventListener('input', updateExclusionOptions);
+      modal.addEventListener('click', event => {
+        const option = event.target.closest('[data-exclusion-game], [data-remove-exclusion]');
+        if (!option || pendingExclusions.has(minerId(PROJ))) return;
+        const game = option.dataset.exclusionGame || option.dataset.removeExclusion;
+        const index = excludedGames.findIndex(item => item.toLowerCase() === game.toLowerCase());
+        if (index >= 0) excludedGames.splice(index, 1);
+        else excludedGames.push(game);
+        saveExclusions(option);
       });
-      search.addEventListener('input', updateOptions);
-      function updateOptions() {
-        const query = search.value;
-        const options = query.trim()
-          ? GAMES.filter(game => String(game).toLowerCase().includes(query.toLowerCase())).slice(0, 60)
-          : [];
-        $('exclusionoptions').innerHTML = options.map(exclusionOption).join('') || `<div class="muted" style="font-size:13px">${query.trim() ? 'No matching active games.' : 'Search for a game to exclude.'}</div>`;
-        hydrateArt($('exclusionoptions'));
-        document.querySelectorAll('[data-exclusion-game]').forEach(button => button.addEventListener('click', () => toggle(button.dataset.exclusionGame)));
-      }
+      // The game catalogue is only used while editing exclusions.
+      if (gameListState === 'idle' || gameListState === 'error') loadGames();
+      else updateExclusionOptions();
     }
 
-    async function saveExclusions() {
-      const accountId = PROJ && PROJ.account && PROJ.account.twitchAccountId;
+    function updateExclusionOptions() {
+      const list = $('exclusionoptions');
+      if (!list) return;
+      const filter = $('exclusionsearch').value.trim().toLowerCase();
+      if (gameListState === 'error') {
+        list.innerHTML = '<div role="alert">Couldn’t load active games.</div><button type="button" class="btn-secondary">Retry</button>';
+        list.querySelector('button').onclick = () => {
+          $('exclusionsearch').focus();
+          loadGames();
+        };
+      } else if (gameListState !== 'ready') {
+        list.innerHTML = '<div class="muted" role="status">Loading active games…</div>';
+      } else {
+        const matches = [];
+        if (filter) {
+          for (const game of GAMES) {
+            if (game.toLowerCase().includes(filter)) matches.push(game);
+            if (matches.length === 60) break;
+          }
+        }
+        list.innerHTML = matches.map(exclusionOption).join('') ||
+          `<div class="muted" role="status">${filter ? 'No matching active games.' : 'Search for a game to exclude.'}</div>`;
+        hydrateArt(list);
+      }
+      setExclusionBusy(pendingExclusions.has(minerId(PROJ)));
+    }
+
+    function setExclusionBusy(busy) {
+      document.querySelectorAll('[data-exclusion-game], [data-remove-exclusion]').forEach(button => {
+        button.disabled = busy;
+      });
+      if (busy) $('exclusionsmsg').textContent = 'Saving…';
+    }
+
+    async function saveExclusions(option) {
+      const accountId = minerId(PROJ);
       if (!accountId) return;
       const target = PROJ;
-      const modal = $('exclusionsmodal');
-      const message = $('exclusionsmsg');
       const games = excludedGames.slice();
+      const modal = $('exclusionsmodal');
+      const selected = option.dataset.exclusionGame;
+      const restore = document.activeElement === option;
       pendingExclusions.add(accountId);
-      if (message) { message.textContent = 'Saving…'; message.className = 'savemsg'; }
+      setExclusionBusy(true);
+      let saved = false;
       try {
         const r = await api('/me/miners/' + encodeURIComponent(accountId) + '/exclusions', {
           method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ games })
         });
-        if (!r) return;
+        if (!r?.ok) throw new Error();
         const data = await r.json();
-        if (!r.ok) throw new Error(data.message || 'Could not save exclusions.');
         target.excludedGames = data.excluded_games || games;
         lastPayload = null;
-        if (PROJ !== target) return;
-        if (exclusionsModalOpen && modal === $('exclusionsmodal')) excludedGames = target.excludedGames.slice();
-        if (modal === $('exclusionsmodal') || !document.querySelector('[aria-modal="true"]')) render(target);
-      } catch (err) {
-        if (PROJ === target && message?.isConnected) {
-          excludedGames = (target.excludedGames || []).slice();
-          message.textContent = err.message || 'Could not save exclusions. Try again.';
-          message.className = 'savemsg err';
-        } else dashboardNotice('Could not save exclusions for ' + target.account.username + '.');
-      } finally { pendingExclusions.delete(accountId); }
+        saved = true;
+      } catch {
+        // Revert to the last confirmed list below. A failed write is never replayed automatically.
+      } finally {
+        pendingExclusions.delete(accountId);
+      }
+      if (minerId(PROJ) === accountId && saved) PROJ.excludedGames = target.excludedGames;
+      if (minerId(PROJ) === accountId && $('exclusionsmodal')) {
+        excludedGames = (PROJ.excludedGames || []).slice();
+        $('exclusionchips').innerHTML = exclusionChips();
+        updateExclusionOptions();
+        const message = $('exclusionsmsg');
+        message.textContent = saved ? 'Saved.' : 'Couldn’t save changes. Try selecting the game again.';
+        message.className = saved ? 'savemsg' : 'savemsg err';
+        if (restore && modal.isConnected && document.activeElement === document.body) {
+          const row = selected && Array.from(modal.querySelectorAll('[data-exclusion-game]')).find(el => el.dataset.exclusionGame === selected);
+          (row || $('exclusionsearch')).focus({ preventScroll: true });
+        }
+      } else {
+        const name = target.account.username;
+        if (saved) {
+          if (minerId(PROJ) === accountId && !document.querySelector('[aria-modal="true"]')) {
+            const restore = rememberFocus();
+            render(PROJ);
+            restore?.();
+          }
+          showToast('Saved exclusions for ' + name + '.');
+        } else dashboardNotice('Couldn’t save exclusions for ' + name + '. Reopen Manage to try again.', () => load(false), 'loadnotice', 'Check status');
+      }
     }
 
     /// What SwiftMiner will actually do next, as far as the projection can say.
@@ -2240,17 +2303,22 @@ extension WebDashboardAssets {
     }
 
     let GAMES = [];
+    let gameListState = 'idle';
     async function loadGames() {
+      if (gameListState === 'loading') return;
+      gameListState = 'loading';
+      updateExclusionOptions();
       try {
         const r = await api('/me/games');
-        if (!r || !r.ok) {
-          console.warn('Could not load the game list:', r && r.status);
-          return;
-        }
-        GAMES = (await r.json()).games || [];
-      } catch (err) {
-        console.warn('Could not load the game list:', err);
+        if (!r?.ok) throw new Error();
+        const data = await r.json();
+        if (!Array.isArray(data.games)) throw new Error();
+        GAMES = data.games;
+        gameListState = 'ready';
+      } catch {
+        gameListState = 'error';
       }
+      updateExclusionOptions();
     }
 
     document.addEventListener('click', async (e) => {

@@ -267,7 +267,7 @@ enum WebDashboardAssets {
         .modal-close svg { width: 18px; height: 18px; }
         .modal-header { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 16px; }
         .modal-header .copy { flex: 1; min-width: 0; }
-        .modal-title { color: var(--text); font-size: 18px; font-weight: 700; }
+        .modal-title { overflow-wrap: anywhere; color: var(--text); font-size: 18px; font-weight: 700; }
         .modal-subtitle { margin-top: 3px; color: var(--muted); font-size: 13px; }
         .mining .info { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; }
         .game { font-size: 16px; font-weight: 650; }
@@ -409,7 +409,16 @@ enum WebDashboardAssets {
                       background: linear-gradient(135deg, var(--bg-c), var(--bg-b)); border: 1px solid var(--glass-stroke); }
         .drop .t { min-width: 0; }
         .drop .reward { font-weight: 550; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .savemsg { font-size: 12px; margin-top: 8px; }
+        .savemsg { font-size: 13px; margin-top: 8px; }
+        #exclusionoptions { margin-top: 14px; }
+        #exclusionchips { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+        #exclusionchips .remove-btn {
+          border: 0; color: var(--accent); font: inherit; font-weight: 600; min-height: 36px;
+          background: transparent; cursor: pointer;
+        }
+        #exclusionsmodal button:disabled, .notification-save[aria-disabled=true] { opacity: .6; cursor: progress; }
+        #exclusionsmsg { min-height: 1.5em; color: var(--muted); }
+        #exclusionsmsg.err { color: var(--orange); }
         .savemsg.ok { color: var(--green); }
         .savemsg.err { color: var(--orange); }
 
@@ -632,7 +641,7 @@ enum WebDashboardAssets {
         .notification-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 43px; padding: 7px 0; border-bottom: 1px solid rgba(255,255,255,.055); cursor: pointer; }
         .notification-row > span { display: flex; flex-direction: column; gap: 3px; }
         .notification-row strong, .suppressed-reminders h4 { font-size: 13px; font-weight: 600; }
-        .notification-row small, .notification-note { color: var(--muted); font-size: 11.5px; line-height: 1.4; }
+        .notification-row small, .notification-note { color: var(--muted); font-size: 13px; line-height: 1.4; }
         .notification-row input[type="checkbox"] { appearance: none; -webkit-appearance: none; position: relative; flex: none; width: 46px; height: 28px; margin: 0; border-radius: 999px; border: 1px solid var(--glass-stroke); background: rgba(255,255,255,0.14); cursor: pointer; transition: background .18s ease, border-color .18s ease; }
         .notification-row input[type="checkbox"]::before { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.35); transition: transform .18s ease; }
         .notification-row input[type="checkbox"]:checked { background: #9146ff; border-color: #9146ff; }
