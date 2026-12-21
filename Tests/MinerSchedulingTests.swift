@@ -134,6 +134,31 @@ final class MinerSchedulingTests: XCTestCase {
         XCTAssertEqual(candidates.map(\.id), ["c-rust-2"])
     }
 
+    /// Creator Drops have no game, so they never choose a channel, even with badge mining
+    /// on. Game badge campaigns are still candidates.
+    func testCreatorDropsAreNeverMiningCandidates() async {
+        let engine = MinerEngine(clientId: "test", tokenStore: InMemoryTokenStore())
+        await engine.updateMiningPreferences(priorityGames: [], excludedGames: [], enableBadgesEmotes: true)
+        func badgeCampaign(_ id: String, game: Game) -> Campaign {
+            Campaign(
+                id: id, name: id, game: game, status: .active,
+                startDate: now.addingTimeInterval(-3600), endDate: now.addingTimeInterval(86_400),
+                drops: [Drop(
+                    id: "d-\(id)", name: "Badge", requiredMinutes: 30,
+                    reward: Reward(id: "r-\(id)", type: .badge, name: "Badge", description: "")
+                )],
+                isAccountConnected: true
+            )
+        }
+        let creator = badgeCampaign("c-creator", game: Game(id: "", name: ""))
+        let arcRaiders = badgeCampaign("c-arc", game: Game(id: "g-arc", name: "ARC Raiders"))
+
+        let candidates = await engine.candidateCampaigns(
+            from: [creator, arcRaiders], priorityGames: [], excludedGames: [], strategy: .mineAll, logSummary: false
+        )
+        XCTAssertEqual(candidates.map(\.id), ["c-arc"])
+    }
+
     /// A prioritised game is mined without a confirmed link, whether unknown or unlinked.
     func testUnknownLinkCampaignForPrioritisedGameIsMined() async {
         let engine = MinerEngine(clientId: "test", tokenStore: InMemoryTokenStore())

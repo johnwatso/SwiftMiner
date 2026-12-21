@@ -27,6 +27,7 @@ lifecycle API; the watch loop, channel selection, drop progress, claiming,
 campaign warnings, events, callbacks, and UI projections each live in their own
 `MinerEngine+*` file.
 
+- **4.61** · 2026-12-22 · `69e7e2d` — Twitch Creator Drops (channel badges with no game) no longer choose which channel a miner watches, even with badge and emote mining on. SwiftMiner only picks channels for games; creator badges earned along the way still progress and claim as before.
 - **4.60** · 2026-12-22 · `1f0d9cc` — Keep settings imported during launch or restart active for workers that are still waiting to start.
 - **4.59** · 2026-12-22 · `6065297` — Match account-link pauses by game ID or name so an unresolved link can trigger a reminder after a temporary mute expires.
 - **4.58** · 2026-12-22 · `1e6d51b` — Keep newly discovered campaigns pending through incomplete TV snapshots so miners receive one alert when their account link and rewards appear.
