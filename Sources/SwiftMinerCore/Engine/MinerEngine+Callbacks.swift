@@ -59,7 +59,7 @@ extension MinerEngine {
         self.avoidDuplicateStreams = avoidDuplicateStreams
         self.prioritiseFollowedStreamers = prioritiseFollowedStreamers
         self.failoverStreamers = failoverStreamers
-        self.ignoredAccountLinkWarningGames = Set(ignoredAccountLinkWarningGames)
+        updateAccountLinkWarningPreference(games: ignoredAccountLinkWarningGames)
         
         // Configure notification service if enabled
         if showClaimNotifications && notificationService == nil {
@@ -105,15 +105,16 @@ extension MinerEngine {
     /// Update which games should have account-link warnings suppressed for this miner.
     /// - Parameter games: Array of game names or IDs, or ["all"] for global suppression.
     public func updateAccountLinkWarningPreference(games: [String]) {
-        self.ignoredAccountLinkWarningGames = Set(games)
-        if games.contains("all") {
+        ignoredAccountLinkWarningGames = Set(games.map { $0.lowercased() })
+        // History uses names, while a pause usually arrives as a Twitch game ID.
+        // Forget only the muted games so expiry can warn again during a continuous block.
+        if ignoredAccountLinkWarningGames.contains("all") {
             warnedUnlinkedPriorityGames.removeAll()
         } else {
-            // Remove games that are no longer ignored from the "already warned" set
-            // so they can be warned about again if they reappear.
-            // Actually, warnedUnlinkedPriorityGames is just to avoid spamming the log.
-            // If we un-ignore a game, we want to warn about it again.
-            warnedUnlinkedPriorityGames.subtract(Set(games))
+            warnedUnlinkedPriorityGames.subtract(ignoredAccountLinkWarningGames)
+            for campaign in allCampaigns where isLinkWarningMuted(for: campaign) {
+                warnedUnlinkedPriorityGames.remove(campaign.gameName.lowercased())
+            }
         }
     }
 

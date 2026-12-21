@@ -21,13 +21,17 @@ extension MinerEngine {
         onCampaignUpdate?(updatedCandidates)
     }
 
-    func warnForUnlinkedPriorityCampaigns(in campaigns: [Campaign]) async {
-        let isGlobalIgnore = ignoredAccountLinkWarningGames.contains("all")
-        
+    func isLinkWarningMuted(for campaign: Campaign) -> Bool {
+        ignoredAccountLinkWarningGames.contains("all")
+            || ignoredAccountLinkWarningGames.contains(campaign.gameName.lowercased())
+            || ignoredAccountLinkWarningGames.contains(campaign.game.id.lowercased())
+    }
+
+    func pendingAccountLinkWarnings(in campaigns: [Campaign]) -> [[Campaign]] {
         let priorityMatcher = PriorityGameMatcher(priorityGames)
         guard !priorityMatcher.rules.isEmpty else {
             warnedUnlinkedPriorityGames.removeAll()
-            return
+            return []
         }
 
         let blockedCampaigns = campaigns.filter { campaign in
@@ -41,30 +45,18 @@ extension MinerEngine {
                 && campaign.drops.contains(where: { !$0.isClaimed })
         }
 
-        let blockedGamesNow = Set(blockedCampaigns.map { $0.gameName.lowercased() })
-        warnedUnlinkedPriorityGames.formIntersection(blockedGamesNow)
-
-        let blockedByGame = Dictionary(grouping: blockedCampaigns, by: { $0.gameName.lowercased() })
-        
-        // Filter out games that are explicitly suppressed for this miner
-        let suppressibleGames = blockedByGame.keys.filter { gameName in
-            if isGlobalIgnore { return true }
-            // Check by name or potentially ID (though ignoredAccountLinkWarningGames currently uses lowercased names usually)
-            return ignoredAccountLinkWarningGames.contains(gameName) ||
-                   ignoredAccountLinkWarningGames.contains(blockedByGame[gameName]?.first?.game.id ?? "")
+        let groups = Dictionary(grouping: blockedCampaigns, by: { $0.gameName.lowercased() })
+        let active = groups.filter { !$0.value.contains(where: isLinkWarningMuted) }
+        warnedUnlinkedPriorityGames.formIntersection(active.keys)
+        return active.keys.sorted().compactMap { key in
+            warnedUnlinkedPriorityGames.contains(key) ? nil : active[key]
         }
-        
-        let newBlockedGames = blockedByGame.keys
-            .filter { !warnedUnlinkedPriorityGames.contains($0) }
-            .filter { !suppressibleGames.contains($0) }
-            .sorted()
+    }
 
-        for key in newBlockedGames {
-            guard let campaignsForGame = blockedByGame[key], let sample = campaignsForGame.first else {
-                continue
-            }
-
-            warnedUnlinkedPriorityGames.insert(key)
+    func warnForUnlinkedPriorityCampaigns(in campaigns: [Campaign]) async {
+        for campaignsForGame in pendingAccountLinkWarnings(in: campaigns) {
+            guard let sample = campaignsForGame.first, !isLinkWarningMuted(for: sample) else { continue }
+            warnedUnlinkedPriorityGames.insert(sample.gameName.lowercased())
 
             let campaignSummary = campaignsForGame
                 .map(\.name)

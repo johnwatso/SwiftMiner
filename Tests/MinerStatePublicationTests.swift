@@ -524,6 +524,14 @@ final class MinerAccountLifecycleTests: XCTestCase {
 }
 
 private extension MinerEngine {
+    func seedAuditWarning() {
+        allCampaigns = [Campaign(id: "c", name: "Launch", game: Game(id: "12", name: "Game"),
+            startDate: Date().addingTimeInterval(-60), endDate: Date().addingTimeInterval(3600),
+            drops: [Drop(id: "d", name: "Watch", requiredMinutes: 60)])]
+        priorityGames = ["Game"]
+        warnedUnlinkedPriorityGames = ["game"]
+    }
+
     func setCampaignsForTesting(_ campaigns: [Campaign]) { allCampaigns = campaigns }
 }
 
@@ -712,6 +720,28 @@ final class MinerEngineLifecycleTests: XCTestCase {
             )
         }
         XCTAssertEqual(eligible, [immediate, linked])
+    }
+
+    func testAuditNumericMuteRearmsPreviouslyReportedGame() async {
+        let engine = MinerEngine(clientId: "test")
+        await engine.seedAuditWarning()
+        await engine.updateAccountLinkWarningPreference(games: ["12"])
+        let campaigns = await engine.allCampaigns
+        let muted = await engine.pendingAccountLinkWarnings(in: campaigns)
+        XCTAssertTrue(muted.isEmpty)
+        await engine.updateAccountLinkWarningPreference(games: [])
+        let warned = await engine.warnedUnlinkedPriorityGames
+        XCTAssertFalse(warned.contains("game"))
+        let rearmed = await engine.pendingAccountLinkWarnings(in: campaigns)
+        XCTAssertEqual(rearmed.first?.first?.game.id, "12")
+
+        // A permanent name mute still applies when a numeric pause ends.
+        await engine.seedAuditWarning()
+        await engine.updateMiningPreferences(priorityGames: ["Game"], excludedGames: [],
+                                             ignoredAccountLinkWarningGames: ["12", "Game"])
+        await engine.updateAccountLinkWarningPreference(games: ["Game"])
+        let permanent = await engine.pendingAccountLinkWarnings(in: campaigns)
+        XCTAssertTrue(permanent.isEmpty)
     }
 
     func testOnlyCampaignsWithDropsCanBeComplete() {
