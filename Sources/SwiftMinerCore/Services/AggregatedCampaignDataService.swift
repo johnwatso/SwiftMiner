@@ -722,6 +722,7 @@ public actor AggregatedCampaignDataService {
             description: drop.description,
             imageURL: drop.imageURL,
             rewardType: drop.rewardType,
+            isExplicitlyInGame: drop.isExplicitlyInGame,
             requiredMinutes: drop.requiredMinutes,
             currentMinutes: drop.currentMinutes,
             progress: drop.progress,

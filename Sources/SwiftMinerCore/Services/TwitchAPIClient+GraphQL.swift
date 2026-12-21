@@ -820,6 +820,7 @@ extension TwitchAPIClient {
             a.id == b.id
                 && a.name == b.name
                 && a.reward?.type == b.reward?.type
+                && a.reward?.isExplicitlyInGame == b.reward?.isExplicitlyInGame
                 && a.requiredMinutes == b.requiredMinutes
                 && a.benefitIds == b.benefitIds
                 && a.preconditionDrops == b.preconditionDrops

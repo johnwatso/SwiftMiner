@@ -98,6 +98,7 @@ public enum CampaignMapper {
                 description: drop.description,
                 imageURL: drop.imageURL ?? drop.reward?.imageURL,
                 rewardType: drop.reward?.type ?? .inGame,
+                isExplicitlyInGame: drop.reward?.isExplicitlyInGame,
                 requiredMinutes: drop.requiredMinutes,
                 currentMinutes: currentMinutes,
                 progress: dropProgress,

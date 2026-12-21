@@ -411,7 +411,7 @@ public extension CampaignViewData {
               !drops.isEmpty else { return false }
         return drops.allSatisfy { drop in
             drop.rewardType == .badge ||
-                (drop.imageURL?.host == "static-cdn.jtvnw.net" && drop.imageURL?.path.hasPrefix("/badges/") == true)
+                (drop.rewardType == .inGame && drop.isExplicitlyInGame != true && drop.hasBadgeArtwork)
         }
     }
 

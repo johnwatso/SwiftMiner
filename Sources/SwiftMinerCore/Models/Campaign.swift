@@ -124,6 +124,10 @@ public struct Reward: Codable, Sendable, Identifiable, Equatable {
     public let description: String
     public let imageURL: URL?
 
+    /// Older snapshots and live-channel rewards use .inGame for an absent
+    /// distribution type. Only Twitch's explicit IN_GAME rules out a badge.
+    var isExplicitlyInGame: Bool?
+
     public init(id: String, type: RewardType, name: String, description: String, imageURL: URL? = nil) {
         self.id = id
         self.type = type

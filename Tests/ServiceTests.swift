@@ -2802,6 +2802,44 @@ final class LiveChannelCampaignMergeTests: XCTestCase {
     }
 
     @MainActor
+    func testAuditCreatorClassificationIsStableAcrossAccountOrder() async throws {
+        func reward(_ type: RewardType) throws -> DropViewData {
+            let row = campaign(drops: [drop("watch", minutes: 30, type: type)])
+            return try XCTUnwrap(CampaignMapper.mapSingle(campaign: row, inventory: nil).drops.first)
+        }
+        let channel = try reward(.inGame)
+        let typed = try reward(.badge)
+        func view(_ merged: DropViewData) -> CampaignViewData {
+            CampaignViewData(
+                id: "event", gameId: "", gameName: "", campaignName: "Anniversary", artworkURL: nil,
+                progress: 0, isClaimed: false, dropsClaimed: 0, totalDrops: 1,
+                startDate: Date().addingTimeInterval(-60), endDate: Date().addingTimeInterval(3600),
+                drops: [merged], creator: DropCreator(id: "42", login: "caster", displayName: "Caster")
+            )
+        }
+        XCTAssertFalse(view(channel).isCreatorDrop)
+        for merged in [typed.merging(with: channel), channel.merging(with: typed)] {
+            XCTAssertTrue(view(merged).isCreatorDrop, "Lost creator classification with merged type \(merged.rewardType)")
+            XCTAssertEqual(view(merged).aggregateGameGroupKey, CampaignViewData.creatorGroupID)
+        }
+
+        // Even badge-shaped artwork cannot override an explicit in-game type.
+        let parsed = await tvClient().parseDrop(from: [
+            "id": "watch", "name": "watch", "requiredMinutesWatched": 30,
+            "benefitEdges": [["benefit": [
+                "id": "b-watch", "name": "watch", "distributionType": "IN_GAME",
+                "imageAssetURL": "https://static-cdn.jtvnw.net/badges/v1/watch/3"
+            ]]]
+        ])
+        let row = campaign(drops: [try XCTUnwrap(parsed)])
+        let explicit = try XCTUnwrap(CampaignMapper.mapSingle(campaign: row, inventory: nil).drops.first)
+        for merged in [explicit, typed.merging(with: explicit), explicit.merging(with: typed)] {
+            XCTAssertEqual(merged.rewardType, .inGame)
+            XCTAssertFalse(view(merged).isCreatorDrop)
+        }
+    }
+
+    @MainActor
     func testReviewTVWebRewardProjection() async throws {
         let client = tvClient()
         let inventory = inventoryCampaign.withAccountConnected(true)

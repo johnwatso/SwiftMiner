@@ -51,6 +51,8 @@ public struct DropViewData: Codable, Sendable, Identifiable, Equatable {
     public let imageURL: URL?
     /// Type of reward (inGame, badge, emote)
     public let rewardType: RewardType
+    /// Nil for legacy snapshots and the live-channel .inGame fallback.
+    let isExplicitlyInGame: Bool?
     /// Minutes required to earn this drop
     public let requiredMinutes: Int
     /// Current minutes watched toward this drop
@@ -84,6 +86,7 @@ public struct DropViewData: Codable, Sendable, Identifiable, Equatable {
         description: String?,
         imageURL: URL?,
         rewardType: RewardType,
+        isExplicitlyInGame: Bool? = nil,
         requiredMinutes: Int,
         currentMinutes: Int,
         progress: Double,
@@ -99,6 +102,7 @@ public struct DropViewData: Codable, Sendable, Identifiable, Equatable {
         self.description = description
         self.imageURL = imageURL
         self.rewardType = rewardType
+        self.isExplicitlyInGame = isExplicitlyInGame
         self.requiredMinutes = requiredMinutes
         self.currentMinutes = currentMinutes
         self.progress = progress
@@ -110,14 +114,31 @@ public struct DropViewData: Codable, Sendable, Identifiable, Equatable {
         self.accountStates = accountStates
     }
 
+    var hasBadgeArtwork: Bool {
+        imageURL?.host == "static-cdn.jtvnw.net" && imageURL?.path.hasPrefix("/badges/") == true
+    }
+
+    /// Prefer a known type over the channel default in either account order.
+    /// Conflicting explicit types must not promote a non-badge into Creator Drops.
+    private var rewardTypePriority: Int {
+        switch rewardType {
+        case .inGame where isExplicitlyInGame == true: return 4
+        case .emote: return 3
+        case .badge: return 2
+        case .inGame: return hasBadgeArtwork ? 1 : 0
+        }
+    }
+
     /// Merge the same logical reward from another account or duplicate campaign entry.
     public func merging(with incoming: DropViewData) -> DropViewData {
-        DropViewData(
+        let preferred = incoming.rewardTypePriority > rewardTypePriority ? incoming : self
+        return DropViewData(
             id: id,
             name: name.isEmpty ? incoming.name : name,
             description: description ?? incoming.description,
-            imageURL: imageURL ?? incoming.imageURL,
-            rewardType: rewardType,
+            imageURL: preferred.imageURL ?? imageURL ?? incoming.imageURL,
+            rewardType: preferred.rewardType,
+            isExplicitlyInGame: preferred.isExplicitlyInGame,
             requiredMinutes: max(requiredMinutes, incoming.requiredMinutes),
             currentMinutes: max(currentMinutes, incoming.currentMinutes),
             progress: max(progress, incoming.progress),
@@ -141,6 +162,7 @@ public struct DropViewData: Codable, Sendable, Identifiable, Equatable {
             description: description,
             imageURL: imageURL,
             rewardType: rewardType,
+            isExplicitlyInGame: isExplicitlyInGame,
             requiredMinutes: requiredMinutes,
             currentMinutes: state?.currentMinutes ?? 0,
             progress: state?.progress ?? 0,

@@ -87,10 +87,9 @@ extension TwitchAPIClient {
                     let benefitImageURL = (benefit["imageAssetURL"] as? String).flatMap { URL(string: $0) }
                     
                     // Parse distribution type (IN_GAME, BADGE, EMOTE)
-                    let distributionType = benefit["distributionType"] as? String ?? "IN_GAME"
-                    let type = RewardType(rawValue: distributionType) ?? .inGame
-                    
-                    reward = Reward(id: benefitId, type: type, name: benefitName, description: "", imageURL: benefitImageURL)
+                    let type = (benefit["distributionType"] as? String).flatMap(RewardType.init(rawValue:))
+                    reward = Reward(id: benefitId, type: type ?? .inGame, name: benefitName, description: "", imageURL: benefitImageURL)
+                    if type == .inGame { reward?.isExplicitlyInGame = true }
                 }
             }
         }
