@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SwiftMiner 1.47.1 - Release Notes</title>
-  <meta name="description" content="SwiftMiner 1.47.1 improves miner cleanup, settings backups, and dashboard sign-in.">
+  <meta name="description" content="SwiftMiner 1.47.1 groups Creator Drops by streamer, honors badge and emote preferences in “Up next”, and improves miner cleanup and dashboard sign-in.">
   <link rel="canonical" href="https://swiftminer.app/release-notes/1.47.1.html">
   <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
@@ -26,12 +26,14 @@
 <body>
   <main>
     <h1>SwiftMiner 1.47.1</h1>
-    <p class="meta">Version 1.47.1 &middot; Build 2026122118 &middot; Updated 21 December 2026</p>
-    <p class="intro">SwiftMiner 1.47.1 improves miner cleanup, settings backups, and dashboard sign-in.</p>
+    <p class="meta">Version 1.47.1 &middot; Build 2026122119 &middot; Updated 21 December 2026</p>
+    <p class="intro">SwiftMiner 1.47.1 groups Creator Drops by streamer, honors badge and emote preferences in “Up next”, and improves miner cleanup and dashboard sign-in.</p>
 
     <section>
       <h2>🐝 Bug fixes</h2>
       <ul>
+        <li>Creator badges no longer appear under a blank game with a misleading account linking warning.</li>
+        <li>When badge and emote mining is off, “Up next” skips campaigns that only offer those rewards. The dashboard still lists any drops that require a paid subscription.</li>
         <li>Removing a miner releases its memory and prevents late updates from changing its replacement.</li>
         <li>Campaigns with no drop details no longer trigger completion alerts.</li>
         <li>Quitting from the menu bar gives SwiftMiner time to save watch progress even when the main window is closed.</li>
@@ -40,8 +42,16 @@
     </section>
 
     <section>
-      <h2>⚙️ Settings and Backups</h2>
+      <h2>🎁 Twitch Creator Drops</h2>
       <ul>
+        <li>Expand Twitch Creator Drops to see each streamer’s badges, watch time, subscription requirements and progress. Open a streamer’s channel from their name.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>⚙️ Mining Settings and Backups</h2>
+      <ul>
+        <li>Turn on “Mine badge and emote campaigns” in Settings → Mining to include campaigns that only offer Twitch badges or emotes. The setting is off by default and applies to all miners.</li>
         <li>Backups retain per-account priorities, exclusions, notification preferences, and update schedules. Credentials stay on your Mac.</li>
         <li>Restoring a backup keeps existing service connections in place and leaves disabled sign-in options off.</li>
       </ul>
@@ -53,6 +63,14 @@
         <li>Dashboard sign-ins can use each authorization response only once. Only the person who started account linking can check or cancel it.</li>
         <li>Dashboard operators can manage game exclusions for other miners alongside their priorities.</li>
         <li>SwiftMiner and Safari now coordinate Twitch compatibility updates so a late response cannot overwrite a newer session.</li>
+        <li>Campaign links open the matching reward, and the fleet view can filter miners that need attention.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>⛏️ Menu Bar</h2>
+      <ul>
+        <li>SwiftMiner’s pickaxe and gem now appear in the menu bar. The gem fills in when a miner is running and returns to an outline when all miners stop.</li>
       </ul>
     </section>
 
