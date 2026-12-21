@@ -803,6 +803,10 @@ public final class Settings {
         return Array(Set(ignoredWarnings + Array(temporaryIgnoredWarnings.keys))).sorted()
     }
 
+    var nextTemporaryWarningExpiry: Date? {
+        temporaryIgnoredWarnings.values.min()
+    }
+
     private var temporaryIgnoredWarnings: [String: Date] {
         get {
             guard let data = temporaryIgnoredWarningsData.data(using: .utf8),

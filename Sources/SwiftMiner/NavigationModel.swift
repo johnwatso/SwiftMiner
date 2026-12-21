@@ -825,6 +825,8 @@ public final class NavigationModel {
     private var onboardingSetupTask: Task<Void, Never>?
     @ObservationIgnored private var dropsPreloadTask: Task<Void, Never>?
     @ObservationIgnored private var dropsBackgroundRefreshTask: Task<Void, Never>?
+    @ObservationIgnored private var warningExpiryTask: Task<Void, Never>?
+    @ObservationIgnored private var observingWarningExpiries = true
     /// The 30-second SwiftBot connection check. Internal so the SwiftBot extension can own it.
     @ObservationIgnored private var registrationTask: Task<Void, Never>?
     @ObservationIgnored var swiftBotStateSyncTask: Task<Void, Never>?
@@ -885,6 +887,40 @@ public final class NavigationModel {
             dmLogStore: dmLogStore
         ) {
             outboxService
+        }
+        observeTemporaryWarnings()
+    }
+
+    /// Follow changes from imports, Discord pauses, resets and explicit pruning.
+    /// A view need not be open for a pause to expire.
+    private func observeTemporaryWarnings() {
+        warningExpiryTask?.cancel()
+        let expiry = withObservationTracking {
+            settings.nextTemporaryWarningExpiry
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, self.observingWarningExpiries else { return }
+                let active = self.settings.activeIgnoredWarnings
+                self.observeTemporaryWarnings()
+                await self.minerManager.updateIgnoredAccountLinkWarnings(active)
+            }
+        }
+
+        guard let expiry else {
+            warningExpiryTask = nil
+            return
+        }
+        warningExpiryTask = Task { [weak self] in
+            while !Task.isCancelled {
+                // Bound the duration even for a distant date in an imported file.
+                let delay = min(expiry.timeIntervalSinceNow, 86_400)
+                guard delay > 0 else {
+                    self?.settings.pruneExpiredTemporaryIgnoredWarnings()
+                    return
+                }
+                do { try await Task.sleep(for: .seconds(delay)) }
+                catch { return }
+            }
         }
     }
 
@@ -1338,6 +1374,9 @@ public final class NavigationModel {
     /// Cancels the model's timers, loops and notification observers. Called at quit, before the
     /// miners stop, so none of them starts fresh work against a fleet that is shutting down.
     func stopBackgroundWork() {
+        observingWarningExpiries = false
+        warningExpiryTask?.cancel()
+        warningExpiryTask = nil
         registrationTask?.cancel()
         registrationTask = nil
         swiftBotStateSyncTask?.cancel()

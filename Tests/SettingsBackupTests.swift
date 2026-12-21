@@ -371,6 +371,60 @@ final class SettingsBackupTests: XCTestCase {
         }
     }
 
+    func testReviewImportedPauseExpiresForMiner() async throws {
+        let (navigation, engine) = try await importWarningPause(duration: 60)
+        defer { navigation.stopBackgroundWork() }
+
+        settings.pruneExpiredTemporaryIgnoredWarnings(now: Date().addingTimeInterval(61))
+        XCTAssertFalse(settings.isIgnoringAccountLinkWarnings(for: "a", gameId: "12"))
+        try await assertOnlyPermanentMuteRemains(navigation, engine)
+    }
+
+    func testImportedPauseExpiresWithoutReadingSettings() async throws {
+        // The imported deadline must replace the one scheduled at startup.
+        settings.setTemporaryIgnoreWarning(until: .distantFuture, accountId: "a", gameId: "12", type: .accountLink)
+        let (navigation, engine) = try await importWarningPause(duration: 0.5)
+        defer { navigation.stopBackgroundWork() }
+
+        // Reading settings would prune the pause and conceal a missing timer.
+        try await assertOnlyPermanentMuteRemains(navigation, engine)
+        XCTAssertEqual(settings.temporaryIgnoredWarningsData, "{}")
+    }
+
+    private func importWarningPause(duration: TimeInterval) async throws -> (NavigationModel, MinerEngine) {
+        let manager = MinerManager(clientId: "test", tokenStore: InMemoryTokenStore())
+        let navigation = NavigationModel(clientId: "test", minerManager: manager)
+        let id = try manager.addAccount(Account(
+            id: "a", username: "fixture", accessToken: "fixture", refreshToken: "",
+            tokenExpiry: .distantFuture, scopes: []
+        ))
+        let engine = try XCTUnwrap(manager.getEngine(minerId: id))
+        settings.antiStallRecoveryEnabled = false
+        settings.showClaimNotifications = false
+        settings.setIgnoreAccountLinkWarnings(true, for: "a", gameId: "34")
+        let expiry = Date().addingTimeInterval(duration)
+        for game in ["12", "34"] {
+            settings.setTemporaryIgnoreWarning(until: expiry, accountId: "a", gameId: game, type: .accountLink)
+        }
+        let good = try settings.exportBackupData()
+        settings.resetToDefaults()
+        try await navigation.importSettingsBackup(good)
+        let before = await engine.ignoredAccountLinkWarningGames
+        XCTAssertEqual(before, ["12", "34"])
+        XCTAssertEqual(manager.ignoredAccountLinkWarnings["a"], before)
+        return (navigation, engine)
+    }
+
+    private func assertOnlyPermanentMuteRemains(_ navigation: NavigationModel, _ engine: MinerEngine) async throws {
+        let deadline = ContinuousClock.now + .seconds(3)
+        while await engine.ignoredAccountLinkWarningGames.contains("12"), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let after = await engine.ignoredAccountLinkWarningGames
+        XCTAssertEqual(after, ["34"])
+        XCTAssertEqual(navigation.minerManager.ignoredAccountLinkWarnings["a"], after)
+    }
+
     func testMalformedAccountSettingsRejectImportBeforeChangingPreferences() throws {
         let data = try settings.exportBackupData()
         var payload = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
