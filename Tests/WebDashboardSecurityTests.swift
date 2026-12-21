@@ -2355,6 +2355,27 @@ final class WebDashboardSecurityTests: XCTestCase {
         XCTAssertFalse(try XCTUnwrap(context.evaluateScript("campaignsModalOpen")?.toBool()))
     }
 
+    func testAuditRetryDeepLinkOnLaterProjection() throws {
+        let context = try XCTUnwrap(JSContext())
+        context.evaluateScript(WebDashboardAssets.routingJS)
+        context.evaluateScript("""
+            let PROJ = { campaigns: [] }, campaignsModalFocusId = null, campaignsModalOpen = false, renders = 0;
+            const document = {querySelector() { return null; }};
+            const window = {};
+            function needsOnboarding() { return false; }
+            function dashboardNotice(message) {}
+            function render() { renders++; applyRoute(); }
+            ROUTE = parseRouteHash('#/campaign/late');
+            applyRoute();
+            PROJ = { campaigns: [{ campaignId: 'late' }] };
+            applyRoute();
+            applyRoute();
+            """)
+        XCTAssertNil(context.exception)
+        XCTAssertEqual(context.evaluateScript("renders")?.toInt32(), 1)
+        XCTAssertEqual(context.evaluateScript("campaignsModalFocusId")?.toString(), "late")
+    }
+
     func testAttentionFilterUsesTheSameConditionAsFleetLabels() throws {
         let context = try XCTUnwrap(JSContext())
         let script = WebDashboardAssets.appJS

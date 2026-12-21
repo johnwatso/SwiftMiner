@@ -87,9 +87,11 @@ extension WebDashboardAssets {
         }
         const match = (PROJ.campaigns || []).find(c => c.campaignId === id);
         const visible = id && routeTarget(ROUTE);
-        lastAppliedRouteKey = key;
         if (!visible || !visible.getClientRects().length) {
           if (!id || (match && !match.requiresSubscription)) {
+            // Mark the route before the recursive render, but let a missing
+            // campaign resolve when a later projection includes it.
+            lastAppliedRouteKey = key;
             campaignsModalFocusId = id || null;
             campaignsModalOpen = true;
             render(PROJ);
