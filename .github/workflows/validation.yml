@@ -1,0 +1,57 @@
+name: SwiftMiner validation
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '23 5 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 -m unittest discover -s scripts/tests
+      - name: Compile website CSS with the pinned toolchain
+        run: npx --yes tailwindcss@3.4.19 -c Website/tailwind.config.js -i Website/styles/tailwind.src.css -o "$RUNNER_TEMP/tailwind.css" --minify
+      - run: |
+          python3 scripts/build_release_notes.py --check
+          python3 scripts/build_release_notes.py
+          python3 scripts/verify_release.py
+
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check generated project and plists
+        run: |
+          brew install xcodegen
+          xcodebuild -version
+          xcodegen version
+          xcodegen
+          git diff --exit-code -- SwiftMiner.xcodeproj Sources
+      - name: Run scripts including macOS-only signature tests
+        run: python3 -m unittest discover -s scripts/tests
+      - name: Build and run hosted XCTest with the network guard
+        run: scripts/validate_xcode.sh debug
+      - name: Link the standalone service tool
+        run: xcodebuild -project SwiftMiner.xcodeproj -scheme SwiftMinerServiceTool -configuration Debug -destination "platform=macOS,arch=$(uname -m)" -derivedDataPath "$RUNNER_TEMP/SwiftMiner-validation/debug/DerivedData" -disableAutomaticPackageResolution build
+      - name: Build standalone Release
+        run: scripts/validate_xcode.sh release
+      - name: Run Release XCTest with shipping compiler flags
+        run: scripts/validate_xcode.sh release-tests
+
+  optimizer:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+      - name: Probe LLVM without the production workaround
+        run: scripts/validate_xcode.sh optimizer
