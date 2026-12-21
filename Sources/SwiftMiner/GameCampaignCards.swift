@@ -34,17 +34,14 @@ func isDropsCardCompleted(_ account: AccountState) -> Bool {
 
 /// Collapse duplicate/region campaign rewards without discarding a later account's
 /// claim or progress, then apply the selected-miner projection when one is active.
-/// Badge and emote tiles are dropped while that mining is off, so a mixed campaign shows
-/// only the rewards SwiftMiner will mine.
 func dropsCardDisplayRewards(
     from drops: [DropViewData],
-    selectedAccountID: String?,
-    includesBadgesAndEmotes: Bool = true
+    selectedAccountID: String?
 ) -> [DropViewData] {
     var indexByIdentity: [String: Int] = [:]
     var merged: [DropViewData] = []
 
-    for drop in drops where includesBadgesAndEmotes || !drop.isBadgeOrEmoteReward {
+    for drop in drops {
         let identity = drop.name.isEmpty
             ? drop.id
             : "\(drop.name.lowercased())|\(drop.requiredMinutes)"
@@ -159,9 +156,7 @@ struct GameCampaignDeckCard: View {
     var body: some View {
         let miners = minerSummary
         let drops = dropsCardDisplayRewards(
-            from: group.campaigns.flatMap(\.campaign.drops),
-            selectedAccountID: selectedAccountId,
-            includesBadgesAndEmotes: Settings.shared.enableBadgesEmotes
+            from: group.campaigns.flatMap(\.campaign.drops), selectedAccountID: selectedAccountId
         )
         let layout = stackMinerDetails ? AnyLayout(VStackLayout(spacing: 14)) : AnyLayout(HStackLayout(spacing: 16))
 

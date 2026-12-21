@@ -415,11 +415,6 @@ public extension CampaignViewData {
         }
     }
 
-    /// Hidden from Drops while badge and emote mining is off, matching the engine's skip.
-    var hasOnlyBadgeOrEmoteRewards: Bool {
-        !drops.isEmpty && drops.allSatisfy(\.isBadgeOrEmoteReward)
-    }
-
     static let creatorGroupID = "twitch:creator-drops"
     static let creatorGroupTitle = "Twitch Creator Drops"
 

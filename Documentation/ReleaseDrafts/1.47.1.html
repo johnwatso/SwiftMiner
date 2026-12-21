@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SwiftMiner 1.47.1 - Release Notes</title>
-  <meta name="description" content="SwiftMiner 1.47.1 groups Creator Drops by streamer, honors badge and emote preferences in “Up next”, and improves miner cleanup and dashboard sign-in.">
+  <meta name="description" content="SwiftMiner 1.47.1 hides Twitch Creator Drops, honors badge and emote preferences in “Up next”, and improves miner cleanup and dashboard sign-in.">
   <link rel="canonical" href="https://swiftminer.app/release-notes/1.47.1.html">
   <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
@@ -27,12 +27,12 @@
   <main>
     <h1>SwiftMiner 1.47.1</h1>
     <p class="meta">Version 1.47.1 &middot; Build 2026122212 &middot; Updated 22 December 2026</p>
-    <p class="intro">SwiftMiner 1.47.1 groups Creator Drops by streamer, honors badge and emote preferences in “Up next”, and improves miner cleanup and dashboard sign-in.</p>
+    <p class="intro">SwiftMiner 1.47.1 hides Twitch Creator Drops, honors badge and emote preferences in “Up next”, and improves miner cleanup and dashboard sign-in.</p>
 
     <section>
       <h2>🐝 Bug fixes</h2>
       <ul>
-        <li>Creator badges no longer appear under a blank game with a misleading account linking warning.</li>
+        <li>Twitch Creator Drops no longer appear in Drops. Game campaigns that offer badges still do.</li>
         <li>When badge and emote mining is off, “Up next” skips campaigns that only offer those rewards. The dashboard still lists any drops that require a paid subscription.</li>
         <li>Removing a miner releases its memory and prevents late updates from changing its replacement.</li>
         <li>Campaigns with no drop details no longer trigger completion alerts.</li>
@@ -42,18 +42,10 @@
     </section>
 
     <section>
-      <h2>🎁 Twitch Creator Drops</h2>
-      <ul>
-        <li>Expand Twitch Creator Drops to see each streamer’s badges, watch time, subscription requirements and progress. Open a streamer’s channel from their name.</li>
-      </ul>
-    </section>
-
-    <section>
       <h2>🎮 Drops Cards</h2>
       <ul>
         <li>Each miner’s status now appears as a symbol beside its name, with text only when you need to link a game or reconnect Twitch. A green linking symbol marks rewards that are claimed but waiting for a linked game account. Hover over a miner to see its progress.</li>
         <li>Every miner is listed on the card, replacing the miners popover.</li>
-        <li>With badge and emote mining off, Drops hides badge and emote rewards. Games that only offer them, and Twitch Creator Drops, no longer appear.</li>
       </ul>
     </section>
 

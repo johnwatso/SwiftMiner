@@ -335,59 +335,7 @@ final class AccountLinkDeliveryTests: XCTestCase {
         XCTAssertEqual(forMinerB.claimedAccountIDs, [])
     }
 
-    func testBadgeAndEmoteRewardsAreHiddenWhileThatMiningIsOff() {
-        let drops = [
-            typedReward(id: "item", type: .inGame),
-            typedReward(id: "badge", type: .badge),
-            typedReward(id: "emote", type: .emote),
-            typedReward(
-                id: "untyped-badge", type: .inGame,
-                imageURL: URL(string: "https://static-cdn.jtvnw.net/badges/v1/abc/3")
-            )
-        ]
-
-        XCTAssertEqual(
-            dropsCardDisplayRewards(from: drops, selectedAccountID: nil, includesBadgesAndEmotes: false).map(\.id),
-            ["item"]
-        )
-        XCTAssertEqual(dropsCardDisplayRewards(from: drops, selectedAccountID: nil).count, 4)
-    }
-
-    func testOnlyBadgeAndEmoteCampaignsCountAsBadgeOnly() {
-        let badgeOnly = [typedReward(id: "badge", type: .badge), typedReward(id: "emote", type: .emote)]
-        XCTAssertTrue(badgeOnly.allSatisfy(\.isBadgeOrEmoteReward))
-        XCTAssertFalse(typedReward(id: "item", type: .inGame).isBadgeOrEmoteReward)
-        XCTAssertFalse(
-            typedReward(
-                id: "explicit-item", type: .inGame, isExplicitlyInGame: true,
-                imageURL: URL(string: "https://static-cdn.jtvnw.net/badges/v1/abc/3")
-            ).isBadgeOrEmoteReward
-        )
-    }
-
     // MARK: - Fixtures
-
-    private func typedReward(
-        id: String,
-        type: RewardType,
-        isExplicitlyInGame: Bool? = nil,
-        imageURL: URL? = nil
-    ) -> DropViewData {
-        DropViewData(
-            id: id,
-            name: id,
-            description: nil,
-            imageURL: imageURL,
-            rewardType: type,
-            isExplicitlyInGame: isExplicitlyInGame,
-            requiredMinutes: 30,
-            currentMinutes: 0,
-            progress: 0,
-            isClaimed: false,
-            isClaimable: false,
-            isEarnable: true
-        )
-    }
 
     private func issue(awaitingDelivery: Bool) -> PrioritisedLinkIssue {
         PrioritisedLinkIssue(

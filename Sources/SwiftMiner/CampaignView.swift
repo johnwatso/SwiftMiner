@@ -246,10 +246,10 @@ struct DropsListView: View {
             excludedGames: Settings.shared.excludedGames,
             matchesFoldedNames: false
         )
-        // Badge and emote mining off: those campaigns are never mined, so they leave the list.
-        let includesBadgesAndEmotes = settings.enableBadgesEmotes
+        // Creator Drops (channel badges with no game) stay out of the list; game badge
+        // campaigns are unaffected.
         let customizedCampaigns = availableCampaigns
-            .filter { includesBadgesAndEmotes || !$0.hasOnlyBadgeOrEmoteRewards }
+            .filter { !$0.isCreatorDrop }
             .map { applyingCustomArtwork(to: $0, games: games) }
         let activityByCampaignId = activitySnapshots(
             for: customizedCampaigns,
