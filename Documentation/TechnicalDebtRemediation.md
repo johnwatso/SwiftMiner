@@ -67,6 +67,24 @@ The diagnostic patch reproduced two blockers and five medium-severity findings. 
 
 A related inspection finding also affected automatic messages outside the retry service. Commit 693b2e5 checks the integration switch after activation and between recipients. SwiftMinerDMEventServiceTests exercises both paths using a recording transport.
 
+## Follow-up to the independent review of 289d974
+
+The nine tests from the diagnostic patch now run in the regular Xcode test target. The first eight cover the merge blocker and seven medium-severity findings. The ninth covers a related dashboard issue.
+
+| Severity | Change | Regression test | Commit |
+|---|---|---|---|
+| High | Keep newly discovered TV watch tiers across repeated inventory gaps and relaunch. Use typed inventory when it returns. | `testAuditThirdRefreshKeepsNewWatchTier` | cb1d9ea |
+| Medium | Keep approved channels when the restriction flag is absent and honor explicit removal. | `testAuditApprovedListWithoutFlag` | fb6e35f |
+| Medium | Show subscription-only rewards in native reminders and warnings while keeping them out of watch eligibility. | `testAuditTVNativeSubscriptionReminder` | 3681d68 |
+| Medium | Use current preferences when starting workers after an import during a restart. | `testAuditImportDuringOverviewRestart` | 1f0d9cc |
+| Medium | Defer the account alert until a campaign has a confirmed link and visible rewards. Deliver it once. | `testAuditDetectionAfterConnectionConfirmation` | 1e6d51b |
+| Medium | Allow a new account-link warning after a numeric mute expires, respecting permanent mutes. | `testAuditNumericMuteRearmsPreviouslyReportedGame` | 6065297 |
+| Medium | Distinguish explicit in-game rewards from missing types when combining accounts. | `testAuditCreatorClassificationIsStableAcrossAccountOrder` | 089bcb3 |
+| Medium | Link to the affected miner and keep Connect accessible on older links with an empty campaign list. | `testAuditLinkWarningDoesNotCoverConnectWithEmptyCampaignList` | 306987c |
+| Low | Retry a campaign link when the target appears on a later dashboard refresh. | `testAuditRetryDeepLinkOnLaterProjection` | bc397df |
+
+Older caches did not distinguish a missing reward type from an explicit in-game type. When an older record conflicts with a typed badge, SwiftMiner uses the badge until fresh inventory supplies explicit metadata.
+
 ## Validation and measurements
 
 Xcode 27.0 (27A266a), XcodeGen 2.46.0, Apple silicon, active arm64 architecture, macOS 14 deployment target and Swift 6. Follow [DEVELOPMENT.md](DEVELOPMENT.md) to repeat the checks. The Debug run used an isolated test home and the existing hosted bundle. Release tests used testability, retained symbols, all static objects and a separate host without hardened runtime. The standalone Release build used its normal settings. No new targets or dependencies were added.
