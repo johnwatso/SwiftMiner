@@ -952,15 +952,12 @@ public actor WebDashboardRoutes {
     /// Whether this session may manage `accountId`: its own miner, a miner its
     /// Discord user owns, or any miner for the operator.
     private func canManageMiner(_ s: WebSessionRecord, accountId: String) async -> Bool {
+        if await isOperatorSession(s) { return true }
         switch s.principalType {
-        case Self.localPrincipal:
-            return true
         case WebProvider.twitch.rawValue:
-            if accountId == s.principalId { return true }
-            return await apiRoutes.isOperatorTwitch(twitchId: s.principalId)
+            return accountId == s.principalId
         case WebProvider.discord.rawValue:
-            if await apiRoutes.webVerifiesDiscordOwnership(discordId: s.principalId, accountId: accountId) { return true }
-            return await apiRoutes.isOperatorDiscord(discordId: s.principalId)
+            return await apiRoutes.webVerifiesDiscordOwnership(discordId: s.principalId, accountId: accountId)
         default:
             return false
         }
@@ -1056,9 +1053,11 @@ public actor WebDashboardRoutes {
         if let identity = SetupIdentity(session: s) { setup = await access?.current(s.id, identity: identity) }
         let hostSession = await isOperatorSession(s)
         var editable: [String]?
-        if s.principalType == "twitch" {
+        if hostSession && s.principalType != Self.localPrincipal {
+            editable = await manager.allTwitchAccountIds()
+        } else if s.principalType == WebProvider.twitch.rawValue {
             editable = [s.principalId]
-        } else if s.principalType == "discord" {
+        } else if s.principalType == WebProvider.discord.rawValue {
             editable = []
             for id in await manager.allTwitchAccountIds() where await apiRoutes.webVerifiesDiscordOwnership(discordId: s.principalId, accountId: id) {
                 editable?.append(id)

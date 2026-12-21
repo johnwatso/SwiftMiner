@@ -1716,7 +1716,8 @@ final class WebDashboardSecurityTests: XCTestCase {
         try await manager.execute("""
             INSERT INTO miner_users (discord_id, status) VALUES ('\(discordID)', 'registered');
             INSERT INTO twitch_accounts (twitch_id, owner_discord_id, username, access_token, token_expiry, link_state, is_operator)
-            VALUES ('operator', '\(discordID)', 'Operator', 'fixture', '2099-01-01T00:00:00Z', 'linked', 1);
+            VALUES ('operator', '\(discordID)', 'Operator', 'fixture', '2099-01-01T00:00:00Z', 'linked', 1),
+                   ('other', NULL, 'Other', 'fixture', '2099-01-01T00:00:00Z', 'linked', 0);
             """)
         let api = DiscordAPIRoutes(manager: manager, projectionBuilder: DiscordProjectionBuilder(manager: manager), apiKey: "key")
         let recorder = ExclusionsRecorder()
@@ -1727,18 +1728,35 @@ final class WebDashboardSecurityTests: XCTestCase {
         let router = HTTPRouter()
         let config = WebDashboardConfig(baseURL: URL(string: "https://swiftminer.example.com"), discord: nil, twitch: nil)
         await WebDashboardRoutes(config: config, manager: manager, apiRoutes: api).configure(router)
+        func editableAccounts(_ type: String) async throws -> Set<String> {
+            let info = await router.handle(HTTPRequest(
+                method: "GET", path: "/me/session",
+                headers: ["cookie": "\(config.sessionCookieName)=\(type)"], body: Data()
+            ))
+            XCTAssertEqual(info.statusCode, 200)
+            struct Session: Decodable { let editableExclusions: Set<String> }
+            return try JSONDecoder().decode(Session.self, from: info.body).editableExclusions
+        }
+
         for (type, id) in [("discord", discordID), ("twitch", "operator")] {
             try await manager.createWebSession(
                 id: WebDashboardRoutes.sessionStorageID(for: type), principalType: type, principalId: id,
                 csrfToken: "csrf", createdAt: Date().timeIntervalSince1970,
                 expiresAt: Date().addingTimeInterval(60).timeIntervalSince1970
             )
+            let accounts = try await editableAccounts(type)
+            XCTAssertEqual(accounts, ["operator", "other"])
             let response = await router.handle(HTTPRequest(
                 method: "PUT", path: "/me/miners/other/exclusions",
                 headers: ["cookie": "\(config.sessionCookieName)=\(type)", "x-sm-csrf": "csrf"],
                 body: Data(#"{"games":["Game"]}"#.utf8)
             ))
             XCTAssertEqual(response.statusCode, 200)
+        }
+        try await manager.execute("UPDATE twitch_accounts SET is_operator = 0;")
+        for type in ["discord", "twitch"] {
+            let accounts = try await editableAccounts(type)
+            XCTAssertEqual(accounts, ["operator"])
         }
         let updates = await recorder.updates
         XCTAssertEqual(updates.map(\.0), ["other", "other"])

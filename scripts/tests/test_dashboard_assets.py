@@ -76,6 +76,22 @@ class DashboardAssetsTests(unittest.TestCase):
             assert.equal(frames.size, 0);
         """)
 
+    def test_exclusions_controls_follow_session_scope(self):
+        app = dashboard()
+        row = app[app.index("function exclusionsRow(p)"):app.index("function prioritiesCard(p)")]
+        self.run_node(row, """
+            for (const provider of ['twitch', 'discord']) {
+                const scope = {esc: String, SESSION: {provider, editableExclusions: ['own', 'other']}};
+                vm.createContext(scope);
+                vm.runInContext(script, scope);
+                const row = () => scope.exclusionsRow({account: {twitchAccountId: 'other'}});
+                assert.match(row(), /id="manageexclusions"/);
+                scope.SESSION.editableExclusions = ['own'];
+                assert.match(row(), /Read only/);
+                assert.doesNotMatch(row(), /id="manageexclusions"/);
+            }
+        """)
+
     def test_subscription_card_includes_deep_link_beyond_preview(self):
         app = dashboard()
         card = app[app.index("function subscriptionRequiredCard(p)"):app.index("function completedTitle(c)")]
