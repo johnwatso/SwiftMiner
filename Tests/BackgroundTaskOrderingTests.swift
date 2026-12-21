@@ -9,6 +9,19 @@ import XCTest
 /// whatever order the scheduler chose, so a teardown could overtake the setup it was undoing and
 /// a cache clear could be outrun by the very fetch it was supposed to invalidate.
 final class BackgroundTaskOrderingTests: XCTestCase {
+    @MainActor
+    func testQueuedCampaignWritesCannotOvertakeClearingTheCache() async {
+        let store = CampaignStore()
+        store.updateCampaigns([Campaign(id: "fixture", name: "Fixture", game: Game(id: "g", name: "Game"),
+                                        startDate: .distantPast, endDate: .distantFuture, drops: [])])
+        await store.flush()
+        XCTAssertEqual(CampaignStoreDiskCache.load().first?.id, "fixture")
+        store.updateCampaigns(store.campaigns)
+        store.updateCampaigns([])
+        await store.flush()
+        XCTAssertTrue(CampaignStoreDiskCache.load().isEmpty)
+    }
+
     private var accountIds: [String] = []
 
     override func tearDown() async throws {

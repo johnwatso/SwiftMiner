@@ -1,15 +1,7 @@
 import Foundation
 
-/// Observable store for Twitch drop campaigns.
-///
-/// `CampaignStore` is the single observable source of campaign data for the UI.
-/// It owns a `CampaignService`, auto-refreshes every 5 minutes, and is
-/// independent of account-specific mining state.
-///
-/// Usage:
-/// 1. Create once at app startup and inject via environment.
-/// 2. Call `configure(apiClient:accountId:)` after a user authenticates.
-/// 3. Bind UI directly to `campaigns`.
+/// The UI snapshot published by AggregatedCampaignDataService. Load the
+/// launch snapshot eagerly, then serialize cache writes off the main actor.
 @Observable
 @MainActor
 public final class CampaignStore {
@@ -36,7 +28,15 @@ public final class CampaignStore {
     /// This should be called by the aggregator (CampaignDataService).
     public func updateCampaigns(_ newCampaigns: [Campaign]) {
         self.campaigns = newCampaigns
-        CampaignStoreDiskCache.save(newCampaigns)
+        Self.writer.async { CampaignStoreDiskCache.save(newCampaigns) }
+    }
+
+    private static let writer = DispatchQueue(label: "com.swiftminer.campaign-cache", qos: .utility)
+
+    public func flush() async {
+        await withCheckedContinuation { continuation in
+            Self.writer.async { continuation.resume() }
+        }
     }
 }
 
@@ -57,7 +57,7 @@ enum CampaignStoreDiskCache {
     }
 
     private static var fileURL: URL {
-        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        let appSupport = SwiftMinerRuntime.isRunningTests ? SwiftMinerRuntime.testSupportDirectory : FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         let dir = appSupport.appendingPathComponent(directoryName, isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent(fileName)
