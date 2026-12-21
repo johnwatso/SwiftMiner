@@ -367,12 +367,12 @@ private struct DropsMinerRow: View {
 
     private var status: (name: String, symbol: String, tint: Color) {
         if isDropsCardClaimedButNotLinked(account) {
-            return ("Claimed · Link game", "exclamationmark.circle.fill", .orange)
+            return ("Claimed · Link game", "link.circle.fill", .orange)
         }
         switch account.miningStatus {
         case .claimed: return ("Completed", "checkmark.circle.fill", .green)
         case .needsAuth: return ("Reconnect Twitch", "exclamationmark.circle.fill", .red)
-        case .blocked, .claimedUnlinked: return ("Link game", "exclamationmark.circle.fill", .orange)
+        case .blocked, .claimedUnlinked: return ("Link game", "link.circle.fill", .orange)
         case .mining where !ended: return ("Mining", "bolt.circle.fill", .blue)
         case .mining, .ready, .idle:
             return (ended ? "Ended" : "Waiting", "clock.fill", .secondary)
@@ -401,27 +401,14 @@ private struct DropsMinerRow: View {
             }
             .frame(width: size, height: size)
             .clipShape(Circle())
-            .overlay(alignment: .bottomTrailing) {
-                Image(systemName: status.symbol)
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(status.tint)
-                    .symbolEffect(
-                        .pulse, options: .repeating.speed(0.7),
-                        isActive: !reduceMotion && controlActiveState != .inactive && !ended && account.miningStatus == .mining
-                    )
-                    .symbolEffect(.bounce, value: !reduceMotion && account.miningStatus == .claimed)
-                    .padding(1)
-                    .background(Color(nsColor: .windowBackgroundColor), in: Circle())
-                    .offset(x: 4, y: 3)
-            }
             if singleColumn {
-                Text(name).font(.subheadline.weight(.medium))
+                nameAndSymbol(name)
                 Spacer(minLength: 4)
-                value
+                actionText
             } else {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(name).font(.subheadline.weight(.medium))
-                    value
+                    nameAndSymbol(name)
+                    actionText
                 }
             }
         }
@@ -432,17 +419,34 @@ private struct DropsMinerRow: View {
         .accessibilityLabel("\(name), \(detail)")
     }
 
-    @ViewBuilder private var value: some View {
-        if let progress {
-            let active = appearance.usesTintedSurfaces && account.miningStatus == .mining
-            Text("\(status.name) · \(Int(progress * 100))%")
-                .monospacedDigit()
-                .fontWeight(.medium)
-                .foregroundStyle(active ? appearance.accent : status.tint)
-                .fixedSize(horizontal: true, vertical: false)
-        } else {
-            Text(status.name)
-                .foregroundStyle(account.miningStatus == .claimed ? Color.secondary : status.tint)
+    private func nameAndSymbol(_ name: String) -> some View {
+        HStack(spacing: 6) {
+            Text(name).font(.subheadline.weight(.medium))
+            Image(systemName: status.symbol)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(symbolTint)
+                .symbolEffect(
+                    .pulse, options: .repeating.speed(0.7),
+                    isActive: !reduceMotion && controlActiveState != .inactive && !ended && account.miningStatus == .mining
+                )
+                .symbolEffect(.bounce, value: !reduceMotion && account.miningStatus == .claimed)
+                .layoutPriority(1)
+        }
+    }
+
+    private var symbolTint: Color {
+        let mining = !ended && account.miningStatus == .mining
+        return mining && appearance.usesTintedSurfaces ? appearance.accent : status.tint
+    }
+
+    /// The symbol covers mining, waiting and completed. Words appear only when the
+    /// miner needs the user to do something; everything else stays in the tooltip.
+    @ViewBuilder private var actionText: some View {
+        switch account.miningStatus {
+        case .needsAuth, .blocked, .claimedUnlinked:
+            Text(status.name).foregroundStyle(status.tint)
+        case .mining, .ready, .idle, .claimed:
+            EmptyView()
         }
     }
 }
