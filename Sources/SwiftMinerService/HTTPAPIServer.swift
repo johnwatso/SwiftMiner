@@ -1,6 +1,20 @@
 import Foundation
 import Network
+import os
 import SwiftMinerCore
+
+private func validFieldName(_ name: String) -> Bool {
+    !name.isEmpty && name.utf8.allSatisfy {
+        switch $0 {
+        case 48...57, 65...90, 97...122: return true
+        default: return "!#$%&'*+-.^_`~|".utf8.contains($0)
+        }
+    }
+}
+
+private func validFieldValue(_ value: String) -> Bool {
+    value.utf8.allSatisfy { $0 == 9 || ($0 >= 32 && $0 != 127) }
+}
 
 // MARK: - HTTP Types
 
@@ -38,6 +52,29 @@ public struct HTTPResponse: Sendable {
         self.statusCode = statusCode
         self.headers = headers
         self.body = body
+    }
+
+    /// The router strips the body for HEAD probes, preserving GET's length.
+    /// All other responses are framed from the actual bytes sent.
+    func serialized(head: Bool = false) -> Data {
+        let bodyAllowed = statusCode >= 200 && statusCode != 204 && statusCode != 304
+        var lines = "HTTP/1.1 \(statusCode) \(HTTPStatusText.forCode(statusCode))\r\n"
+        var length = body.count
+        for (key, value) in headers where validFieldName(key) && validFieldValue(value) {
+            switch key.lowercased() {
+            case "content-length":
+                if head, body.isEmpty, let parsed = Int(value), parsed >= 0 { length = parsed }
+            case "transfer-encoding", "connection":
+                continue
+            default:
+                lines += "\(key): \(value)\r\n"
+            }
+        }
+        if bodyAllowed { lines += "Content-Length: \(length)\r\n" }
+        lines += "Connection: close\r\n\r\n"
+        var data = Data(lines.utf8)
+        if bodyAllowed && !head { data.append(body) }
+        return data
     }
 
     public static func json<T: Encodable>(_ value: T, statusCode: Int = 200) -> HTTPResponse {
@@ -124,7 +161,12 @@ struct HTTPRequestFramer {
     private var requestLine: String?
     private var headers: [String: String] = [:]
     private var headerEnd = 0
-    private var isChunked = false
+    private enum ChunkPhase {
+        case size, payload(Int), trailers
+    }
+    private var chunkPhase: ChunkPhase?
+    private var chunkCursor = 0
+    private var decodedBody = Data()
 
     init(
         maximumHeaderBytes: Int = Self.defaultMaximumHeaderBytes,
@@ -135,10 +177,12 @@ struct HTTPRequestFramer {
     }
 
     mutating func append(_ data: Data) throws -> HTTPRequestFrame? {
+        // A delimiter split between reads can start up to three bytes before this append.
+        let headerSearchStart = max(0, buffer.count - 3)
         buffer.append(data)
 
         if bodyStart == nil {
-            guard let headerRange = buffer.range(of: Data("\r\n\r\n".utf8)) else {
+            guard let headerRange = buffer.range(of: Data("\r\n\r\n".utf8), in: headerSearchStart..<buffer.count) else {
                 if buffer.count > maximumHeaderBytes {
                     throw HTTPRequestFramingError.headersTooLarge
                 }
@@ -163,18 +207,26 @@ struct HTTPRequestFramer {
                 guard let colonIndex = text.firstIndex(of: ":") else {
                     throw HTTPRequestFramingError.malformedHeaders
                 }
-                let key = String(text[..<colonIndex]).trimmingCharacters(in: .whitespaces).lowercased()
+                let key = String(text[..<colonIndex]).lowercased()
                 let value = String(text[text.index(after: colonIndex)...]).trimmingCharacters(in: .whitespaces)
-                guard !key.isEmpty else {
+                guard validFieldName(key), validFieldValue(value) else {
                     throw HTTPRequestFramingError.malformedHeaders
                 }
                 if key == "content-length", headers[key] != nil {
                     throw HTTPRequestFramingError.invalidContentLength
                 }
-                if (key == "host" || key == "transfer-encoding"), headers[key] != nil {
-                    throw HTTPRequestFramingError.malformedHeaders
+                if headers[key] == nil {
+                    headers[key] = value
+                } else {
+                    switch key {
+                    case "host", "transfer-encoding", "authorization", "content-type", WebDashboardConfig.csrfHeaderName:
+                        throw HTTPRequestFramingError.malformedHeaders
+                    case "cookie":
+                        headers[key]?.append("; " + value)
+                    default:
+                        headers[key]?.append(", " + value)
+                    }
                 }
-                headers[key] = value
             }
 
             // A proxy in front of the dashboard (the Cloudflare tunnel) re-sends a
@@ -187,11 +239,12 @@ struct HTTPRequestFramer {
                     throw HTTPRequestFramingError.malformedHeaders
                 }
                 bodyStart = headerRange.upperBound
-                isChunked = true
+                chunkCursor = headerRange.upperBound
+                chunkPhase = .size
             }
         }
 
-        if isChunked, let bodyStart {
+        if chunkPhase != nil, let bodyStart {
             guard let body = try decodeChunkedBody(from: bodyStart) else { return nil }
             var framedHeaders = headers
             framedHeaders["transfer-encoding"] = nil
@@ -202,7 +255,7 @@ struct HTTPRequestFramer {
         if bodyStart == nil {
             let contentLength: Int
             if let rawLength = headers["content-length"] {
-                guard let parsed = Int(rawLength), parsed >= 0 else {
+                guard rawLength.utf8.allSatisfy({ (48...57).contains($0) }), let parsed = Int(rawLength) else {
                     throw HTTPRequestFramingError.invalidContentLength
                 }
                 contentLength = parsed
@@ -232,7 +285,7 @@ struct HTTPRequestFramer {
     /// The decoded body once the terminating chunk and trailers have arrived,
     /// or nil while more bytes are needed. Chunk extensions and trailer fields
     /// are read past and dropped.
-    private func decodeChunkedBody(from start: Int) throws -> Data? {
+    private mutating func decodeChunkedBody(from start: Int) throws -> Data? {
         let crlf = Data("\r\n".utf8)
         let maximumLineBytes = 1024
         // Chunk framing and trailers cost bytes the decoded size doesn't count;
@@ -240,9 +293,6 @@ struct HTTPRequestFramer {
         guard buffer.count - start <= maximumBodyBytes * 2 + 64 * 1024 else {
             throw HTTPRequestFramingError.bodyTooLarge
         }
-        var body = Data()
-        var cursor = start
-
         func line(at index: Int) throws -> (text: String, next: Int)? {
             guard let end = buffer.range(of: crlf, in: index..<buffer.count) else {
                 if buffer.count - index > maximumLineBytes { throw HTTPRequestFramingError.malformedHeaders }
@@ -255,38 +305,38 @@ struct HTTPRequestFramer {
             return (text, end.upperBound)
         }
 
-        while true {
-            guard let sizeLine = try line(at: cursor) else { return nil }
-            let sizeText = sizeLine.text.split(separator: ";", maxSplits: 1).first.map {
-                $0.trimmingCharacters(in: .whitespaces)
-            } ?? ""
-            guard !sizeText.isEmpty, sizeText.count <= 8,
-                  sizeText.allSatisfy(\.isHexDigit),
-                  let size = Int(sizeText, radix: 16) else {
-                throw HTTPRequestFramingError.malformedHeaders
-            }
-            cursor = sizeLine.next
-
-            if size == 0 {
-                // Trailer fields, if any, end with an empty line.
-                while true {
-                    guard let trailer = try line(at: cursor) else { return nil }
-                    cursor = trailer.next
-                    if trailer.text.isEmpty { return body }
+        // Keep completed chunks and trailers across reads. Only an incomplete,
+        // bounded line can be scanned again, never the whole upload.
+        while let phase = chunkPhase {
+            switch phase {
+            case .size:
+                guard let sizeLine = try line(at: chunkCursor) else { return nil }
+                let text = sizeLine.text.prefix(while: { $0 != ";" }).trimmingCharacters(in: .whitespaces)
+                guard !text.isEmpty, text.count <= 8, text.allSatisfy(\.isHexDigit),
+                      let size = Int(text, radix: 16) else {
+                    throw HTTPRequestFramingError.malformedHeaders
                 }
+                guard decodedBody.count + size <= maximumBodyBytes else {
+                    throw HTTPRequestFramingError.bodyTooLarge
+                }
+                chunkCursor = sizeLine.next
+                chunkPhase = size == 0 ? .trailers : .payload(size)
+            case .payload(let size):
+                let end = chunkCursor + size
+                guard buffer.count >= end + 2 else { return nil }
+                guard buffer[end] == 13, buffer[end + 1] == 10 else {
+                    throw HTTPRequestFramingError.malformedHeaders
+                }
+                decodedBody.append(buffer[chunkCursor..<end])
+                chunkCursor = end + 2
+                chunkPhase = .size
+            case .trailers:
+                guard let trailer = try line(at: chunkCursor) else { return nil }
+                chunkCursor = trailer.next
+                if trailer.text.isEmpty { return decodedBody }
             }
-
-            guard body.count + size <= maximumBodyBytes else {
-                throw HTTPRequestFramingError.bodyTooLarge
-            }
-            guard buffer.count >= cursor + size + crlf.count else { return nil }
-            body.append(buffer.subdata(in: cursor..<(cursor + size)))
-            cursor += size
-            guard buffer.subdata(in: cursor..<(cursor + crlf.count)) == crlf else {
-                throw HTTPRequestFramingError.malformedHeaders
-            }
-            cursor += crlf.count
         }
+        return nil
     }
 }
 
@@ -363,7 +413,7 @@ public actor HTTPAPIServer {
     private let publicPathPrefixes: [String]
     private let publicExactPaths: Set<String>
     private let allowLANAccess: Bool
-    private var isRunning = false
+    private var pendingStart: CheckedContinuation<Void, Error>?
 
     /// - Parameters:
     ///   - publicPathPrefixes: paths under these prefixes bypass the shared
@@ -397,7 +447,8 @@ public actor HTTPAPIServer {
     }
 
     public func start() async throws {
-        guard !isRunning else { return }
+        if pendingStart != nil { throw POSIXError(.EINPROGRESS) }
+        guard listener == nil else { return }
         guard let nwPort = port == 0 ? NWEndpoint.Port.any : NWEndpoint.Port(rawValue: port) else {
             throw NSError(domain: "HTTPAPIServer", code: 1, userInfo: [NSLocalizedDescriptionKey: "Invalid port"])
         }
@@ -415,58 +466,66 @@ public actor HTTPAPIServer {
             : NWListener(using: parameters)
         self.listener = listener
 
-        listener.newConnectionHandler = { [weak self] connection in
-            guard let self = self else {
+        // Bound queued tasks as well as active reads. Each listener owns its
+        // slots so an old callback cannot debit a newly started server.
+        let slots = OSAllocatedUnfairLock(initialState: maximumConnections)
+        listener.newConnectionHandler = { [weak self, weak listener] connection in
+            let admitted = slots.withLock { available in
+                guard available > 0 else { return false }
+                available -= 1
+                return true
+            }
+            guard admitted, let self, let listener else {
                 connection.cancel()
                 return
             }
-            Task { await self.acceptConnection(connection) }
+            Task {
+                defer { slots.withLock { $0 += 1 } }
+                await self.acceptConnection(connection, from: listener)
+            }
         }
 
-        // Wait for the listener to actually bind (or fail) before returning so callers
-        // know whether the port is live.
-        let resumeOnce = ResumeOnce()
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            listener.stateUpdateHandler = { state in
-                switch state {
-                case .ready:
-                    resumeOnce.resume(continuation, with: .success(()))
-                case .failed(let error):
-                    resumeOnce.resume(continuation, with: .failure(error))
-                case .cancelled:
-                    resumeOnce.resume(continuation, with: .failure(NSError(domain: "HTTPAPIServer", code: 2, userInfo: [NSLocalizedDescriptionKey: "Listener cancelled before ready"])))
-                default:
-                    break
-                }
+        // Keep one handler from bind to shutdown. Actor isolation serializes
+        // continuation resumption with stop and terminal listener events.
+        try await withCheckedThrowingContinuation { continuation in
+            pendingStart = continuation
+            listener.stateUpdateHandler = { [weak self, weak listener] state in
+                guard let self, let listener else { return }
+                Task { await self.listenerChanged(listener, state: state) }
             }
             listener.start(queue: .global())
         }
+    }
 
-        // Replace the bind-time handler with a long-lived one that just logs.
-        listener.stateUpdateHandler = { [port] state in
-            switch state {
-            case .failed(let error):
-                print("[HTTPAPIServer] Listener failed after start: \(error)")
-            case .cancelled:
-                print("[HTTPAPIServer] Listener cancelled (port \(port))")
-            default:
-                break
-            }
+    private func listenerChanged(_ source: NWListener, state: NWListener.State) {
+        guard source === listener else { return }
+        switch state {
+        case .ready:
+            pendingStart?.resume()
+            pendingStart = nil
+        case .failed(let error):
+            pendingStart?.resume(throwing: error)
+            pendingStart = nil
+            print("[HTTPAPIServer] Listener failed: \(error)")
+            stop()
+        case .cancelled:
+            stop()
+        default:
+            break
         }
-        isRunning = true
-        print("[HTTPAPIServer] Listening on port \(port)")
     }
 
     public func stop() {
+        pendingStart?.resume(throwing: CancellationError())
+        pendingStart = nil
         listener?.cancel()
         listener = nil
-        isRunning = false
         for connection in connections.values { connection.cancel() }
         connections.removeAll()
     }
 
-    private func acceptConnection(_ connection: NWConnection) async {
-        guard isRunning, connections.count < maximumConnections else {
+    private func acceptConnection(_ connection: NWConnection, from source: NWListener) async {
+        guard source === listener else {
             connection.cancel()
             return
         }
@@ -524,8 +583,6 @@ public actor HTTPAPIServer {
     }
 
     private func processRequest(connection: NWConnection, requestLine: String?, headers: [String: String], body: Data) async {
-        defer { connection.cancel() }
-
         guard let requestLine = requestLine else {
             await sendResponse(connection, .badRequest)
             return
@@ -544,13 +601,13 @@ public actor HTTPAPIServer {
         if !isPublicPath(path) {
             guard let auth = request.header("authorization"),
                   WebSecurity.constantTimeEquals(auth, "Bot \(apiKey)") else {
-                await sendResponse(connection, .unauthorized)
+                await sendResponse(connection, .unauthorized, head: request.method == "HEAD")
                 return
             }
         }
 
         let response = await router.handle(request)
-        await sendResponse(connection, response)
+        await sendResponse(connection, response, head: request.method == "HEAD")
     }
 
     /// Validate origin-form request targets before authentication or routing.
@@ -603,23 +660,12 @@ public actor HTTPAPIServer {
         return false
     }
 
-    private func sendResponse(_ connection: NWConnection, _ response: HTTPResponse) async {
-        let statusText = HTTPStatusText.forCode(response.statusCode)
-        var httpString = "HTTP/1.1 \(response.statusCode) \(statusText)\r\n"
-        for (key, value) in response.headers {
-            httpString += "\(key): \(value)\r\n"
-        }
-        httpString += "Connection: close\r\n"
-        httpString += "\r\n"
-
-        var data = Data(httpString.utf8)
-        data.append(response.body)
-
-        let responseData = data
+    private func sendResponse(_ connection: NWConnection, _ response: HTTPResponse, head: Bool = false) async {
+        let responseData = response.serialized(head: head)
         try? await withRuntimeTimeout(operationName: "HTTP response write", seconds: 15) {
             await withTaskCancellationHandler {
                 await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-                    connection.send(content: responseData, completion: .contentProcessed { _ in continuation.resume() })
+                    connection.send(content: responseData, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in continuation.resume() })
                 }
             } onCancel: {
                 connection.cancel()
@@ -634,35 +680,23 @@ private enum HTTPStatusText {
         case 200: return "OK"
         case 201: return "Created"
         case 204: return "No Content"
+        case 302: return "Found"
+        case 303: return "See Other"
+        case 304: return "Not Modified"
         case 400: return "Bad Request"
         case 401: return "Unauthorized"
+        case 403: return "Forbidden"
         case 404: return "Not Found"
         case 405: return "Method Not Allowed"
         case 409: return "Conflict"
+        case 410: return "Gone"
         case 413: return "Payload Too Large"
         case 429: return "Too Many Requests"
         case 431: return "Request Header Fields Too Large"
         case 500: return "Internal Server Error"
+        case 502: return "Bad Gateway"
+        case 503: return "Service Unavailable"
         default: return "Unknown"
-        }
-    }
-}
-
-// MARK: - Resume-once helper
-
-private final class ResumeOnce: @unchecked Sendable {
-    private let lock = NSLock()
-    private var resumed = false
-
-    func resume(_ continuation: CheckedContinuation<Void, Error>, with result: Result<Void, Error>) {
-        lock.lock()
-        let alreadyResumed = resumed
-        resumed = true
-        lock.unlock()
-        guard !alreadyResumed else { return }
-        switch result {
-        case .success: continuation.resume()
-        case .failure(let error): continuation.resume(throwing: error)
         }
     }
 }

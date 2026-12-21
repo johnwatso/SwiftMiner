@@ -367,6 +367,52 @@ final class WebDashboardSecurityTests: XCTestCase {
 
     // MARK: - HTTP request framing
 
+    func testResponseFramingUsesBodyBytesAndKeepsHeadAndNoContentBodyless() {
+        let response = HTTPResponse(statusCode: 403, headers: ["X-Test": "hello\r\nBad: injected"], body: Data("é".utf8))
+        let wire = String(decoding: response.serialized(), as: UTF8.self)
+        XCTAssertTrue(wire.hasPrefix("HTTP/1.1 403 Forbidden\r\n"))
+        XCTAssertTrue(wire.contains("Content-Length: 2\r\n"))
+        XCTAssertTrue(wire.hasSuffix("\r\n\r\né"))
+        XCTAssertFalse(wire.contains("Bad: injected"))
+
+        let head = HTTPResponse(statusCode: 200, headers: ["Content-Length": "123"])
+        let headers = String(decoding: head.serialized(head: true), as: UTF8.self)
+        XCTAssertTrue(headers.contains("Content-Length: 123\r\n"))
+        XCTAssertTrue(headers.hasSuffix("\r\n\r\n"))
+
+        let empty = HTTPResponse(statusCode: 204, headers: ["Content-Length": "1"], body: Data([65]))
+        let noContent = String(decoding: empty.serialized(), as: UTF8.self)
+        XCTAssertFalse(noContent.contains("Content-Length:"))
+        XCTAssertTrue(noContent.hasSuffix("\r\n\r\n"))
+    }
+
+    func testRepeatedHeadersRespectTheirFieldSemantics() throws {
+        var framer = HTTPRequestFramer()
+        let frame = try XCTUnwrap(framer.append(Data((
+            "GET / HTTP/1.1\r\nCookie: a=1\r\ncookie: b=2\r\n" +
+            "X-Forwarded-For: 192.0.2.1\r\nX-Forwarded-For: 192.0.2.2\r\n\r\n"
+        ).utf8)))
+        XCTAssertEqual(frame.headers["cookie"], "a=1; b=2")
+        XCTAssertEqual(frame.headers["x-forwarded-for"], "192.0.2.1, 192.0.2.2")
+
+        for fields in ["Authorization: first\r\nauthorization: second", "X-SM-CSRF: first\r\nX-SM-CSRF: second",
+                       "Content-Length: +0", "Host : localhost", "A: value\nBad: line"] {
+            var framer = HTTPRequestFramer()
+            XCTAssertThrowsError(try framer.append(Data("GET / HTTP/1.1\r\n\(fields)\r\n\r\n".utf8)), fields)
+        }
+    }
+
+    func testChunkedBodyCanSplitAtEveryByte() throws {
+        let request = "PUT / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
+            + String(repeating: "3;ext=test\r\nabc\r\n", count: 128) + "0\r\nTrailer: ok\r\n\r\n"
+        var framer = HTTPRequestFramer()
+        for byte in request.utf8.dropLast() {
+            XCTAssertNil(try framer.append(Data([byte])))
+        }
+        let frame = try XCTUnwrap(framer.append(Data([10])))
+        XCTAssertEqual(frame.body, Data(String(repeating: "abc", count: 128).utf8))
+    }
+
     func testHTTPRequestFramerBuildsARequestAcrossChunks() throws {
         var framer = HTTPRequestFramer(maximumHeaderBytes: 256, maximumBodyBytes: 32)
 
@@ -2563,4 +2609,43 @@ private actor LocalCredentialFixture {
     init(_ credentials: WebLocalCredentials?) { self.credentials = credentials }
     func current() -> WebLocalCredentials? { credentials }
     func set(_ credentials: WebLocalCredentials?) { self.credentials = credentials }
+}
+
+/// Small deterministic workloads. Compare on the same machine and configuration,
+/// without imposing a wall-clock threshold on shared CI runners.
+final class RemediationWorkloadTests: XCTestCase {
+    func testFragmentedUpload() throws {
+        let start = Data("POST /fixture HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n".utf8)
+        let part = Data(("400\r\n" + String(repeating: "a", count: 1024) + "\r\n").utf8)
+        for _ in 0..<5 {
+            var framer = HTTPRequestFramer()
+            _ = try framer.append(start)
+            for _ in 0..<128 { _ = try framer.append(part) }
+            let frame = try XCTUnwrap(framer.append(Data("0\r\n\r\n".utf8)))
+            XCTAssertEqual(frame.body.count, 128 * 1024)
+        }
+    }
+
+    func testCampaignMergeWorkload() {
+        let campaigns = (0..<200).map { id in
+            Campaign(id: String(id), name: "Fixture", game: Game(id: "g", name: "Game"),
+                     startDate: .distantPast, endDate: .distantFuture, drops: [])
+        }
+        for _ in 0..<20 {
+            XCTAssertEqual(CampaignMergeEngine.merge(fresh: campaigns, cached: campaigns, inventory: nil).count, 200)
+        }
+    }
+
+    func testStateWriteAndConsume() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let db = SQLiteManager(databaseURL: dir.appendingPathComponent("fixture.db"))
+        try await db.open()
+        for i in 0..<100 {
+            try await db.createOAuthState(String(i), provider: "fixture", createdAt: 1, expiresAt: 10)
+            let result = await db.consumeOAuthState(String(i), now: 2)
+            XCTAssertEqual(result, "fixture")
+        }
+        await db.close()
+    }
 }
