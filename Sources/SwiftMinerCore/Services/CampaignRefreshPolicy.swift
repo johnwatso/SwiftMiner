@@ -128,10 +128,11 @@ public enum CampaignRefreshPolicy {
 
             case .allowIsEnabled:
                 precondition(gate.refreshPolicy == .neverRegress)
-                // Both true and false are answers. Nil means Twitch omitted the field, so
-                // retain whichever explicit answer was most recently observed.
-                if campaign.allowIsEnabled == nil,
-                   let allowIsEnabled = remembered.allowIsEnabled {
+                // A fresh channel list is positive evidence even if the flag is
+                // absent. Only an explicit false on this response can override it.
+                if campaign.allowIsEnabled == nil, !campaign.channels.isEmpty {
+                    campaign = campaign.withAllowIsEnabled(true)
+                } else if campaign.allowIsEnabled == nil, let allowIsEnabled = remembered.allowIsEnabled {
                     campaign = campaign.withAllowIsEnabled(allowIsEnabled)
                     repaired.append(.allowIsEnabled)
                 }
@@ -172,8 +173,7 @@ public enum CampaignRefreshPolicy {
                         campaign = campaign.withChannels([])
                         repaired.append(.channels)
                     }
-                } else if campaign.hasChannelRestrictions,
-                          let rememberedChannels = remembered.channels,
+                } else if let rememberedChannels = remembered.channels,
                           !rememberedChannels.isEmpty {
                     let mergedChannels = neverRegressingChannels(
                         fetched: campaign.channels,

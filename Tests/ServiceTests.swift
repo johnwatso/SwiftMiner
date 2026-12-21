@@ -2687,6 +2687,23 @@ final class LiveChannelCampaignMergeTests: XCTestCase {
     }
 
     @MainActor
+    func testAuditApprovedListWithoutFlag() async throws {
+        let client = tvClient()
+        let restricted = channelCampaign.withChannels([Channel(id: "42", login: "caster", displayName: "Caster")])
+        let first = await client.reconcileDiscoveredCampaigns(dashboard: [restricted], discovered: [])
+        XCTAssertEqual(first.first?.hasChannelRestrictions, true)
+        let next = await client.reconcileDiscoveredCampaigns(dashboard: [channelCampaign], discovered: [])
+        XCTAssertEqual(next.first?.channels.map(\.id), ["42"])
+        XCTAssertEqual(next.first?.hasChannelRestrictions, true)
+        let open = channelCampaign.withAllowIsEnabled(false)
+        _ = await client.reconcileDiscoveredCampaigns(dashboard: [open], discovered: [])
+        let cleared = await client.reconcileDiscoveredCampaigns(dashboard: [channelCampaign], discovered: [])
+        XCTAssertEqual(cleared.first?.hasChannelRestrictions, false)
+        let restored = await client.reconcileDiscoveredCampaigns(dashboard: [restricted], discovered: [])
+        XCTAssertEqual(restored.first?.channels.map(\.id), ["42"])
+    }
+
+    @MainActor
     func testReviewTVRestrictionSurvivesLossOfSharedCatalogue() async throws {
         let client = tvClient()
         let approved = Channel(id: "42", login: "streamer", displayName: "Streamer")
