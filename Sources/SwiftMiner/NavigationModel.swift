@@ -247,14 +247,8 @@ public final class NavigationModel {
             await MainActor.run {
                 self.minerManager.setOwnerDiscordId(forAccountId: account.id, to: discordUserId)
             }
-            // Confirm to the user via Discord DM with their Twitch username and current app-level priority games.
-            let priorityGames = await MainActor.run { Settings.shared.priorityGames }
-            let portalBase = await MainActor.run { Self.portalBase() }
-            _ = await self.swiftBotConnectionService.sendLinkedDM(
-                to: discordUserId,
-                twitchUsername: account.username,
-                priorityGames: priorityGames,
-                portalBase: portalBase
+            await Self.confirmLinkedAccount(
+                using: self.swiftBotConnectionService, to: discordUserId, username: account.username
             )
         }
         await routes.setOnMinerControl { [weak self] discordUserId, action in
@@ -587,6 +581,17 @@ public final class NavigationModel {
         return result
     }
 
+    static func confirmLinkedAccount(
+        using connection: any SwiftBotConnectionService, to discordUserId: String, username: String
+    ) async {
+        // Activation may have suspended while the operator disabled the integration.
+        guard Settings.shared.swiftBotEnabled else { return }
+        _ = await connection.sendLinkedDM(
+            to: discordUserId, twitchUsername: username,
+            priorityGames: Settings.shared.priorityGames, portalBase: portalBase()
+        )
+    }
+
     /// One-time "your web dashboard is live" DM to every registered Discord
     /// user, sent only after the dashboard is confirmed working (a successful
     /// tunnel registration). Never resent on updates or relaunches.
@@ -598,25 +603,35 @@ public final class NavigationModel {
             // linked after launch still gets the announcement.
             return
         }
-        var sent = 0
-        for user in users {
-            let portal = SwiftMinerPortalLink(base: Self.portalBase())
-            let request = SwiftBotDMRequest(
-                messageType: .webDashboardAvailable,
-                debug: false,
-                eventId: "webDashboardAvailable:\(user.discordId)",
-                portalURL: portal?.dashboard,
-                portalDestination: portal.map { _ in SwiftBotPortalDestination.dashboard.rawValue },
-                helpURL: SwiftMinerHelpLink.webDashboard
-            )
-            if await swiftBotConnectionService.sendEventDM(to: user.discordId, request: request) {
-                sent += 1
-            }
-        }
+        let sent = await Self.sendDashboardAnnouncements(
+            using: swiftBotConnectionService, to: users.map(\.discordId)
+        )
         if sent > 0 {
             Settings.shared.webDashboardAnnounced = true
             logWebAudit("Web dashboard announcement sent to \(sent) Discord user\(sent == 1 ? "" : "s")")
         }
+    }
+
+    static func sendDashboardAnnouncements(
+        using connection: any SwiftBotConnectionService, to discordIDs: [String]
+    ) async -> Int {
+        var sent = 0
+        for id in discordIDs {
+            guard Settings.shared.swiftBotEnabled else { break }
+            let portal = SwiftMinerPortalLink(base: Self.portalBase())
+            let request = SwiftBotDMRequest(
+                messageType: .webDashboardAvailable,
+                debug: false,
+                eventId: "webDashboardAvailable:\(id)",
+                portalURL: portal?.dashboard,
+                portalDestination: portal.map { _ in SwiftBotPortalDestination.dashboard.rawValue },
+                helpURL: SwiftMinerHelpLink.webDashboard
+            )
+            if await connection.sendEventDM(to: id, request: request) {
+                sent += 1
+            }
+        }
+        return sent
     }
 
     /// Re-asserts the dashboard's hostname on SwiftBot's tunnel at launch, so a

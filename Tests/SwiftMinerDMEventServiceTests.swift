@@ -290,6 +290,25 @@ extension SwiftMinerDMEventServiceTests {
         XCTAssertEqual(sent, 1, "A DM when there is a Discord owner, nothing otherwise")
     }
 
+    @MainActor
+    func testDisablingIntegrationStopsLinkConfirmationAndRemainingAnnouncements() async {
+        let original = Settings.shared.swiftBotEnabled
+        defer { Settings.shared.swiftBotEnabled = original }
+        let connection = RecordingConnectionService()
+        Settings.shared.swiftBotEnabled = false
+        await NavigationModel.confirmLinkedAccount(using: connection, to: "disabled", username: "miner")
+        Settings.shared.swiftBotEnabled = true
+        await NavigationModel.confirmLinkedAccount(using: connection, to: "enabled", username: "miner")
+        let confirmations = await connection.confirmations
+        XCTAssertEqual(confirmations, ["enabled"])
+
+        await connection.disableAfterNextEvent()
+        let sent = await NavigationModel.sendDashboardAnnouncements(using: connection, to: ["one", "two"])
+        let requests = await connection.sentRequests
+        XCTAssertEqual(sent, 1)
+        XCTAssertEqual(requests.map(\.eventId), ["webDashboardAvailable:one"])
+    }
+
     func testDisablingIntegrationStopsAutomaticDMsAndPreservesPendingRetry() async {
         let (service, connection) = await makeService(filter: NavigationModel.automaticDMFilter)
         let original = await MainActor.run {
@@ -386,8 +405,13 @@ private actor RecordingConnectionService: SwiftBotConnectionService {
 
     func fetchDiscordUsers() async -> [SwiftBotDiscordUser] { [] }
 
+    private(set) var confirmations: [String] = []
+    private var disableAfterEvent = false
+    func disableAfterNextEvent() { disableAfterEvent = true }
+
     func sendLinkedDM(to discordUserId: String, twitchUsername: String?, priorityGames: [String], portalBase: String?) async -> Bool {
-        true
+        confirmations.append(discordUserId)
+        return true
     }
 
     func sendDebugDM(to discordUserId: String, request: SwiftBotDMRequest) async -> Bool {
@@ -400,6 +424,10 @@ private actor RecordingConnectionService: SwiftBotConnectionService {
 
     func sendEventDM(to discordUserId: String, request: SwiftBotDMRequest) async -> Bool {
         sentRequests.append(request)
+        if disableAfterEvent {
+            disableAfterEvent = false
+            await MainActor.run { Settings.shared.swiftBotEnabled = false }
+        }
         if failures > 0 { failures -= 1; return false }
         return true
     }
