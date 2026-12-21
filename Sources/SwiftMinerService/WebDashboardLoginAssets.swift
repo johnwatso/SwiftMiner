@@ -244,8 +244,14 @@ extension WebDashboardAssets {
     [data-layout=setup] header { position: absolute; top: 10px; right: 10px; z-index: 2; padding: 0; background: none; border: 0; }
     [data-layout=setup] .brand { display: none; }
     [data-layout=setup] .account-menu-btn { color: var(--muted); }
-    [data-layout=setup] .account-menu-pop, [data-layout=setup] .dashboard-notice { color: #f7f3fb; }
+    [data-layout=setup] .account-menu-pop { color: #f7f3fb; }
+    [data-layout=setup] .dashboard-notice {
+      width: auto; margin: 60px 20px 0; padding: 14px 18px; color: var(--text);
+      background: var(--inset); border-color: var(--line); border-radius: 14px;
+    }
+    [data-layout=setup] .dashboard-notice .text-action { color: var(--accent); }
     .invite { text-align: center; padding: clamp(28px,5vw,44px) clamp(20px,5vw,40px) 30px; overflow-wrap: anywhere; }
+    .missing-miner { padding-top: 64px; }
     .invite-icon { display: block; margin: 0 auto 20px; border-radius: 19px; box-shadow: 0 10px 26px #653cb932; }
     .invite .invite-label { color: var(--accent); font-size: 15px; font-weight: 550; margin: 0 auto 6px; }
     .invite :is(h1,h2) {
@@ -264,7 +270,7 @@ extension WebDashboardAssets {
       font: inherit; font-size: 16px; font-weight: 600; text-decoration: none; cursor: pointer; height: auto; padding: 10px;
     }
     .invite .mark { width: 19px; height: 19px; }
-    .invite .btn-primary:hover { filter: brightness(1.06); }
+    .invite .btn-primary:hover { background: #8040dc; filter: none; }
     .invite .btn-secondary, .invite .activation-code { background: var(--inset); color: var(--text); border: 1px solid var(--line); }
     .invite .activation-code { user-select: all; }
     .invite .btn-secondary:only-child { min-height: 52px; }
@@ -572,7 +578,7 @@ extension WebDashboardAssets {
           }
           .divider {
             display: flex; align-items: center; gap: 14px; margin: 6px 0;
-            color: var(--muted); font-size: 10px; font-weight: 600;
+            color: var(--muted); font-size: 12px; font-weight: 600;
             text-transform: uppercase; letter-spacing: 0.14em;
           }
           .divider span { flex: 1; height: 1px; background: var(--glass-stroke); }
@@ -586,7 +592,7 @@ extension WebDashboardAssets {
           .local input::placeholder { color: var(--muted); }
           .local input:focus { border-color: var(--blue-a); box-shadow: 0 0 0 3px #ac82ff33; }
           .hint { margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
-          .foot { margin-top: 22px; font-size: 11px; color: var(--muted); opacity: 0.8; }
+          .foot { margin-top: 22px; font-size: 13px; color: var(--muted); }
           @media (max-height: 620px) {
             body { align-content: center; }
             .card { padding: 24px; border-radius: 24px; }

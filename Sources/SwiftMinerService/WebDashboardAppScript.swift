@@ -45,7 +45,7 @@ extension WebDashboardAssets {
         return r;
       } catch (err) {
         if (err && err.name === 'AbortError') {
-          throw new Error('Request timed out while loading ' + path);
+          throw new Error('The request timed out. Check your connection and try again.');
         }
         throw err;
       } finally {
@@ -115,7 +115,7 @@ extension WebDashboardAssets {
       if (diagnostics.isStalled || diagnostics.health === 'stalled') {
         return {
           kind: 'error',
-          headline: 'Error', subtitle: diagnostics.statusLabel || 'Mining has stopped making progress and needs attention.', color: '#ff453a',
+          headline: 'Mining stalled', subtitle: diagnostics.statusLabel || 'Drop progress has stopped.', color: '#ff453a',
           icon: `<svg class="status-svg" viewBox="0 0 24 24" fill="none" stroke="#ff453a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" x2="12" y1="8" y2="12"></line><line x1="12" x2="12.01" y1="16" y2="16"></line></svg>`
         };
       }
@@ -212,8 +212,6 @@ extension WebDashboardAssets {
              <span class="refresh-label">Refresh</span>
            </button>`
         : '';
-      // A deep link to the campaign list lands here: this card is now where the
-      // portal says anything about what is being or about to be mined.
       const open = `<section class="card status-card" id="route-campaigns" style="--status-color:${cfg.color}" aria-label="Miner state">`;
 
       // Problem states keep the plain status shape and their own semantics —
@@ -245,12 +243,18 @@ extension WebDashboardAssets {
         </section>`;
       }
       if (problem || waitingFor) {
+        const recovery = cfg.kind === 'error'
+          ? (SESSION?.provider === 'local'
+            ? 'Refresh to check progress. If it stays stalled, check this miner in SwiftMiner on your Mac.'
+            : 'Refresh to check progress. If it stays stalled, ask your host to check this miner on their Mac.')
+          : '';
         return `${open}
           <div class="status-head">
             <span class="status-icon-container" aria-hidden="true">${cfg.icon}</span>
             <div class="status-card-copy">
               <h3>${esc(cfg.headline)}</h3>
               ${cfg.subtitle ? `<p>${esc(cfg.subtitle)}</p>` : ''}
+              ${recovery ? `<p class="status-recovery">${recovery}</p>` : ''}
             </div>
             ${refresh}
           </div>
@@ -286,7 +290,10 @@ extension WebDashboardAssets {
                 ${reward ? `${rewardArt(c.nextDropImageURL)}<span>Next drop</span><strong>${esc(reward)}</strong>` : ''}
                 ${ends ? `<span class="campaign-end">${esc(ends)}</span>` : ''}
               </div>
-              ${next.kind === 'campaign' ? `<div class="state-detail">Up next · ${esc(next.campaign.game)}</div>` : ''}
+              <div class="campaign-links">
+                ${next.kind === 'campaign' ? `<div class="state-detail">Up next · ${esc(next.campaign.game)}</div>` : ''}
+                <button type="button" class="text-action" id="viewcampaigns">View campaigns</button>
+              </div>
             </div>
           </div>
         </section>`;
@@ -448,6 +455,7 @@ extension WebDashboardAssets {
 
     function renderOnboarding(p) {
       PROJ = p;
+      delete $('app').dataset.stale;
       notificationModalOpen = false;
       setNotificationsButton(false);
       clearMinerNavigation();
@@ -788,7 +796,7 @@ extension WebDashboardAssets {
 
     function priorityFollowSwitch(p) {
       const following = prioritySourceOf(p) === 'global';
-      return `<div class="priority-follow"><div><span id="priorityfollowlabel">Follow shared priorities</span>${following ? '' : '<p>Mines any eligible campaign.</p>'}</div><button class="priority-switch" id="followsharedpriorities" type="button" role="switch" aria-checked="${following}" aria-labelledby="priorityfollowlabel"><span aria-hidden="true"></span></button></div><p class="savemsg" id="prioritysavemsg" role="status"></p>`;
+      return `<div class="priority-follow"><div><span id="priorityfollowlabel">Follow shared priorities</span><p id="priorityhelp">When off, this miner can earn drops in any eligible game you haven’t excluded.</p></div><button class="priority-switch" id="followsharedpriorities" type="button" role="switch" aria-checked="${following}" aria-labelledby="priorityfollowlabel" aria-describedby="priorityhelp"><span aria-hidden="true"></span></button></div><p class="savemsg" id="prioritysavemsg" role="status"></p>`;
     }
 
     /// The games this miner's configuration actually queues, so the preview
@@ -963,10 +971,11 @@ extension WebDashboardAssets {
       const title = following ? 'View all priorities →' : 'View all mined games →';
       return `<section class="card section-card priorities-card" id="route-priorities" aria-label="Priorities">
         <div class="section-head">
-          <div class="section-title"><h3>${following ? 'Priorities' : 'Mined games'}</h3></div>
+          <div class="section-title"><h3>Priorities</h3></div>
           <button class="text-action" id="viewglobalpriorities" type="button" aria-label="${title}">View all →</button>
         </div>
         ${priorityFollowSwitch(p)}
+        ${following ? '' : '<h4 class="mined-label">Mined games</h4>'}
         ${priorityPreview(p)}
         ${exclusionsRow(p)}
       </section>`;
@@ -1262,7 +1271,9 @@ extension WebDashboardAssets {
       campaignsModalOpen = false;
       campaignsModalFocusId = null;
       render(PROJ);
-      $('viewcampaigns')?.focus({ preventScroll: true });
+      const trigger = $('viewcampaigns');
+      if (trigger) trigger.focus({ preventScroll: true });
+      else focusPageHeading();
     }
 
     function wireCampaignsModal() {
@@ -1278,6 +1289,8 @@ extension WebDashboardAssets {
       if (campaignsModalFocusId) {
         const row = modal.querySelector('[data-campaign-id="' + cssEscape(campaignsModalFocusId) + '"]');
         if (row) {
+          row.tabIndex = -1;
+          row.focus({ preventScroll: true });
           row.scrollIntoView({ block: 'center' });
           row.classList.add('route-focus');
           window.setTimeout(() => row.classList.remove('route-focus'), 2600);
@@ -1407,8 +1420,7 @@ extension WebDashboardAssets {
     }
 
     /// Completions for the games this miner is actually prioritising — the same
-    /// effective list the Priorities card previews. With no priorities there is
-    /// nothing to narrow to, so the chooser disappears and everything shows.
+    /// effective list the Priorities card previews. With no priorities, show all games.
     function completedDropsView(p) {
       const all = p.recentCompletedCampaigns || [];
       const priorities = priorityPreviewGames(p);
@@ -1448,12 +1460,12 @@ extension WebDashboardAssets {
           <small>${esc(agoText(c.completedAt))}</small>
         </article>`;
       }).join('');
-      const countLabel = `${dropsThisWeek} ${dropsThisWeek === 1 ? 'drop' : 'drops'} this week`;
-      const countTitle = `${dropsThisWeek} ${dropsThisWeek === 1 ? 'drop' : 'drops'} claimed this week`;
+      const countLabel = `${dropsThisWeek} ${dropsThisWeek === 1 ? 'drop' : 'drops'} · Last 7 days`;
+      const countTitle = `${dropsThisWeek} ${dropsThisWeek === 1 ? 'drop' : 'drops'} claimed in the last 7 days across all games`;
       const emptyCopy = view.prioritiesOnly
         ? 'No priority games completed yet.'
         : 'No campaign completions to show yet.';
-      const empty = rows ? '' : `<div class="empty-activity">${emptyCopy}</div>`;
+      const empty = rows ? '' : `<div class="empty-activity">${emptyCopy} ${showAllGamesAction(p, view)}</div>`;
       return `<section class="card section-card" id="route-drops" aria-label="Recent completed drops">
         <div class="section-head">
           <div class="section-title"><h3>Recent drops</h3></div>
@@ -1461,8 +1473,13 @@ extension WebDashboardAssets {
         </div>
         ${view.filterable ? completedDropsChooser(view) : ''}
         <div class="recent-list">${rows || empty}</div>
-        <div class="weekly-count" title="${esc(countTitle)}"><!-- @license lucide-static v0.460.0 - ISC --> <svg aria-hidden="true" class="lucide lucide-gift" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" > <rect x="3" y="8" width="18" height="4" rx="1" /> <path d="M12 8v13" /> <path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7" /> <path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5" /> </svg>${esc(countLabel)}</div>
+        <div class="weekly-count" title="${esc(countTitle)}"><!-- @license lucide-static v0.460.0 - ISC --> <svg aria-hidden="true" class="lucide lucide-gift" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" > <rect x="3" y="8" width="18" height="4" rx="1" /> <path d="M12 8v13" /> <path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7" /> <path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5" /> </svg>${esc(countLabel)} · All games</div>
       </section>`;
+    }
+
+    function showAllGamesAction(p, view) {
+      return view.prioritiesOnly && p.recentCompletedCampaigns?.length
+        ? '<button type="button" class="text-action" data-completed-filter="all">Show all games</button>' : '';
     }
 
     function completedDropsPageHTML(p) {
@@ -1471,10 +1488,10 @@ extension WebDashboardAssets {
       completedDropsPage = Math.min(completedDropsPage, pages - 1);
       const rows = view.rows.slice(completedDropsPage * COMPLETED_PAGE_SIZE, (completedDropsPage + 1) * COMPLETED_PAGE_SIZE).map(completedRow).join('');
       return `<section class="drops-page" id="route-drops" aria-labelledby="completed-title">
-        <div class="drops-page-heading"><div><p class="eyebrow">Your rewards</p><h2 id="completed-title" tabindex="-1">Completed Drops</h2><p class="muted">Campaign rewards claimed by this miner.</p></div>
+        <div class="drops-page-heading"><div><h2 id="completed-title" tabindex="-1">Completed Drops</h2><p class="muted">Campaign rewards claimed by this miner.</p></div>
         ${view.filterable ? completedDropsChooser(view) : ''}</div>
-        <div class="weekly-summary card"><span class="section-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg></span><div><span class="muted">This week</span><strong>${Number(p.dropsClaimedThisWeek || 0)} ${Number(p.dropsClaimedThisWeek) === 1 ? 'drop' : 'drops'} claimed</strong><span class="muted">Across all games</span></div></div>
-        <div class="card completed-list">${rows || `<div class="empty-activity">${view.prioritiesOnly ? 'No priority games completed yet.' : 'No campaign rewards to show yet.'}</div>`}</div>
+        <div class="weekly-summary card"><span class="section-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg></span><div><span class="muted">Last 7 days</span><strong>${Number(p.dropsClaimedThisWeek || 0)} ${Number(p.dropsClaimedThisWeek) === 1 ? 'drop' : 'drops'} claimed</strong><span class="muted">Across all games</span></div></div>
+        <div class="card completed-list">${rows || `<div class="empty-activity">${view.prioritiesOnly ? 'No priority games completed yet.' : 'No campaign rewards to show yet.'} ${showAllGamesAction(p, view)}</div>`}</div>
         <p class="history-retention muted">Only campaigns currently retained by SwiftMiner are shown.</p>
         ${pages > 1 ? `<nav class="history-pagination" aria-label="Campaign history pages"><button class="btn-secondary" id="dropsprevious" ${completedDropsPage === 0 ? 'disabled' : ''}>Previous</button><span role="status">Page ${completedDropsPage + 1} of ${pages}</span><button class="btn-secondary" id="dropsnext" ${completedDropsPage === pages - 1 ? 'disabled' : ''}>Next</button></nav>` : ''}
       </section>`;
@@ -1492,6 +1509,7 @@ extension WebDashboardAssets {
         if (button) button.addEventListener('click', () => {
           completedDropsPage += index === 0 ? -1 : 1;
           render(PROJ);
+          resetPageScroll();
           $('completed-title').focus({ preventScroll: true });
         });
       });
@@ -1632,6 +1650,7 @@ extension WebDashboardAssets {
     function dashboardHTML(p) {
       const checked = agoText((p.diagnostics && (p.diagnostics.lastCampaignRefreshAt || p.diagnostics.lastSuccessfulPollAt)) || '');
       const kind = getStatusConfig(p).kind;
+      const stalled = kind === 'error';
       const showChecked = checked && (p.activeCampaign
         || ['offline', 'error', 'blocked', 'notConfigured', 'waiting'].includes(kind)
         || ['campaign', 'unranked'].includes(upNextDecision(p).kind));
@@ -1641,7 +1660,7 @@ extension WebDashboardAssets {
         : '';
       return `<div class="account-status-header">${minerIdentity(p)}<div class="account-status-body">
         ${minerStateCard(p)}<p class="last-checked muted">${showChecked ? `Checked ${esc(checked)}` : ''}</p>
-        </div></div>${warnings}<div class="dashboard-grid">${prioritiesCard(p)}${dropsCard(p)}</div>${issuesCard(p)}${subscriptionRequiredCard(p)}`;
+        </div></div>${warnings}${stalled ? issuesCard(p) : ''}<div class="dashboard-grid">${prioritiesCard(p)}${dropsCard(p)}</div>${stalled ? '' : issuesCard(p)}${subscriptionRequiredCard(p)}`;
     }
 
     function render(p) {
@@ -1717,10 +1736,8 @@ extension WebDashboardAssets {
       }
       if (!host) return;
       if (PROJ) OPERATOR_STATE.selectedMinerId = minerId(PROJ);
-      if (!OPERATOR_MINERS.length) {
-        nav.innerHTML = `<button type="button" id="navfleet"${current('fleet')}>All miners</button>`;
-        $('navfleet').onclick = () => openHostPage('home');
-      }
+      nav.insertAdjacentHTML('beforeend', `<button type="button" id="navfleet"${current('fleet')}>All miners</button>`);
+      $('navfleet').onclick = () => openHostPage('home');
       nav.insertAdjacentHTML('beforeend', `<button type="button" id="navrequests"${current('requests')}><!-- @license lucide-static v0.460.0 - ISC --> <svg aria-hidden="true" class="lucide lucide-inbox" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" > <polyline points="22 12 16 12 14 15 10 15 8 12 2 12" /> <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" /> </svg>Requests${pending ? `<span class="request-count">${pending}</span>` : ''}</button>`);
       $('navrequests').onclick = () => openHostPage('requests');
       roster.innerHTML = `<button type="button" id="allminers"${current('fleet')}>All miners <!-- @license lucide-static v0.460.0 - ISC --> <svg aria-hidden="true" class="lucide lucide-chevron-right" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" > <path d="m9 18 6-6-6-6" /> </svg></button>
@@ -1766,19 +1783,27 @@ extension WebDashboardAssets {
       if (window.scrollY) window.scrollTo({ top: 0 });
     }
 
+    function focusPageHeading() {
+      const heading = $('completed-title') || document.querySelector('#app h2');
+      if (!heading || document.querySelector('[aria-modal="true"]')) return;
+      heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
+    }
+
     function openMinerPage(name, p = PROJ || defaultMiner()) {
       if (!p) return;
       completedDropsPage = 0;
       setRoute({ name, id: minerId(p) });
       render(p);
       resetPageScroll();
-      if (name === 'drops') $('completed-title').focus({ preventScroll: true });
+      focusPageHeading();
     }
 
     function openHostPage(name) {
       setRoute({ name });
       renderHostRoute();
       resetPageScroll();
+      focusPageHeading();
     }
 
     function clearMinerNavigation() {
@@ -1903,30 +1928,42 @@ extension WebDashboardAssets {
           <div class="operator-miner-avatar">${esc(initials)}${profile ? `<img src="${esc(profile)}" alt="" referrerpolicy="no-referrer">` : ''}</div>
           <div class="operator-miner-name"><h3>${esc(name)}</h3>
             <p>${esc([accountSecondaryName(acc), cfg.headline].filter(Boolean).join(' · '))}</p>
+            ${needsAttention(p) ? '<strong class="attention-label">Needs attention</strong>' : ''}
           </div>
         </div>
         ${detail}
         <div class="operator-miner-foot">
-          <span>${Number(p.dropsClaimedThisWeek || 0)} ${Number(p.dropsClaimedThisWeek) === 1 ? 'drop' : 'drops'} this week</span>
+          <span>${Number(p.dropsClaimedThisWeek || 0)} ${Number(p.dropsClaimedThisWeek) === 1 ? 'drop' : 'drops'} · Last 7 days</span>
           <button class="btn-secondary refresh-btn" data-account-id="${esc(id)}" type="button"><span class="refresh-label">Refresh</span></button>
           <button class="text-action" data-open-miner="${esc(id)}" type="button">Open miner →</button>
         </div>
       </article>`;
     }
 
+    function needsAttention(miner) {
+      return ['blocked','error','offline','notConfigured'].includes(getStatusConfig(miner).kind)
+        || ['blocked','needsAuth','stalled','attention'].includes(miner.diagnostics?.health);
+    }
+
+    let attentionOnly = false;
+
     \(accessJS)
 
     function fleetHTML(miners) {
       const active = miners.filter(m => getStatusConfig(m).kind === 'mining').length;
-      const attention = miners.filter(m => ['blocked','error','offline','notConfigured'].includes(getStatusConfig(m).kind)
-        || ['blocked','needsAuth','stalled','attention'].includes(m.diagnostics?.health)).length;
+      const problems = miners.filter(needsAttention);
+      const attention = problems.length;
+      if (!attention) attentionOnly = false;
+      const visible = attentionOnly ? problems : miners;
       const idle = Math.max(0, miners.length - active - attention);
       const notice = accountRemovalNotice ? `<div class="removal-notice" role="status"><strong>Account removed</strong> ${esc(accountRemovalNotice)}</div>` : '';
       return `<section aria-labelledby="operator-miners-title">
         <h2 id="operator-miners-title">All miners</h2>
-        <p class="muted">${esc(fleetSummary(miners.length, active, attention, idle))}</p>
+        <p class="muted fleet-summary" role="status">${esc(fleetSummary(miners.length, active, attention, idle))}
+          ${attention ? `<button type="button" class="text-action" id="attentionfilter" aria-pressed="${attentionOnly}">${attentionOnly ? 'Show all miners' : 'Show only miners needing attention'}</button>` : ''}
+        </p>
         ${notice}
-        <div class="operator-grid card">${miners.map(operatorMinerCard).join('') || '<p>Open Accounts in SwiftMiner on your Mac and choose Add Account.</p>'}</div>
+        <div class="operator-grid card">${visible.map(operatorMinerCard).join('') || '<p>Open Accounts in SwiftMiner on your Mac and choose Add Account.</p>'}</div>
       </section>`;
     }
 
@@ -1961,6 +1998,12 @@ extension WebDashboardAssets {
     }
 
     function wireOperatorOverview() {
+      const filter = $('attentionfilter');
+      if (filter) filter.onclick = () => {
+        attentionOnly = !attentionOnly;
+        renderOverview(OPERATOR_MINERS);
+        $('attentionfilter')?.focus({ preventScroll: true });
+      };
       document.querySelectorAll('[data-open-miner]').forEach(button => {
         button.onclick = () => showOperatorMiner(button.dataset.openMiner);
       });
@@ -2033,13 +2076,13 @@ extension WebDashboardAssets {
       }
     }
 
-    function dashboardNotice(text, retry = () => load(false), id = 'loadnotice') {
+    function dashboardNotice(text, retry = () => load(false), id = 'loadnotice', label = 'Retry') {
       const el = $(id);
       el.hidden = false;
       el.textContent = text + ' ';
       const button = document.createElement('button');
       button.className = 'text-action';
-      button.textContent = 'Retry';
+      button.textContent = label;
       button.onclick = () => { el.hidden = true; retry(); };
       el.appendChild(button);
     }
@@ -2051,6 +2094,23 @@ extension WebDashboardAssets {
     function editingNow() {
       const a = document.activeElement;
       return a && (a.id === 'addgame' || a.tagName === 'INPUT');
+    }
+
+    // A poll replaces controls. Never transfer focus to a different miner or request.
+    function rememberFocus() {
+      const element = document.activeElement;
+      if (!element || element === document.body) return;
+      const account = minerId(PROJ);
+      const keys = ['switchMiner','openMiner','accountId','access','request','campaign','action','completedFilter','linkWarningMenu'];
+      const attrs = keys.filter(key => element.dataset[key] != null);
+      return () => {
+        if (element.isConnected || document.activeElement !== document.body || minerId(PROJ) !== account) return;
+        const replacement = element.id ? $(element.id) : attrs.length && Array.from(document.querySelectorAll('button, a')).find(
+          candidate => attrs.every(key => candidate.dataset[key] === element.dataset[key])
+        );
+        if (replacement && replacement.getClientRects().length) replacement.focus({ preventScroll: true });
+        else focusPageHeading();
+      };
     }
 
     async function load(soft) {
@@ -2071,7 +2131,7 @@ extension WebDashboardAssets {
         if (session.provider === 'setup') {
           clearTimeout(accessTimer);
           if (!session.setup) throw new Error('Remote setup is unavailable.');
-          if (sessionChanged || !soft || !lastSuccess || !$('loadnotice').hidden) renderOnboarding(null);
+          if (sessionChanged || !soft || !lastSuccess || !$('loadnotice').hidden || $('app').dataset.stale) renderOnboarding(null);
           $('loadnotice').hidden = true;
           lastSuccess = new Date();
           document.body.classList.add('loaded');
@@ -2085,8 +2145,14 @@ extension WebDashboardAssets {
           lastPayload = null;
           PROJ = null;
           clearMinerNavigation();
-          $('app').innerHTML = '<div class="card muted">No miner found for your account yet.</div>';
-          dashboardNotice('No miner data available.');
+          $('loadnotice').hidden = true;
+          $('app').innerHTML = `<section class="invite missing-miner">
+            <h2>No miner found</h2>
+            <p class="invite-copy">Check that you signed in with the right account. If it’s correct, ask your host to check your connection.</p>
+            <div class="onboarding-actions"><button type="button" class="btn-primary" id="checkminer">Check again</button></div>
+          </section>`;
+          $('checkminer').onclick = () => load(false);
+          document.body.classList.add('loaded');
           return;
         }
         if (!pr.ok) throw new Error('Projection request failed with status ' + pr.status);
@@ -2107,6 +2173,9 @@ extension WebDashboardAssets {
           if (slot) loadLinkWarnings(slot.dataset.accountId);
           return;
         }
+        // A dialog can open while the projection request is in flight.
+        if (soft && (editingNow() || document.querySelector('[aria-modal="true"]'))) return;
+        const restoreFocus = soft && rememberFocus();
         lastPayload = text;
         if (Array.isArray(data.miners)) {
           OPERATOR_MINERS = data.miners;
@@ -2117,12 +2186,21 @@ extension WebDashboardAssets {
           OPERATOR_STATE = { host: false, selectedMinerId: null };
           render(data);
         }
+        if (restoreFocus) restoreFocus();
         document.body.classList.add('loaded');
       } catch (err) {
         lastPayload = null;
         accessFailures++;
         if (SESSION?.provider === 'setup') {
-          $('app').replaceChildren();
+          if (lastSuccess && $('route-connection')) {
+            // Preserve the last confirmed step without leaving an old code or action usable.
+            $('app').dataset.stale = 'true';
+            $('route-connection').querySelectorAll('.onboarding-actions, .activation-code, .activation-code-note').forEach(el => el.remove());
+            $('route-connection').querySelector('.invite-copy').textContent = 'This is the last confirmed step. Reconnect to check the current status.';
+            dashboardNotice('Connection lost. Your setup status may have changed.', () => load(false), 'loadnotice', 'Reconnect');
+            scheduleAccess(SESSION);
+            return;
+          }
           scheduleAccess(SESSION);
         }
         if (soft && lastSuccess) {
@@ -2134,7 +2212,7 @@ extension WebDashboardAssets {
             <div class="card" style="padding: 30px; text-align: center; max-width: 400px; margin: 40px auto;">
               <div class="issue-icon" style="width: 42px; height: 42px; margin: 0 auto 16px; font-size: 22px;">!</div>
               <h2 style="margin: 0 0 10px 0; font-size: 20px;">Could not load dashboard</h2>
-              <p class="muted" style="font-size: 14px; margin-bottom: 24px; line-height: 1.5;">${esc(err.message || err)}</p>
+              <p class="muted" style="font-size: 14px; margin-bottom: 24px; line-height: 1.5;">We couldn’t get your miner status. Check your connection and try again. If this continues, ask your host to check SwiftMiner.</p>
               <button class="btn-primary" id="retryload" style="height: 40px; padding: 0 24px;">Retry</button>
             </div>
           `;
@@ -2224,6 +2302,8 @@ extension WebDashboardAssets {
     window.addEventListener('hashchange', () => {
       if (suppressHashChange) { suppressHashChange = false; return; }
       ROUTE = parseRoute();
+      campaignsModalOpen = false;
+      campaignsModalFocusId = null;
       resetPageScroll();
       completedDropsPage = 0;
       lastAppliedRouteKey = null;
@@ -2232,6 +2312,7 @@ extension WebDashboardAssets {
         renderHostRoute();
       } else if (PROJ) render(PROJ);
       else applyRoute();
+      if (['home','miner','drops','requests'].includes(ROUTE.name)) focusPageHeading();
     });
 
     const hdr = $('hdrlogo');

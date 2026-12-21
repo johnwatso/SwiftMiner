@@ -749,9 +749,10 @@ enum WebDashboardAssets {
         .priority-follow { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 14px; border: 1px solid var(--glass-stroke); border-radius: 14px; background: rgba(255,255,255,0.03); }
         .priority-follow span { font-weight: 600; font-size: 14px; }
         .priority-follow p { margin: 3px 0 0; color: var(--muted); font-size: 12.5px; }
-        .priority-switch { position: relative; flex: none; width: 46px; height: 28px; border-radius: 999px; border: 1px solid var(--glass-stroke); background: rgba(255,255,255,0.14); cursor: pointer; padding: 0; transition: background .18s ease; }
-        .priority-switch span { position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.35); transition: transform .18s ease; }
-        .priority-switch[aria-checked="true"] { background: #9146ff; border-color: #9146ff; }
+        .priority-switch { position: relative; flex: none; width: 46px; height: 44px; border: 0; background: transparent; cursor: pointer; padding: 0; border-radius: 12px; }
+        .priority-switch::before { content: ""; position: absolute; inset: 8px 0; background: rgba(255,255,255,0.14); border: 1px solid var(--glass-stroke); border-radius: 999px; }
+        .priority-switch span { position: absolute; top: 12px; left: 4px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.35); transition: transform .18s ease; }
+        .priority-switch[aria-checked="true"]::before { background: #9146ff; border-color: #9146ff; }
         .priority-switch[aria-checked="true"] span { transform: translateX(18px); }
         .priority-switch:focus-visible { outline: 2px solid rgba(145,70,255,0.6); outline-offset: 2px; }
         .priority-switch:disabled { opacity: .55; cursor: progress; }
@@ -879,6 +880,7 @@ enum WebDashboardAssets {
             background: linear-gradient(160deg,#8470d21c,#0b0b184f 85%);
           }
           [data-layout=host] .brand { padding: 0 10px; }
+          #dashboardnav #navfleet { display: none; }
           [data-layout=host] #dashboardnav { flex-direction: column; align-items: stretch; background: none; padding: 0; }
           [data-layout=host] #dashboardnav button { justify-content: flex-start; gap: 12px; min-height: 40px; }
           .request-count { margin-left: auto; }
@@ -926,6 +928,16 @@ enum WebDashboardAssets {
         .art-tint { position: absolute; inset: -16%; width: 132%; height: 132%; filter: blur(48px) saturate(1.3); opacity: .33; z-index: -1; pointer-events: none; }
         .status-head, .state-head { flex-wrap: wrap; }
         .status-card-copy { flex-basis: 160px; }
+        .status-card-copy p.status-recovery { margin-top: 10px; max-width: 58ch; color: var(--text); }
+        .campaign-links, .fleet-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 0 16px; }
+        .campaign-links { justify-content: space-between; margin-top: 6px; }
+        .campaign-links .state-detail { margin: 0; }
+        .campaign-links .text-action { padding-inline: 0; }
+        .attention-label { display: block; margin-top: 5px; color: #ffd195; font-size: 13px; }
+        .mined-label { margin: 6px 0 0; font-size: 14px; }
+        .priority-follow p { line-height: 1.45; }
+        .empty-activity .text-action { display: block; padding-inline: 0; }
+        #app h2:focus-visible, .campaign-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
         .account-status-body .status-card-copy h3, .account-status-body .status-strip-copy h3 { font-size: 21px; }
         .account-status-body .status-strip-copy p { white-space: normal; line-height: 1.5; }
         .account-status-body .status-card:has(> .state-feature:not(.mining-feature)) {
@@ -1011,11 +1023,20 @@ enum WebDashboardAssets {
           .state-title { font-size: 28px; }
           .account-status-body .status-card { padding: 20px; }
         }
+        @media (max-width: 960px), (pointer: coarse) {
+          .header-icon-btn, .link-warning-menu-btn, .notification-modal .modal-close,
+          #switchminer, .state-head .status-refresh, .status-refresh, #dashboardnav button,
+          #exclusionchips .remove-btn, .text-action, .btn-secondary {
+            min-height: 44px; min-width: 44px;
+          }
+          #dashboardnav button { flex: 1 0 auto; }
+          #dashboardnav { flex-wrap: wrap; }
+        }
         @media (max-width: 760px) {
           body { padding: 0; background: #191927; }
           header { flex-wrap: wrap; padding: 11px 16px 15px; background: linear-gradient(120deg,#44396955,#412c5855); }
           #dashboardnav { order: 1; flex-basis: 100%; }
-          #dashboardnav button { padding: 0 4px; gap: 5px; font-size: 13px; min-height: 40px; }
+          #dashboardnav button { padding: 0 4px; gap: 5px; font-size: 13px; min-height: 44px; }
           #dashboardnav svg { display: none; }
           .workspace { padding: 18px 16px; }
           .miner-identity { gap: 11px; }
@@ -1035,6 +1056,8 @@ enum WebDashboardAssets {
           .campaign-progress { grid-column: 1 / -1; }
           .state-title { font-size: 24px; }
           .state-detail, .state-eyebrow { font-size: 12px; }
+          .status-head:has(.status-recovery) { display: grid; grid-template-columns: auto minmax(0,1fr); }
+          .status-head:has(.status-recovery) .status-refresh { grid-column: 2; justify-self: start; }
           .state-head .status-refresh { padding: 6px 8px; }
           .state-head .status-refresh .refresh-glyph { display: none; }
           .state-reward { font-size: 12px; }
@@ -1054,6 +1077,9 @@ enum WebDashboardAssets {
         .completion-state { color: #d9bd96; font-size: 11px; font-weight: 600; text-align: right; align-self: start; padding-top: 4px; }
         .completion-state.is-complete { color: #67db94; }
         .completion-check { width: 12px; height: 12px; margin-right: 3px; vertical-align: -2px; }
+        @media (max-width: 370px) {
+          [data-layout=host] #dashboardnav button { padding-inline: 2px; font-size: 12px; gap: 3px; }
+        }
         #app, .miner-detail, .miner-detail > *, .account-status-header .miner-identity { min-width: 0; max-width: 100%; }
         #operator-miners-title { margin: 0; font-size: 27px; letter-spacing: -.035em; }
         #operator-miners-title + p { margin: 6px 0 22px; font-size: 14px; }

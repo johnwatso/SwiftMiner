@@ -1147,12 +1147,11 @@ final class WebDashboardSecurityTests: XCTestCase {
         XCTAssertTrue(js.contains("campaignsModalFocusId = open.dataset.focusCampaign || null;"))
     }
 
-    /// Issues and subscription-gated campaigns are conditional exceptions: they
-    /// sit together after the configuration, share one chrome, and never claim
-    /// the status accent that belongs to Current Status.
+    /// A stalled miner surfaces issues above the normal dashboard. Other exceptions follow it.
     func testActionableExceptionsRemainAvailableBelowDashboard() {
         let js = WebDashboardAssets.appJS
-        XCTAssertTrue(js.contains("${dropsCard(p)}</div>${issuesCard(p)}${subscriptionRequiredCard(p)}"))
+        XCTAssertTrue(js.contains("${stalled ? issuesCard(p) : ''}<div class=\"dashboard-grid\">"))
+        XCTAssertTrue(js.contains("${dropsCard(p)}</div>${stalled ? '' : issuesCard(p)}${subscriptionRequiredCard(p)}"))
         XCTAssertTrue(js.contains("section-card exception-card\" id=\"route-issues\""))
         XCTAssertTrue(js.contains("section-card exception-card\" id=\"route-subscription\""))
         // Both return early when there is nothing to report, so no empty space
@@ -1212,7 +1211,7 @@ final class WebDashboardSecurityTests: XCTestCase {
         XCTAssertTrue(WebDashboardAssets.appJS.contains("class=\"miner-identity-copy\""))
         XCTAssertTrue(WebDashboardAssets.appJS.contains("dropsThisWeek === 1 ? 'drop' : 'drops'"))
         // The count says what it counts.
-        XCTAssertTrue(WebDashboardAssets.appJS.contains("${dropsThisWeek} ${dropsThisWeek === 1 ? 'drop' : 'drops'} this week"))
+        XCTAssertTrue(WebDashboardAssets.appJS.contains("${dropsThisWeek} ${dropsThisWeek === 1 ? 'drop' : 'drops'} · Last 7 days"))
         XCTAssertFalse(WebDashboardAssets.appJS.contains("Drops Claimed This Week"))
     }
 
@@ -2268,7 +2267,7 @@ final class WebDashboardSecurityTests: XCTestCase {
     func testCompletedHistoryPaginationClampsAfterHistoryChanges() throws {
         let context = try XCTUnwrap(JSContext())
         let script = WebDashboardAssets.appJS
-        let start = try XCTUnwrap(script.range(of: "function completedDropsPageHTML(p)"))
+        let start = try XCTUnwrap(script.range(of: "function showAllGamesAction(p, view)"))
         let end = try XCTUnwrap(script.range(of: "function wireCompletedDrops()"))
         context.evaluateScript("""
             var completedDropsPage = 2;
@@ -2296,6 +2295,79 @@ final class WebDashboardSecurityTests: XCTestCase {
         ))
         XCTAssertEqual(response.statusCode, 200)
         XCTAssertEqual(response.body, Data(WebDashboardAssets.appJS.utf8))
+    }
+
+    func testCampaignLinksOpenTheRequestedRowOnceAndNeverHighlightAnUnrelatedMiner() throws {
+        let context = try XCTUnwrap(JSContext())
+        context.evaluateScript(WebDashboardAssets.routingJS)
+        context.evaluateScript("""
+            let PROJ = { campaigns: [{ campaignId: 'next' }] };
+            let campaignsModalFocusId, campaignsModalOpen, renders = 0, notice = '';
+            const document = {querySelector() { return null; }};
+            const window = {};
+            function needsOnboarding() { return false; }
+            function dashboardNotice(message) { notice = message; }
+            function render() { renders++; applyRoute(); }
+            function $(id) { throw new Error('Unexpected fallback to ' + id); }
+            ROUTE = parseRouteHash('#/campaign/next');
+            applyRoute();
+            applyRoute();
+            """)
+        XCTAssertNil(context.exception)
+        XCTAssertEqual(context.evaluateScript("renders")?.toInt32(), 1)
+        XCTAssertEqual(context.evaluateScript("campaignsModalFocusId")?.toString(), "next")
+        XCTAssertTrue(context.evaluateScript("campaignsModalOpen")?.toBool() == true)
+        context.evaluateScript("ROUTE = parseRouteHash('#/campaign/gone'); applyRoute()")
+        XCTAssertNil(context.exception)
+        XCTAssertEqual(context.evaluateScript("renders")?.toInt32(), 1)
+        XCTAssertTrue(context.evaluateScript("notice.includes('unavailable')")?.toBool() == true)
+    }
+
+    func testAttentionFilterUsesTheSameConditionAsFleetLabels() throws {
+        let context = try XCTUnwrap(JSContext())
+        let script = WebDashboardAssets.appJS
+        let start = try XCTUnwrap(script.range(of: "function needsAttention("))
+        let end = try XCTUnwrap(script.range(of: "function renderOverview(miners)"))
+        context.evaluateScript("""
+            function getStatusConfig(p) { return p; }
+            function esc(s) { return s; }
+            function fleetSummary(n, active, count) { return count + ' flagged'; }
+            function operatorMinerCard(p) { return '<article>' + p.name + '</article>'; }
+            const accountRemovalNotice = '';
+            const miners = [{name:'healthy',kind:'mining'}, {name:'stopped',kind:'offline'},
+                {name:'check',kind:'waiting',diagnostics:{health:'needsAuth'}}];
+            """)
+        context.evaluateScript(String(script[start.lowerBound..<end.lowerBound]))
+        let fleet = try XCTUnwrap(context.evaluateScript("attentionOnly = true; fleetHTML(miners)")?.toString())
+        XCTAssertNil(context.exception)
+        XCTAssertTrue(fleet.contains("2 flagged"))
+        XCTAssertTrue(fleet.contains("<article>stopped</article>"))
+        XCTAssertTrue(fleet.contains("<article>check</article>"))
+        XCTAssertFalse(fleet.contains("<article>healthy</article>"))
+        XCTAssertTrue(context.evaluateScript("fleetHTML([miners[0]]).includes('<article>healthy</article>')")?.toBool() == true)
+        XCTAssertFalse(try XCTUnwrap(context.evaluateScript("attentionOnly")?.toBool()))
+    }
+
+    func testBackgroundUpdatesRestoreOnlyTheSameMinersControl() throws {
+        let context = try XCTUnwrap(JSContext())
+        let script = WebDashboardAssets.appJS
+        let start = try XCTUnwrap(script.range(of: "function rememberFocus()"))
+        let end = try XCTUnwrap(script.range(of: "async function load(soft)"))
+        context.evaluateScript(String(script[start.lowerBound..<end.lowerBound]))
+        context.evaluateScript("""
+            const button = {id: 'followsharedpriorities', dataset: {}, isConnected: false};
+            const document = {body: {}, activeElement: button};
+            let PROJ = 'one', restored = 0;
+            function minerId(p) { return p; }
+            function $(id) { return {getClientRects: () => [1], focus: () => restored++}; }
+            const restore = rememberFocus();
+            document.activeElement = document.body;
+            restore();
+            PROJ = 'two';
+            restore();
+            """)
+        XCTAssertNil(context.exception)
+        XCTAssertEqual(context.evaluateScript("restored")?.toInt32(), 1)
     }
 
     func testHostRoutesPreferAnActiveMinerAndKeepDeepLinksScoped() throws {
@@ -2357,6 +2429,7 @@ final class WebDashboardSecurityTests: XCTestCase {
         XCTAssertEqual(context.evaluateScript("shell.dataset.layout")?.toString(), "single")
         let host = try XCTUnwrap(context.evaluateScript("OPERATOR_STATE.host=true; OPERATOR_MINERS=[PROJ]; nav()")?.toString())
         XCTAssertTrue(host.contains("Requests"))
+        XCTAssertTrue(host.contains("id=\"navfleet\""))
         XCTAssertTrue(host.contains("request-count\">1</span>"))
         XCTAssertTrue(host.contains("data-switch-miner=\"one\""))
         XCTAssertEqual(context.evaluateScript("shell.dataset.layout")?.toString(), "host")

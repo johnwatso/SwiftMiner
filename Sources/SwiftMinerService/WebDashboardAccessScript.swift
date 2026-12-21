@@ -48,7 +48,7 @@ extension WebDashboardAssets {
           title = 'Authorise ' + name;
           copy = 'Enter this code on Twitch yourself. Never share it. Check the account before approving access for the host’s Mac.';
           code = `<div class="onboarding-actions"><div class="activation-code">${esc(item.userCode)}</div><a class="btn-primary" href="https://www.twitch.tv/activate" target="_blank" rel="noreferrer">Open Twitch</a></div>
-            <p role="status" class="muted">Waiting for Twitch · expires ${esc(new Date(item.expiresAt).toLocaleTimeString())}</p>`;
+            <p role="status" class="muted activation-code-note">Waiting for Twitch · expires ${esc(new Date(item.expiresAt).toLocaleTimeString())}</p>`;
           actions = cancel;
         } else if (['starting','saving','connected'].includes(state)) {
           title = state === 'connected' ? 'Account connected' : 'Connecting ' + name;
@@ -156,7 +156,10 @@ extension WebDashboardAssets {
           }
           accessFailures = 0;
           await load(true);
-          if (error) dashboardNotice(error);
+          if (error) {
+            // Reconcile with the host before asking the user to repeat a decision.
+            dashboardNotice(error, () => load(false), 'loadnotice', 'Check status');
+          }
         };
       });
     }

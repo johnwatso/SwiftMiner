@@ -48,11 +48,7 @@ extension WebDashboardAssets {
       // resort that keeps a deep link from silently doing nothing.
       if (r.name === 'miner') return $('route-identity');
       if (r.name === 'campaign' && r.id) {
-        const row = document.querySelector('[data-campaign-id="' + cssEscape(r.id) + '"]');
-        if (row) return row;
-        // The campaign is gone or not listed; the campaign list is still the
-        // most useful place to land.
-        return $('route-campaigns');
+        return document.querySelector('[data-campaign-id="' + cssEscape(r.id) + '"]');
       }
       if (r.name === 'campaigns') return $('route-campaigns') || $('route-subscription');
       if (r.name === 'drops') return $('route-drops');
@@ -81,11 +77,31 @@ extension WebDashboardAssets {
       if (['home','miner','drops'].includes(ROUTE.name)) { lastAppliedRouteKey = null; return; }
       const key = routeKey(ROUTE);
       if (key === lastAppliedRouteKey) return;
+      if (PROJ && !needsOnboarding(PROJ) && (ROUTE.name === 'campaigns' || ROUTE.name === 'campaign')) {
+        const id = ROUTE.id;
+        const match = (PROJ.campaigns || []).find(c => c.campaignId === id);
+        const visible = id && routeTarget(ROUTE);
+        lastAppliedRouteKey = key;
+        if (!visible || !visible.getClientRects().length) {
+          if (!id || (match && !match.requiresSubscription)) {
+            campaignsModalFocusId = id || null;
+            campaignsModalOpen = true;
+            render(PROJ);
+          } else {
+            dashboardNotice('This campaign has ended or is unavailable for this miner.', () => openMinerPage('miner'), 'loadnotice', 'Back to overview');
+          }
+          return;
+        }
+      }
       const target = routeTarget(ROUTE);
       if (!target) return;
       lastAppliedRouteKey = key;
       window.requestAnimationFrame(() => {
         if (!target.isConnected) return;
+        if (ROUTE.name === 'campaign') {
+          target.tabIndex = -1;
+          target.focus({ preventScroll: true });
+        }
         target.scrollIntoView({ block: 'nearest' });
         target.classList.add('route-focus');
         window.setTimeout(() => target.classList.remove('route-focus'), 2600);
