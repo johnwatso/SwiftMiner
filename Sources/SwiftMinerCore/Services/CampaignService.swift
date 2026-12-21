@@ -86,7 +86,7 @@ extension TwitchAPIClient {
     /// the entire reconciliation pass on this actor so no other refresh can
     /// change the remembered facts between campaigns in the same snapshot.
     func reconcileDiscoveredCampaigns(
-        dashboard: [Campaign], discovered: [Campaign], forDisplay: Bool = false
+        dashboard: [Campaign], discovered: [Campaign], forDisplay: Bool = false, cachedFeed: [Campaign] = []
     ) -> [Campaign] {
         let inventoryDefinesDrops = !canReadDropsDashboard
         var inventoryDefinitions = Set<Int>()
@@ -127,6 +127,17 @@ extension TwitchAPIClient {
         // TV clients bypass the dashboard detail fetch that normally loads
         // and flushes the per-account campaign cache.
         loadPersistedCampaignCachesIfNeeded()
+        // A cold feed can recover the last channel definitions from this account's
+        // disk cache. Never write them to the miner's typed watch definitions.
+        for previous in cachedFeed where previous.isTimeActive && tvSubscriptionRewards[previous.id] == nil {
+            let paid = previous.drops.filter(\.isSubscriptionRequired)
+            if !paid.isEmpty { tvSubscriptionRewards[previous.id] = (paid, previous.endDate) }
+        }
+        for row in dashboard {
+            let paid = row.drops.filter(\.isSubscriptionRequired)
+            if !paid.isEmpty { tvSubscriptionRewards[row.id] = (paid, row.endDate) }
+        }
+        Self.pruneCache(&tvSubscriptionRewards, maxEntries: maxCampaignDetailsCacheEntries, expiresAt: { $0.expiresAt })
         defer {
             if !forDisplay {
                 pruneRememberedCampaignFacts()
@@ -154,15 +165,8 @@ extension TwitchAPIClient {
             // inventory has no watch definitions for this account.
             let update: CampaignFactUpdate = forDisplay ? .none : (hasInventory ? .all : .restrictionsOnly)
             var result = reconcilingCampaign(source, update: update)
-            // Inventory omits paid tiers. Restore them only in the feed copy so a
-            // second refresh cannot change which campaigns the miner may select.
-            if forDisplay, index < dashboard.count {
-                var ids = Set(result.drops.map(\.id))
-                for drop in dashboard[index].drops where drop.isSubscriptionRequired && ids.insert(drop.id).inserted {
-                    result.drops.append(drop)
-                }
-            }
-            return result
+            result.displayOnlySubscriptionDrops = tvSubscriptionRewards[campaign.id]?.drops
+            return forDisplay ? result.forDisplay : result
         }
     }
 }

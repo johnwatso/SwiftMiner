@@ -340,7 +340,7 @@ extension NavigationModel {
         let matcher = PriorityGameMatcher(priorityGames.filter { !PriorityGameMatcher.normalized($0).isEmpty })
         return campaigns.filter { campaign in
             campaign.endDate > now && campaign.status != .disabled &&
-                campaign.isAccountConnected && campaign.drops.contains { !$0.isClaimed } &&
+                campaign.isAccountConnected && campaign.forDisplay.drops.contains { !$0.isClaimed } &&
                 (matcher.rules.isEmpty || matcher.matches(gameId: campaign.game.id, gameName: campaign.game.name))
         }.sorted { lhs, rhs in
             if lhs.isTimeActive != rhs.isTimeActive { return lhs.isTimeActive }
@@ -354,7 +354,8 @@ extension NavigationModel {
         from campaign: Campaign,
         includesBadgeAndEmoteCampaigns: Bool
     ) -> WebCampaignSummary? {
-        let subscriptionRequiredDrops = campaign.subscriptionRequiredDrops
+        let display = campaign.forDisplay
+        let subscriptionRequiredDrops = display.subscriptionRequiredDrops
         // Match the engine's campaign-wide preference. Keep paid rewards visible
         // in Subscription required even when this miner skips the watch rewards.
         let skipped = !includesBadgeAndEmoteCampaigns && campaign.hasOnlyBadgesOrEmotes
@@ -369,13 +370,13 @@ extension NavigationModel {
             status: campaign.isTimeActive ? "available" : "upcoming",
             startsAt: campaign.startDate,
             endsAt: campaign.endDate,
-            dropCount: campaign.drops.count,
-            claimedDrops: campaign.drops.filter(\.isClaimed).count,
+            dropCount: display.drops.count,
+            claimedDrops: display.drops.filter(\.isClaimed).count,
             subscriptionRequiredDropCount: subscriptionRequiredDrops.count,
             requiresSubscription: !subscriptionRequiredDrops.isEmpty && earnable.isEmpty,
             earnableDropIDs: earnable.map(\.id),
             boxArtURL: campaign.game.boxArtURL?.absoluteString,
-            rewards: campaign.drops.map { drop in
+            rewards: display.drops.map { drop in
                 WebCampaignReward(
                     id: drop.id,
                     name: drop.name.isEmpty ? (drop.reward?.name ?? "") : drop.name,

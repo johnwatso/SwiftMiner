@@ -1,5 +1,6 @@
 import XCTest
 @testable import SwiftMiner
+import SwiftMinerService
 @testable import SwiftMinerCore
 
 @MainActor
@@ -2682,6 +2683,68 @@ final class LiveChannelCampaignMergeTests: XCTestCase {
         let open = await third.reconcileDiscoveredCampaigns(dashboard: [channelCampaign], discovered: [])
         XCTAssertEqual(open.first?.allowIsEnabled, false)
         XCTAssertEqual(open.first?.channels, [])
+    }
+
+    @MainActor
+    func testReviewTVWebRewardProjection() async throws {
+        let client = tvClient()
+        let inventory = inventoryCampaign.withAccountConnected(true)
+        let inputs = await client.reconcileDiscoveredCampaigns(dashboard: [channelCampaign], discovered: [inventory])
+        let snapshot = InventorySnapshot(accountId: "tv", benefitIDs: [], progress: [], discoveredCampaigns: [inventory], lastUpdated: Date())
+        let all = DropsService.mergeInventory(snapshot, into: inputs)
+        XCTAssertTrue(try XCTUnwrap(all.first).isAccountConnected)
+        XCTAssertTrue(try XCTUnwrap(all.first).hasOnlyBadgesOrEmotes)
+        for enabled in [true, false] {
+            let result = NavigationModel.webCampaignSummaries(from: all, priorityGames: ["WARDOGS"], includesBadgeAndEmoteCampaigns: enabled)
+            XCTAssertEqual(result.first?.subscriptionRequiredDropCount, 1, "badge setting \(enabled)")
+            XCTAssertEqual(result.first?.dropCount, 2)
+            XCTAssertEqual(result.first?.rewards?.map(\.id), ["wardog", "warlord"])
+            XCTAssertEqual(result.first?.earnableDropIDs, enabled ? ["wardog"] : [])
+        }
+    }
+
+    @MainActor
+    func testReviewTVCachedRewardSurvivesStreamerGoingOffline() async throws {
+        let client = tvClient()
+        let first = await client.reconcileDiscoveredCampaigns(dashboard: [channelCampaign], discovered: [inventoryCampaign], forDisplay: true)
+        XCTAssertEqual(first.first?.subscriptionRequiredDrops.count, 1)
+        let next = await client.reconcileDiscoveredCampaigns(dashboard: [], discovered: [inventoryCampaign], forDisplay: true)
+        let snapshot = InventorySnapshot(accountId: "tv", benefitIDs: [], progress: [], discoveredCampaigns: [inventoryCampaign], lastUpdated: Date())
+        let feed = CampaignMergeEngine.merge(fresh: next, cached: first, inventory: snapshot)
+        XCTAssertEqual(feed.first?.subscriptionRequiredDrops.count, 1)
+    }
+
+    @MainActor
+    func testTVOfflinePaidRewardsFollowClaimsAndStayWithTheirAccount() async throws {
+        let client = tvClient()
+        await client.setUserLogin("first")
+        var watch = inventoryCampaign.drops[0]
+        watch.benefitIds = ["watch"]
+        var paid = channelCampaign.drops[0]
+        paid.benefitIds = ["paid"]
+        let inventory = inventoryCampaign.withDrops([watch]).withAccountConnected(true)
+        let cached = [channelCampaign.withDrops([watch, paid])]
+        let restored = await client.reconcileDiscoveredCampaigns(
+            dashboard: [], discovered: [inventory], forDisplay: true, cachedFeed: cached
+        )
+        XCTAssertEqual(restored.first?.subscriptionRequiredDrops.map(\.id), ["warlord"])
+        let mining = await client.reconcileDiscoveredCampaigns(dashboard: [], discovered: [inventory])
+        XCTAssertEqual(mining.first?.drops.map(\.id), ["wardog"])
+        func summaries(awards: Set<String>) -> [WebCampaignSummary] {
+            let snapshot = InventorySnapshot(
+                accountId: "first", benefitIDs: awards, progress: [], discoveredCampaigns: [inventory], lastUpdated: Date()
+            )
+            return NavigationModel.webCampaignSummaries(
+                from: DropsService.mergeInventory(snapshot, into: mining),
+                priorityGames: ["WARDOGS"], includesBadgeAndEmoteCampaigns: true
+            )
+        }
+        XCTAssertEqual(summaries(awards: ["watch"]).first?.requiresSubscription, true)
+        XCTAssertEqual(summaries(awards: ["paid"]).first?.subscriptionRequiredDropCount, 0)
+        XCTAssertTrue(summaries(awards: ["watch", "paid"]).isEmpty)
+        await client.setUserLogin("second")
+        let other = await client.reconcileDiscoveredCampaigns(dashboard: [], discovered: [inventory])
+        XCTAssertEqual(other.first?.forDisplay.drops.map(\.id), ["wardog"])
     }
 
     @MainActor

@@ -321,6 +321,10 @@ public struct Campaign: Codable, Sendable, Identifiable, Equatable {
     public let startDate: Date
     public let endDate: Date
     public var drops: [Drop]
+    /// Untyped TV subscription rewards are for presentation only. They cannot
+    /// affect watch eligibility, badge filtering or completion.
+    var displayOnlySubscriptionDrops: [Drop]?
+
     public internal(set) var creator: DropCreator?
     /// ACL whitelist — empty means any channel streaming this game qualifies
     public let channels: [Channel]
@@ -360,6 +364,15 @@ public struct Campaign: Codable, Sendable, Identifiable, Equatable {
         self.allowIsEnabled = allowIsEnabled
         self.isPrioritised = isPrioritised
         self.creator = creator
+    }
+
+    public var forDisplay: Campaign {
+        guard let extra = displayOnlySubscriptionDrops else { return self }
+        var copy = self
+        var ids = Set(drops.map(\.id))
+        copy.drops += extra.filter { ids.insert($0.id).inserted }
+        copy.displayOnlySubscriptionDrops = nil
+        return copy
     }
 
     // MARK: - Truth Layer: Mining Status
@@ -477,7 +490,7 @@ public struct Campaign: Codable, Sendable, Identifiable, Equatable {
     /// A copy carrying a different approved-channel list. Used to reinstate an ACL Twitch
     /// returned once and then omitted; see `CampaignRefreshPolicy`.
     public func withChannels(_ channels: [Channel]) -> Campaign {
-        Campaign(
+        var copy = Campaign(
             id: id,
             name: name,
             game: game,
@@ -491,31 +504,22 @@ public struct Campaign: Codable, Sendable, Identifiable, Equatable {
             isPrioritised: isPrioritised,
             creator: creator
         )
+        copy.displayOnlySubscriptionDrops = displayOnlySubscriptionDrops
+        return copy
     }
 
     /// A copy carrying a different drop list. Used to reinstate drops Twitch returned once
     /// and then omitted; see `CampaignRefreshPolicy`.
     public func withDrops(_ drops: [Drop]) -> Campaign {
-        Campaign(
-            id: id,
-            name: name,
-            game: game,
-            status: status,
-            startDate: startDate,
-            endDate: endDate,
-            drops: drops,
-            channels: channels,
-            isAccountConnected: isAccountConnected,
-            allowIsEnabled: allowIsEnabled,
-            isPrioritised: isPrioritised,
-            creator: creator
-        )
+        var copy = self
+        copy.drops = drops
+        return copy
     }
 
     /// A copy carrying a different restriction flag. Used to keep a restriction Twitch
     /// declared once and then omitted; see `CampaignRefreshPolicy`.
     public func withAllowIsEnabled(_ allowIsEnabled: Bool?) -> Campaign {
-        Campaign(
+        var copy = Campaign(
             id: id,
             name: name,
             game: game,
@@ -529,12 +533,14 @@ public struct Campaign: Codable, Sendable, Identifiable, Equatable {
             isPrioritised: isPrioritised,
             creator: creator
         )
+        copy.displayOnlySubscriptionDrops = displayOnlySubscriptionDrops
+        return copy
     }
 
     /// A copy carrying a different account-link state. Used to keep a link Twitch confirmed
     /// once and then denied; see `CampaignRefreshPolicy`.
     public func withAccountConnected(_ isAccountConnected: Bool) -> Campaign {
-        Campaign(
+        var copy = Campaign(
             id: id,
             name: name,
             game: game,
@@ -548,6 +554,8 @@ public struct Campaign: Codable, Sendable, Identifiable, Equatable {
             isPrioritised: isPrioritised,
             creator: creator
         )
+        copy.displayOnlySubscriptionDrops = displayOnlySubscriptionDrops
+        return copy
     }
 
     public var hasUnresolvedChannelRestrictions: Bool {

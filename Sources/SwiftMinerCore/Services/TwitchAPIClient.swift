@@ -333,6 +333,8 @@ public actor TwitchAPIClient {
     /// and reinstated. Reinstating a stale list is safe because claimed state is recomputed
     /// from inventory benefit IDs on every merge — see `DropsService.mergeInventory`.
     var lastKnownCampaignDrops: [String: RememberedCampaignEntry] = [:]
+    /// Per-login display definitions. Inventory can outlive live-channel discovery.
+    var tvSubscriptionRewards: [String: (drops: [Drop], expiresAt: Date)] = [:]
 
     /// Campaign repairs made since the miner last drained them, keyed by campaign id.
     ///
@@ -391,6 +393,7 @@ public actor TwitchAPIClient {
         lastKnownApprovedChannels.removeAll(keepingCapacity: true)
         lastKnownApprovedChannelExpiry.removeAll(keepingCapacity: true)
         lastKnownCampaignDrops.removeAll(keepingCapacity: true)
+        tvSubscriptionRewards.removeAll(keepingCapacity: true)
         campaignLinkStateByKey.removeAll(keepingCapacity: true)
         campaignCachesNeedPersisting = false
         self.userLogin = login

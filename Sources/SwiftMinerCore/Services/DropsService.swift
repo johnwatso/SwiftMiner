@@ -212,7 +212,7 @@ public actor DropsService {
         var dropsPerBenefit: [String: Set<String>] = [:]
         var possibleRecipients: [String: Set<String>] = [:]
         for campaign in campaigns + snapshot.discoveredCampaigns {
-            for drop in campaign.drops {
+            for drop in campaign.forDisplay.drops {
                 for benefit in knownBenefitIds(of: drop) where snapshot.benefitIDs.contains(benefit) {
                     dropsPerBenefit[benefit, default: []].insert(drop.id)
                     guard let date = snapshot.benefitAwardedAt[benefit],
@@ -226,7 +226,7 @@ public actor DropsService {
 
         return campaigns.map { campaign in
             var updated = campaign
-            updated.drops = campaign.drops.map { drop in
+            func enriched(_ drop: Drop) -> Drop {
                 var d = drop
                 let claimedFromInventory = Self.knownBenefitIds(of: drop).contains { benefit in
                     guard let drops = dropsPerBenefit[benefit] else { return false }
@@ -279,6 +279,8 @@ public actor DropsService {
                 }
                 return d
             }
+            updated.drops = campaign.drops.map(enriched)
+            updated.displayOnlySubscriptionDrops = campaign.displayOnlySubscriptionDrops?.map(enriched)
             return updated
         }
     }

@@ -52,6 +52,7 @@ public enum CampaignMiningGate: String, CaseIterable, Sendable {
         "name",
         "game",
         "creator",
+        "displayOnlySubscriptionDrops",
         "isPrioritised"
     ]
 }
