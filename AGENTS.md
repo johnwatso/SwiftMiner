@@ -174,6 +174,19 @@ fallback, not acceptable final release copy.
   the same user-visible changes, using concise Markdown headings and bullets. It does
   not need to reproduce every sentence, but it must not be only a commit title or raw
   implementation notes.
+- For every stable and beta release, review the included pull requests and commits
+  to identify contributors and verify their GitHub usernames. Thank each contributor
+  in the relevant release-note bullet and link their PR when applicable.
+- In the GitHub Release body, use a plain `@username` mention for each contributor.
+  Markdown profile links and inline code prevent GitHub from recognising the mention.
+  In the website HTML, link the same username to the contributor’s GitHub profile.
+  Follow the [SwiftMiner 1.47.1 release](https://github.com/johnwatso/SwiftMiner/releases/tag/v1.47.1)
+  for an example.
+- After publishing or editing the release, open the public GitHub Release page and
+  verify that each credited contributor appears in GitHub’s **Contributors** section.
+  If someone is missing, check the handle and mention formatting. With publishing
+  authority, correct the body using `gh release edit` and recheck the page.
+  Report any unresolved omissions.
 - As part of every release completion, and during periodic release-maintenance audits,
   inspect at least the latest stable GitHub Release (and latest beta when applicable)
   with `gh release view`. Confirm its version, body, tag, and attached SwiftMiner zip.
