@@ -256,6 +256,8 @@ final class WebDashboardSecurityTests: XCTestCase {
         let cases: [([String: String], String?)] = [
             (["host": "localhost"], "203.0.113.1"),
             (["host": "localhost"], nil),
+            (["host": "localhost"], "100.100.1.1"),
+            (["host": "localhost", "fly-client-ip": "203.0.113.1"], "127.0.0.1"),
             ([:], "127.0.0.1"),
             (["host": "attacker.example"], "127.0.0.1"),
             (["host": "swiftminer.example.com"], "127.0.0.1"),
@@ -668,6 +670,12 @@ final class WebDashboardSecurityTests: XCTestCase {
         XCTAssertFalse(WebSecurity.verifyLocalPassword("Hunter2", encoded: hash))   // wrong case
         XCTAssertFalse(WebSecurity.verifyLocalPassword("", encoded: hash))
         XCTAssertFalse(WebSecurity.verifyLocalPassword("hunter2", encoded: "garbage"))
+    }
+
+    func testPasswordVerifierRejectsOutOfRangeIterationCounts() {
+        let encoded = "\(WebSecurity.maximumPasswordIterations + 1):" + String(repeating: "ab", count: 16)
+            + ":" + String(repeating: "cd", count: 32)
+        XCTAssertFalse(WebSecurity.verifyLocalPassword("password", encoded: encoded))
     }
 
     func testPasswordHashesAreSaltedAndUnique() {
@@ -1685,6 +1693,58 @@ final class WebDashboardSecurityTests: XCTestCase {
         }
     }
 
+    func testUnknownSessionTypeCannotReadOverviewOrManageMiners() async throws {
+        let manager = try await openTempManager()
+        try await manager.createWebSession(
+            id: WebDashboardRoutes.sessionStorageID(for: "unknown"), principalType: "future",
+            principalId: "123456789012345678", csrfToken: "csrf",
+            createdAt: Date().timeIntervalSince1970, expiresAt: Date().addingTimeInterval(60).timeIntervalSince1970
+        )
+        let router = try await configuredWebRouter(manager: manager)
+        for (method, path) in [("GET", "/me/projection"), ("PUT", "/me/miners/test/exclusions")] {
+            let response = await router.handle(HTTPRequest(
+                method: method, path: path,
+                headers: ["cookie": "\(WebDashboardConfig.sessionCookieName)=unknown", "x-sm-csrf": "csrf"],
+                body: Data()
+            ))
+            XCTAssertEqual(response.statusCode, 401)
+        }
+    }
+
+    func testBothOperatorIdentitiesCanUpdateAnotherMinersExclusions() async throws {
+        let manager = try await openTempManager()
+        let discordID = "123456789012345678"
+        try await manager.execute("""
+            INSERT INTO miner_users (discord_id, status) VALUES ('\(discordID)', 'registered');
+            INSERT INTO twitch_accounts (twitch_id, owner_discord_id, username, access_token, token_expiry, link_state, is_operator)
+            VALUES ('operator', '\(discordID)', 'Operator', 'fixture', '2099-01-01T00:00:00Z', 'linked', 1);
+            """)
+        let api = DiscordAPIRoutes(manager: manager, projectionBuilder: DiscordProjectionBuilder(manager: manager), apiKey: "key")
+        let recorder = ExclusionsRecorder()
+        await api.setOnSetExcludedGamesByAccount { id, games in
+            await recorder.record(accountId: id, games: games)
+            return games
+        }
+        let router = HTTPRouter()
+        let config = WebDashboardConfig(baseURL: URL(string: "https://swiftminer.example.com"), discord: nil, twitch: nil)
+        await WebDashboardRoutes(config: config, manager: manager, apiRoutes: api).configure(router)
+        for (type, id) in [("discord", discordID), ("twitch", "operator")] {
+            try await manager.createWebSession(
+                id: WebDashboardRoutes.sessionStorageID(for: type), principalType: type, principalId: id,
+                csrfToken: "csrf", createdAt: Date().timeIntervalSince1970,
+                expiresAt: Date().addingTimeInterval(60).timeIntervalSince1970
+            )
+            let response = await router.handle(HTTPRequest(
+                method: "PUT", path: "/me/miners/other/exclusions",
+                headers: ["cookie": "\(config.sessionCookieName)=\(type)", "x-sm-csrf": "csrf"],
+                body: Data(#"{"games":["Game"]}"#.utf8)
+            ))
+            XCTAssertEqual(response.statusCode, 200)
+        }
+        let updates = await recorder.updates
+        XCTAssertEqual(updates.map(\.0), ["other", "other"])
+    }
+
     func testMinerExclusionsRequireCSRFAndAreScopedToTheSignedInMiner() async throws {
         let mgr = try await openTempManager()
         try await mgr.createWebSession(
@@ -2585,6 +2645,8 @@ final class RuruMonitoringStatusTests: XCTestCase {
         XCTAssertEqual(lan, 200)
         let tunnel = await get(.localNetwork, headers: ["cf-connecting-ip": "203.0.113.9"], from: "127.0.0.1")
         XCTAssertEqual(tunnel, 404, "The tunnel connects from loopback but is public")
+        let forwarded = await get(.localNetwork, headers: ["X-Forwarded-Proto": "https"], from: "127.0.0.1")
+        XCTAssertEqual(forwarded, 404)
         let internet = await get(.localNetwork, from: "203.0.113.9")
         XCTAssertEqual(internet, 404)
         let unknownPeer = await get(.localNetwork, from: nil)

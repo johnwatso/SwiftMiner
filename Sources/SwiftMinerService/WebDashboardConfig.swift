@@ -1,10 +1,42 @@
 import Foundation
+import Network
 import CryptoKit
 import SwiftMinerCore
 import os
 
 // Qualified: SwiftMinerCore exports a `Logger` of its own.
 private let configLogger = os.Logger(subsystem: "com.swiftminer", category: "web")
+
+/// Peer checks use numeric addresses only. Monitoring also permits Tailscale's
+/// shared IPv4 range, which does not grant access to local operator sign-in.
+enum NetworkLocality {
+    private static let forwardingHeaders: Set<String> = [
+        "forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto",
+        "x-real-ip", "cf-connecting-ip", "cf-ray", "true-client-ip", "fly-client-ip"
+    ]
+
+    static func hasForwardingHeaders(_ headers: [String: String]) -> Bool {
+        headers.keys.contains { forwardingHeaders.contains($0.lowercased()) }
+    }
+
+    static func isLocalAddress(_ text: String, allowSharedIPv4: Bool = false) -> Bool {
+        let address = text.trimmingCharacters(in: CharacterSet(charactersIn: "[] "))
+        func localIPv4(_ a: UInt8, _ b: UInt8) -> Bool {
+            a == 127 || a == 10 || (a == 172 && (16...31).contains(b)) || (a == 192 && b == 168)
+                || (allowSharedIPv4 && a == 100 && (64...127).contains(b)) || (a == 169 && b == 254)
+        }
+        if let ip = IPv4Address(address) {
+            let bytes = ip.rawValue
+            return localIPv4(bytes[0], bytes[1])
+        }
+        guard address.contains(":"), let ip = IPv6Address(String(address.prefix { $0 != "%" })) else { return false }
+        let bytes = ip.rawValue
+        if bytes.prefix(10).allSatisfy({ $0 == 0 }), bytes[10] == 255, bytes[11] == 255 {
+            return localIPv4(bytes[12], bytes[13])
+        }
+        return ip == .loopback || (bytes[0] & 0xfe) == 0xfc || (bytes[0] == 0xfe && (bytes[1] & 0xc0) == 0x80)
+    }
+}
 
 // MARK: - Configuration
 
@@ -107,30 +139,9 @@ public struct WebDashboardConfig: Sendable {
         // URL.host keeps IPv6 literals unbracketed, but be tolerant of either form.
         host = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
 
-        if host == "localhost" || host.hasSuffix(".localhost") { return true }
-        if host == "::1" || host == "0:0:0:0:0:0:0:1" { return true }
-        if host.hasSuffix(".local") { return true }
-        // Unique-local IPv6 (fc00::/7) and IPv6 link-local (fe80::/10).
-        if host.hasPrefix("fc") || host.hasPrefix("fd") || host.hasPrefix("fe8")
-            || host.hasPrefix("fe9") || host.hasPrefix("fea") || host.hasPrefix("feb") {
-            if host.contains(":") { return true }
-        }
-
-        let octets = host.split(separator: ".", omittingEmptySubsequences: false)
-        if octets.count == 4, octets.allSatisfy({ UInt8($0) != nil }) {
-            let parts = octets.map { UInt8($0)! }
-            switch (parts[0], parts[1]) {
-            case (127, _): return true                       // loopback
-            case (10, _): return true                        // 10.0.0.0/8
-            case (192, 168): return true                     // 192.168.0.0/16
-            case (169, 254): return true                     // link-local
-            case (172, let second) where (16...31).contains(second): return true // 172.16.0.0/12
-            default: return false
-            }
-        }
-
-        // A bare single-label hostname ("swiftminer-mac") can only resolve on the local network.
-        return !host.contains(".") && !host.contains(":")
+        if host.hasSuffix(".localhost") || host.hasSuffix(".local") { return true }
+        if !host.isEmpty, !host.contains("."), !host.contains(":") { return true }
+        return NetworkLocality.isLocalAddress(host)
     }
 
     /// Whether `baseURL` is safe to carry OAuth callbacks and a session cookie.
@@ -310,16 +321,16 @@ public enum WebSecurity {
 
     // MARK: - Local password hashing
     //
-    // Salted, iterated HMAC-SHA256 (a PBKDF2-style chain). Strong enough for a
-    // local-network password and dependency-free (CryptoKit only). Encoded as
-    // "iterations:saltHex:hashHex".
+    // Legacy salted HMAC chain, encoded as "iterations:saltHex:hashHex".
+    // Preserve existing passwords and bound work on malformed stored records.
 
     public static let passwordIterations = 210_000
     public static let minimumPasswordIterations = 100_000
+    static let maximumPasswordIterations = 1_000_000
 
     public static func hashLocalPassword(_ password: String, iterations: Int = passwordIterations) -> String {
         let salt = randomBytes(16)
-        let effectiveIterations = max(iterations, minimumPasswordIterations)
+        let effectiveIterations = min(max(iterations, minimumPasswordIterations), maximumPasswordIterations)
         let hash = derive(password: password, salt: salt, iterations: effectiveIterations)
         return "\(effectiveIterations):\(hex(salt)):\(hex(hash))"
     }
@@ -329,8 +340,9 @@ public enum WebSecurity {
     public static func verifyLocalPassword(_ password: String, encoded: String) -> Bool {
         let parts = encoded.split(separator: ":", maxSplits: 2).map(String.init)
         guard parts.count == 3, let iterations = Int(parts[0]),
-              iterations >= minimumPasswordIterations,
-              let salt = bytes(fromHex: parts[1]), !parts[2].isEmpty else {
+              (minimumPasswordIterations...maximumPasswordIterations).contains(iterations),
+              parts[1].utf8.count == 32, parts[2].utf8.count == 64,
+              let salt = bytes(fromHex: parts[1]) else {
             return false
         }
         let computed = hex(derive(password: password, salt: salt, iterations: iterations))

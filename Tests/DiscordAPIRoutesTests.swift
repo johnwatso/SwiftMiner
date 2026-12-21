@@ -66,7 +66,9 @@ final class DiscordAPIRoutesTests: XCTestCase {
                                            operatorIdentity: .bot(apiKeyId: "test"), activationUsername: "first")
         let next = AdminAccountAssignment(twitchAccountId: "123", discordId: other,
                                           operatorIdentity: .bot(apiKeyId: "test"), activationUsername: "second")
+        let wake = expectation(forNotification: EventOutboxService.eventEnqueued, object: harness.manager)
         let initial = await service.assignAccount(first, policy: .rejectIfOwned)
+        await fulfillment(of: [wake], timeout: 1)
         guard case .linked = initial else { return XCTFail("New activation failed") }
         let rejected = await service.assignAccount(next, policy: .rejectIfOwned)
         XCTAssertEqual(rejected, .alreadyLinked(currentDiscordId: discordUserId))
@@ -483,6 +485,20 @@ final class DiscordAPIRoutesTests: XCTestCase {
         XCTAssertEqual(legacyByTwitchId?.account?.usesLegacyAndroidSignIn, true)
     }
 
+    func testCampaignAndWarningActionsRequireRegisteredDiscordIdentity() async throws {
+        let harness = try await RouteHarness()
+        try await harness.registerUser(discordUserId)
+        await harness.routes.setOnIgnoreLinkWarning { _, _ in true }
+        for suffix in ["campaigns/campaign/ignore", "link-warnings/game/ignore"] {
+            for (id, status) in [("invalid", 400), ("987654321098765432", 404), (discordUserId, 200)] {
+                let response = await harness.router.handle(HTTPRequest(
+                    method: "POST", path: "/v1/users/\(id)/\(suffix)", headers: [:], body: Data()
+                ))
+                XCTAssertEqual(response.statusCode, status, "\(id)/\(suffix)")
+            }
+        }
+    }
+
     /// The activation row is what lets an in-flight link survive a service restart. Writing it
     /// used to be wrapped in an empty `catch`, so a database that refused the insert produced a
     /// perfectly successful 201 and a link that quietly evaporated on the next restart.
@@ -543,6 +559,17 @@ final class DiscordAPIRoutesTests: XCTestCase {
             storedDiscordId, discordUserId,
             "A 201 has to mean the activation session actually reached the database."
         )
+
+        let otherUser = "987654321098765432"
+        try await harness.registerUser(otherUser)
+        for method in ["GET", "DELETE"] {
+            let response = await harness.router.handle(HTTPRequest(
+                method: method, path: "/v1/users/\(otherUser)/activation/\(sessionId)", headers: [:], body: Data()
+            ))
+            XCTAssertEqual(response.statusCode, 404)
+        }
+        let owned = await harness.routes.webActivationStatus(discordId: discordUserId, sessionId: sessionId)
+        XCTAssertEqual(owned.statusCode, 200)
 
         // Stop the background poll task before the harness goes away.
         let cancelled = await harness.router.handle(HTTPRequest(

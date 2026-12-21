@@ -338,73 +338,33 @@ public actor WebDashboardRoutes {
             return .json(MarketingDashboardFixture.projection(shared: shared))
         }
 #endif
-        if s.principalType == WebProvider.twitch.rawValue {
-            if await apiRoutes.isOperatorTwitch(twitchId: s.principalId) {
-                return await apiRoutes.webOverview()
-            }
+        if await isOperatorSession(s) { return await apiRoutes.webOverview() }
+        switch s.principalType {
+        case WebProvider.twitch.rawValue:
             return await apiRoutes.webProjectionTwitch(twitchId: s.principalId)
-        } else if s.principalType == WebProvider.discord.rawValue {
-            if await apiRoutes.isOperatorDiscord(discordId: s.principalId) {
-                return await apiRoutes.webOverview()
-            }
+        case WebProvider.discord.rawValue:
             return await apiRoutes.webProjection(discordId: s.principalId)
-        } else {
-            return await apiRoutes.webOverview()
+        default:
+            return .unauthorized
         }
     }
 
     private func setPriorities(for s: WebSessionRecord, accountId: String, body: Data) async -> HTTPResponse {
-        switch s.principalType {
-        case Self.localPrincipal:
-            // The operator may manage any mined account.
-            return await apiRoutes.webSetPrioritiesTwitch(twitchId: accountId, body: body)
-        case WebProvider.twitch.rawValue:
-            let isOperator = await apiRoutes.isOperatorTwitch(twitchId: s.principalId)
-            guard accountId == s.principalId || isOperator else {
-                return .error(code: "forbidden", message: "You can only manage your own miner.", statusCode: 403)
-            }
-            return await apiRoutes.webSetPrioritiesTwitch(twitchId: accountId, body: body)
-        default:
-            let isOperator = await apiRoutes.isOperatorDiscord(discordId: s.principalId)
-            let owns = await apiRoutes.webVerifiesDiscordOwnership(discordId: s.principalId, accountId: accountId)
-            guard owns || isOperator else {
-                return .error(code: "forbidden", message: "You can only manage your own miner.", statusCode: 403)
-            }
-            return await apiRoutes.webSetPrioritiesTwitch(twitchId: accountId, body: body)
+        guard await canManageMiner(s, accountId: accountId) else {
+            return .error(code: "forbidden", message: "You can only manage your own miner.", statusCode: 403)
         }
+        return await apiRoutes.webSetPrioritiesTwitch(twitchId: accountId, body: body)
     }
 
     private func setExclusions(for s: WebSessionRecord, accountId: String, body: Data) async -> HTTPResponse {
-        switch s.principalType {
-        case Self.localPrincipal:
-            return await apiRoutes.webSetExcludedGamesTwitch(twitchId: accountId, body: body)
-        case WebProvider.twitch.rawValue:
-            guard accountId == s.principalId else {
-                return .error(code: "forbidden", message: "You can only manage your own miner.", statusCode: 403)
-            }
-        default:
-            guard await apiRoutes.webVerifiesDiscordOwnership(discordId: s.principalId, accountId: accountId) else {
-                return .error(code: "forbidden", message: "You can only manage your own miner.", statusCode: 403)
-            }
+        guard await canManageMiner(s, accountId: accountId) else {
+            return .error(code: "forbidden", message: "You can only manage your own miner.", statusCode: 403)
         }
         return await apiRoutes.webSetExcludedGamesTwitch(twitchId: accountId, body: body)
     }
 
     private func controlMiner(for s: WebSessionRecord, accountId: String, action: MinerControlAction) async -> HTTPResponse {
-        let isAllowed: Bool
-        switch s.principalType {
-        case Self.localPrincipal:
-            isAllowed = true
-        case WebProvider.twitch.rawValue:
-            let isOperator = await apiRoutes.isOperatorTwitch(twitchId: s.principalId)
-            isAllowed = (s.principalId == accountId) || isOperator
-        default:
-            let isOperator = await apiRoutes.isOperatorDiscord(discordId: s.principalId)
-            let owns = await apiRoutes.webVerifiesDiscordOwnership(discordId: s.principalId, accountId: accountId)
-            isAllowed = owns || isOperator
-        }
-
-        guard isAllowed else {
+        guard await canManageMiner(s, accountId: accountId) else {
             return .error(code: "forbidden", message: "You cannot control this miner.", statusCode: 403)
         }
 
@@ -488,8 +448,10 @@ public actor WebDashboardRoutes {
                 return .error(code: "link_required", message: "Link a Discord account to manage campaign decisions.", statusCode: 409)
             }
             discordId = owner
-        default:
+        case WebProvider.discord.rawValue:
             discordId = s.principalId
+        default:
+            return .unauthorized
         }
         return await apiRoutes.webCampaignAction(discordId: discordId, campaignId: campaignId, action: action, body: body)
     }
@@ -556,14 +518,20 @@ public actor WebDashboardRoutes {
         let hashedID = Self.sessionStorageID(for: sid)
         let now = Date().timeIntervalSince1970
         let fetched = await manager.fetchWebSession(id: hashedID, now: now)
-        guard let session = fetched else { return nil }
-        if session.principalType == Self.localPrincipal {
+        guard let session = fetched, !session.principalId.isEmpty else { return nil }
+        // Never treat an unknown persisted principal as an operator or a Discord user.
+        switch session.principalType {
+        case WebProvider.discord.rawValue, WebProvider.twitch.rawValue, "setup":
+            break
+        case Self.localPrincipal:
             guard isLocalRequest(req), let creds = await currentLocalCredentials(),
                   let fingerprint = session.localCredentialFingerprint,
                   WebSecurity.constantTimeEquals(fingerprint, creds.sessionFingerprint) else {
                 await manager.deleteWebSession(id: hashedID)
                 return nil
             }
+        default:
+            return nil
         }
         return session
     }
@@ -658,11 +626,8 @@ public actor WebDashboardRoutes {
     /// Both the socket peer and request authority must be local. Proxy metadata
     /// never grants local access: a loopback tunnel is still a public request.
     private func isLocalRequest(_ req: HTTPRequest) -> Bool {
-        let proxyHeaders = ["forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto",
-                            "x-real-ip", "cf-connecting-ip", "cf-ray", "true-client-ip"]
-        guard !proxyHeaders.contains(where: { req.header($0) != nil }),
-              let peer = req.remoteAddress,
-              Self.isLocalPeer(peer),
+        guard !NetworkLocality.hasForwardingHeaders(req.headers),
+              let peer = req.remoteAddress, NetworkLocality.isLocalAddress(peer),
               let rawHost = req.header("host"), !rawHost.isEmpty,
               let authority = URLComponents(string: "http://" + rawHost),
               authority.user == nil, authority.password == nil,
@@ -671,14 +636,6 @@ public actor WebDashboardRoutes {
               (host != config.publicHost || WebDashboardConfig.isLocalHostname(config.publicHost)),
               WebDashboardConfig.isLocalHostname(host) else { return false }
         return true
-    }
-
-    private static func isLocalPeer(_ raw: String) -> Bool {
-        var address = raw.lowercased()
-        if address.hasPrefix("::ffff:") { address = String(address.dropFirst(7)) }
-        // Peer addresses come from NWConnection, never DNS names or forwarding headers.
-        guard address.contains(":") || address.split(separator: ".").count == 4 else { return false }
-        return WebDashboardConfig.isLocalHostname(address)
     }
 
     private func handleLocalLogin(_ req: HTTPRequest) async -> HTTPResponse {
@@ -1222,8 +1179,7 @@ public actor WebDashboardRoutes {
             let (data, resp) = try await urlSession.data(for: req)
             guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
                 let status = (resp as? HTTPURLResponse)?.statusCode ?? -1
-                let bodyString = String(data: data, encoding: .utf8) ?? "non-utf8"
-                let errorMsg = "\(provider.rawValue) token exchange failed: status=\(status) body=\(bodyString)"
+                let errorMsg = "\(provider.rawValue) token exchange failed: status=\(status)"
                 webLogger.error("\(errorMsg, privacy: .public)")
                 await audit?(errorMsg)
                 return nil
@@ -1252,8 +1208,7 @@ public actor WebDashboardRoutes {
             let (data, resp) = try await urlSession.data(for: req)
             guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
                 let status = (resp as? HTTPURLResponse)?.statusCode ?? -1
-                let bodyString = String(data: data, encoding: .utf8) ?? "non-utf8"
-                let errorMsg = "Twitch fetch user failed: status=\(status) body=\(bodyString)"
+                let errorMsg = "Twitch fetch user failed: status=\(status)"
                 webLogger.error("\(errorMsg, privacy: .public)")
                 await audit?(errorMsg)
                 return nil
@@ -1261,8 +1216,7 @@ public actor WebDashboardRoutes {
             let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
             guard let user = (json?["data"] as? [[String: Any]])?.first,
                   let id = user["id"] as? String else {
-                let bodyString = String(data: data, encoding: .utf8) ?? "non-utf8"
-                let errorMsg = "Twitch fetch user parsed invalid structure: body=\(bodyString)"
+                let errorMsg = "Twitch fetch user parsed invalid structure"
                 webLogger.error("\(errorMsg, privacy: .public)")
                 await audit?(errorMsg)
                 return nil
@@ -1282,8 +1236,7 @@ public actor WebDashboardRoutes {
             let (data, resp) = try await urlSession.data(for: req)
             guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
                 let status = (resp as? HTTPURLResponse)?.statusCode ?? -1
-                let bodyString = String(data: data, encoding: .utf8) ?? "non-utf8"
-                let errorMsg = "getJSONString failed: status=\(status) body=\(bodyString)"
+                let errorMsg = "getJSONString failed: status=\(status)"
                 webLogger.error("\(errorMsg, privacy: .public)")
                 await audit?(errorMsg)
                 return nil

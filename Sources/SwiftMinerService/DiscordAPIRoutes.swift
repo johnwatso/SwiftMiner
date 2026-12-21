@@ -648,6 +648,14 @@ public actor DiscordAPIRoutes {
             return .error(code: "account_already_linked", message: "A Twitch account is already linked to this Discord user.", statusCode: 409)
         }
 
+        // Keep results available for late polls for one minute after expiry.
+        // Reclaim old sessions on subsequent starts without a permanent timer.
+        let cutoff = Date().addingTimeInterval(-60)
+        for (id, session) in activationSessions where session.expiresAt < cutoff {
+            activationPollTasks.removeValue(forKey: id)?.cancel()
+            activationSessions.removeValue(forKey: id)
+        }
+
         // Reuse a valid pending session for the same Discord user
         if let existing = activationSessions.values.first(where: {
             $0.discordUserId == discordUserId && $0.status == .pending && $0.expiresAt > Date()
@@ -783,7 +791,7 @@ public actor DiscordAPIRoutes {
             return .error(code: "bad_request", message: "Missing session ID.", statusCode: 400)
         }
 
-        guard let session = activationSessions[sessionId] else {
+        guard let session = activationSessions[sessionId], session.discordUserId == params["discordUserId"] else {
             return .error(code: "session_not_found", message: "Session not found.", statusCode: 404)
         }
 
@@ -802,7 +810,7 @@ public actor DiscordAPIRoutes {
             return .error(code: "bad_request", message: "Missing session ID.", statusCode: 400)
         }
 
-        guard activationSessions[sessionId] != nil else {
+        guard let session = activationSessions[sessionId], session.discordUserId == params["discordUserId"] else {
             return .error(code: "session_not_found", message: "Session not found.", statusCode: 404)
         }
 
@@ -814,12 +822,17 @@ public actor DiscordAPIRoutes {
 
     private func handleIgnoreLinkWarning(request: HTTPRequest, params: [String: String]) async -> HTTPResponse {
         guard let discordUserId = params["discordUserId"],
+              Self.isValidDiscordId(discordUserId),
               let rawGame = params["game"] else {
             return .error(code: "bad_request", message: "Missing path parameters.", statusCode: 400)
         }
         let gameName = rawGame.removingPercentEncoding ?? rawGame
         guard !gameName.isEmpty else {
             return .error(code: "bad_request", message: "Game name is required.", statusCode: 400)
+        }
+
+        guard await userExists(discordUserId: discordUserId) else {
+            return .error(code: "user_not_found", message: "User not found. Register first.", statusCode: 404)
         }
 
         guard let handler = onIgnoreLinkWarning else {
@@ -866,9 +879,14 @@ public actor DiscordAPIRoutes {
 
     private func handleCampaignAction(request: HTTPRequest, params: [String: String]) async -> HTTPResponse {
         guard let discordUserId = params["discordUserId"],
+              Self.isValidDiscordId(discordUserId),
               let campaignId = params["campaignId"],
               let action = params["action"] else {
             return .error(code: "bad_request", message: "Missing path parameters.", statusCode: 400)
+        }
+
+        guard await userExists(discordUserId: discordUserId) else {
+            return .error(code: "user_not_found", message: "User not found. Register first.", statusCode: 404)
         }
 
         // Parse body for scope
@@ -1063,17 +1081,11 @@ public actor DiscordAPIRoutes {
     /// session that is not owned by this Discord user, preventing cross-user
     /// disclosure of another person's Twitch activation/username.
     public func webActivationStatus(discordId: String, sessionId: String) async -> HTTPResponse {
-        guard activationSessions[sessionId]?.discordUserId == discordId else {
-            return .error(code: "session_not_found", message: "Session not found.", statusCode: 404)
-        }
-        return await handleGetActivationStatus(request: emptyRequest(), params: ["sessionId": sessionId])
+        await handleGetActivationStatus(request: emptyRequest(), params: ["discordUserId": discordId, "sessionId": sessionId])
     }
 
     public func webCancelActivation(discordId: String, sessionId: String) async -> HTTPResponse {
-        guard activationSessions[sessionId]?.discordUserId == discordId else {
-            return .error(code: "session_not_found", message: "Session not found.", statusCode: 404)
-        }
-        return await handleCancelActivation(request: emptyRequest(), params: ["sessionId": sessionId])
+        await handleCancelActivation(request: emptyRequest(), params: ["discordUserId": discordId, "sessionId": sessionId])
     }
 
     private func ownsAccount(discordId: String, accountId: String) async -> Bool {
@@ -1336,12 +1348,7 @@ public actor DiscordAPIRoutes {
         }
     }
 
-    /// Writes the activation session to disk so an in-flight link survives a service restart.
-    ///
-    /// The in-memory copy in `activationSessions` is what the current process polls against, so a
-    /// write failure is not fatal to this attempt and must not fail the caller's request. It does
-    /// mean the link is lost if the service restarts before the user finishes authorizing, which
-    /// is exactly the kind of thing the empty `catch` here used to hide.
+    /// Retain the audit row. The device polling task and session are process-local.
     private func persistActivationSession(_ session: ActivationSession) async {
         do {
             try await manager.execute { db in
@@ -1365,7 +1372,7 @@ public actor DiscordAPIRoutes {
                 }
             }
         } catch {
-            print("[SwiftMinerService] Could not persist activation session \(session.sessionId) for Discord user \(session.discordUserId): \(error.localizedDescription). Linking continues in memory but will not survive a restart.")
+            print("[SwiftMinerService] Could not persist activation session \(session.sessionId) for Discord user \(session.discordUserId): \(error.localizedDescription). Linking continues in memory.")
         }
     }
 
@@ -1376,16 +1383,6 @@ public actor DiscordAPIRoutes {
     }
 
     // MARK: - Utilities
-
-    private static func generateUserCode() -> String {
-        let chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-        var code = ""
-        for i in 0..<8 {
-            code.append(chars.randomElement()!)
-            if i == 3 { code.append("-") }
-        }
-        return code
-    }
 
     private static func isValidDiscordId(_ discordUserId: String) -> Bool {
         discordUserId.count >= 17 && discordUserId.count <= 19 && discordUserId.allSatisfy(\.isNumber)
@@ -1474,18 +1471,13 @@ public struct RuruMonitoringStatus: Encodable, Sendable, Equatable {
         /// Anyone who can reach the server, including the public dashboard domain.
         case everywhere
 
-        static let forwardingHeaders: Set<String> = [
-            "forwarded", "x-forwarded-for", "x-forwarded-host", "x-real-ip",
-            "cf-connecting-ip", "cf-ray", "true-client-ip", "fly-client-ip"
-        ]
-
         public func allows(headers: [String: String], remoteAddress: String?) -> Bool {
             switch self {
             case .off: return false
             case .everywhere: return true
             case .localNetwork:
                 // The tunnel connects from loopback, so its headers decide.
-                guard Set(headers.keys.map { $0.lowercased() }).isDisjoint(with: Self.forwardingHeaders) else { return false }
+                guard !NetworkLocality.hasForwardingHeaders(headers) else { return false }
                 guard let remoteAddress else { return false }
                 return Self.isLocalAddress(remoteAddress)
             }
@@ -1493,21 +1485,7 @@ public struct RuruMonitoringStatus: Encodable, Sendable, Equatable {
 
         /// Loopback, RFC 1918, carrier-grade NAT (Tailscale), IPv6 unique-local and link-local.
         public static func isLocalAddress(_ text: String) -> Bool {
-            var address = text.trimmingCharacters(in: CharacterSet(charactersIn: "[] ")).lowercased()
-            if let zone = address.firstIndex(of: "%") { address = String(address[..<zone]) }
-            if address.hasPrefix("::ffff:"), address.contains(".") { address = String(address.dropFirst(7)) }
-            let parts = address.split(separator: ".", omittingEmptySubsequences: false)
-            let octets = parts.compactMap { UInt8($0) }
-            if parts.count == 4, octets.count == 4 {
-                let a = octets[0], b = octets[1]
-                return a == 127 || a == 10 || (a == 172 && (16...31).contains(b)) || (a == 192 && b == 168)
-                    || (a == 100 && (64...127).contains(b)) || (a == 169 && b == 254)
-            }
-            guard address.contains(":") else { return false }
-            if address == "::1" { return true }
-            guard let group = address.split(separator: ":", omittingEmptySubsequences: false).first.flatMap({ UInt16($0, radix: 16) })
-            else { return false }
-            return (group & 0xFE00) == 0xFC00 || (group & 0xFFC0) == 0xFE80
+            NetworkLocality.isLocalAddress(text, allowSharedIPv4: true)
         }
     }
 
