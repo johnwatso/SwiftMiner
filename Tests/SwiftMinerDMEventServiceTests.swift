@@ -1,5 +1,6 @@
 import os
 import XCTest
+@testable import SwiftMiner
 @testable import SwiftMinerService
 
 final class SwiftMinerDMEventServiceTests: XCTestCase {
@@ -287,6 +288,30 @@ extension SwiftMinerDMEventServiceTests {
         await completed(service, campaign: "c2", owner: nil)
         let sent = await connection.sentRequests.count
         XCTAssertEqual(sent, 1, "A DM when there is a Discord owner, nothing otherwise")
+    }
+
+    func testDisablingIntegrationStopsAutomaticDMsAndPreservesPendingRetry() async {
+        let (service, connection) = await makeService(filter: NavigationModel.automaticDMFilter)
+        let original = await MainActor.run {
+            let previous = Settings.shared.swiftBotEnabled
+            Settings.shared.swiftBotEnabled = true
+            return previous
+        }
+        await connection.failNext(1)
+        await completed(service)
+        await MainActor.run { Settings.shared.swiftBotEnabled = false }
+        await completed(service)
+        await service.emitWelcomeBack(accountId: "a1", discordUserId: "d1", twitchUsername: "miner", priorityGames: [])
+        let disabled = await connection.sentRequests
+        XCTAssertEqual(disabled.count, 1)
+
+        await MainActor.run { Settings.shared.swiftBotEnabled = true }
+        await completed(service)
+        await completed(service)
+        let restored = await connection.sentRequests
+        await MainActor.run { Settings.shared.swiftBotEnabled = original }
+        XCTAssertEqual(restored.count, 2)
+        XCTAssertEqual(restored.first?.eventId, restored.last?.eventId)
     }
 
     func testFailedDeliveryAllowsRetryButSuccessSuppressesDuplicates() async {

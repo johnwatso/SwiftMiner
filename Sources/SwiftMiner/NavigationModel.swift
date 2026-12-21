@@ -914,6 +914,15 @@ public final class NavigationModel {
 
     // MARK: - Setup
 
+    // Direct DMs bypass the webhook outbox. Recheck the live integration switch
+    // on every attempt, including retries and events without an owner toggle.
+    nonisolated static let automaticDMFilter: SwiftMinerDMEventService.NotificationFilter = { accountId, event in
+        await MainActor.run {
+            let settings = Settings.shared
+            return settings.swiftBotEnabled && settings.allowsNotification(accountId: accountId, event: event)
+        }
+    }
+
     /// Wire MinerManager callbacks and load saved accounts.
     /// Must be awaited before `AppModel.setup()` so `miners` is populated.
     public func setup() async {
@@ -955,11 +964,8 @@ public final class NavigationModel {
             connectionService: swiftBotConnectionService,
             portalBase: Self.portalBase()
         )
+        await dmEventService.setNotificationFilter(Self.automaticDMFilter)
         self.dmEventService = dmEventService
-        // Each owner's own choice of which events they are DMed about.
-        await dmEventService.setNotificationFilter { accountId, event in
-            await MainActor.run { Settings.shared.allowsNotification(accountId: accountId, event: event) }
-        }
 
         // No Discord DM is sent per drop claim — user-facing DMs are sent only
         // when the full campaign completes, to keep DM volume low.
