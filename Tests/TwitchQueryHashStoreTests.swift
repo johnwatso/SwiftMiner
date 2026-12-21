@@ -25,6 +25,25 @@ final class TwitchQueryHashStoreTests: XCTestCase {
         XCTAssertFalse(SafariUpdateSession.consume(old, operation: "Inventory", defaults: defaults))
     }
 
+    func testSharedSessionUsesFileAcrossIndependentClientsAndFailsClosed() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let client = try XCTUnwrap(UserDefaults(suiteName: suiteName + "-extension"))
+        let storage = SafariUpdateSession.Storage.group(dir)
+        let nonce = SafariUpdateSession.begin(["A", "B"], defaults: defaults, storage: storage)
+        XCTAssertFalse(nonce.isEmpty)
+        XCTAssertFalse(SafariUpdateSession.accepts(nonce, defaults: client, storage: .group(nil)))
+        XCTAssertTrue(SafariUpdateSession.consume(nonce, operation: "A", defaults: client, storage: storage))
+        XCTAssertFalse(SafariUpdateSession.consume(nonce, operation: "A", defaults: defaults, storage: storage))
+        XCTAssertFalse(SafariUpdateSession.finish(nonce, succeeded: [], failed: ["A","B"], defaults: client, storage: storage))
+        XCTAssertTrue(SafariUpdateSession.finish(nonce, succeeded: ["A"], failed: ["B"], defaults: client, storage: storage))
+        XCTAssertFalse(SafariUpdateSession.accepts(nonce, defaults: defaults, storage: storage))
+        let next = SafariUpdateSession.begin(["A"], defaults: defaults, storage: storage)
+        SafariUpdateSession.cancel(defaults: defaults, storage: storage)
+        XCTAssertFalse(SafariUpdateSession.accepts(next, defaults: client, storage: storage))
+    }
+
     override func setUp() {
         super.setUp()
         suiteName = "com.swiftminer.tests.query-hashes.\(UUID().uuidString)"

@@ -131,7 +131,7 @@ enum TwitchCompatibilityRecovery {
         )
         guard !items.isEmpty else { return [] }
         let nonce = store.beginSafariUpdate(items.map(\.operation))
-        guard let url = sessionURL(queue: items, nonce: nonce) else {
+        guard !nonce.isEmpty, let url = sessionURL(queue: items, nonce: nonce) else {
             store.endSafariUpdate()
             return []
         }

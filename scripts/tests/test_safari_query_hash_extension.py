@@ -32,6 +32,11 @@ def allowed_operations(source: str) -> set[str]:
 
 
 class SafariQueryHashExtensionTests(unittest.TestCase):
+    def test_safari_manifest_tracks_all_marketing_versions(self):
+        versions = re.findall(r'MARKETING_VERSION: "([^"]+)"', PROJECT.read_text())
+        manifest = json.loads((RESOURCES / "manifest.json").read_text())
+        self.assertEqual(set(versions), {manifest["version"]})
+
     def test_safari_converter_metadata_belongs_to_the_containing_app(self) -> None:
         with APP_INFO.open("rb") as file:
             app_info = plistlib.load(file)
@@ -497,6 +502,7 @@ global.browser = { runtime: {
 }, scripting: {
   getRegisteredContentScripts: () => Promise.resolve([]),
   registerContentScripts: options => { registrations.push(...options); return Promise.resolve(); },
+  unregisterContentScripts: async ({ ids }) => { global.removed = ids; },
   updateContentScripts: () => Promise.resolve()
 } };
 eval(fs.readFileSync(process.argv[1], "utf8"));
@@ -517,7 +523,7 @@ const hash = { type: "swiftminer:hash", operationName: "ViewerDropsDashboard", s
     { operation: "Inventory", ok: false }
   ] }, sender);
   await listener({ type: "swiftminer:install-page-hook", nonce }, sender);
-  console.log(JSON.stringify({ sent, registrations }));
+  console.log(JSON.stringify({ sent, registrations, removed: global.removed }));
 })().catch(error => { console.error(error); process.exit(1); });
 '''
         result = subprocess.run(
@@ -528,6 +534,7 @@ const hash = { type: "swiftminer:hash", operationName: "ViewerDropsDashboard", s
         )
         output = json.loads(result.stdout)
         sent = output["sent"]
+        self.assertEqual(output["removed"], ["swiftminer-query-hash-page-hook"])
 
         # Both repeats forwarded; neither the unknown operation nor the malformed hash was.
         self.assertEqual(len([m for m in sent if m["type"] == "queryHashCandidate"]), 2)

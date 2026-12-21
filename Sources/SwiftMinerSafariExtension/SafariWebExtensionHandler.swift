@@ -43,7 +43,7 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
             accepted = UUID(uuidString: message?["nonce"] as? String ?? "") != nil
             #else
             if let defaults = Self.sharedDefaults, let nonce = message?["nonce"] as? String {
-                accepted = SafariUpdateSession.accepts(nonce, defaults: defaults)
+                accepted = SafariUpdateSession.accepts(nonce, defaults: defaults, storage: .shared(Self.suiteName))
             } else {
                 accepted = false
             }
@@ -79,12 +79,13 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
         )
         return true
         #else
-        guard let defaults = Self.sharedDefaults,
-              SafariUpdateSession.finish(nonce, succeeded: succeeded, failed: failed, defaults: defaults) else { return false }
-        defaults.set(succeeded, forKey: "TwitchQueryHash.session.succeeded")
-        defaults.set(failed, forKey: "TwitchQueryHash.session.failed")
-        defaults.set(Date().timeIntervalSince1970, forKey: "TwitchQueryHash.session.finishedDate")
-        return true
+        guard let defaults = Self.sharedDefaults else { return false }
+        return SafariUpdateSession.finish(nonce, succeeded: succeeded, failed: failed,
+            defaults: defaults, storage: .shared(Self.suiteName)) {
+            defaults.set(succeeded, forKey: "TwitchQueryHash.session.succeeded")
+            defaults.set(failed, forKey: "TwitchQueryHash.session.failed")
+            defaults.set(Date().timeIntervalSince1970, forKey: "TwitchQueryHash.session.finishedDate")
+        }
         #endif
     }
 
@@ -112,36 +113,37 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
         // claiming success when the native handler was never reached.
         return true
         #else
-        guard let defaults = Self.sharedDefaults,
-              SafariUpdateSession.consume(nonce, operation: operation, defaults: defaults) else { return false }
-        defaults.set(hash, forKey: "TwitchQueryHash.observed.\(operation)")
-        defaults.set(
-            Date().timeIntervalSince1970,
-            forKey: "TwitchQueryHash.observedDate.\(operation)"
-        )
+        guard let defaults = Self.sharedDefaults else { return false }
+        return SafariUpdateSession.consume(nonce, operation: operation,
+            defaults: defaults, storage: .shared(Self.suiteName)) {
+            defaults.set(hash, forKey: "TwitchQueryHash.observed.\(operation)")
+            defaults.set(
+                Date().timeIntervalSince1970,
+                forKey: "TwitchQueryHash.observedDate.\(operation)"
+            )
 
-        // Match TwitchQueryHashStore.recordObservation's most important safety rule.
-        // Twitch keeps serving a sibling document after SwiftMiner has proved it cannot
-        // satisfy the app's response contract; putting that same value back into the
-        // candidate slot on every Safari run creates an endless validate/reject loop.
-        if defaults.string(forKey: "TwitchQueryHash.rejected.\(operation)") == hash {
-            return true
+            // Match TwitchQueryHashStore.recordObservation's most important safety rule.
+            // Twitch keeps serving a sibling document after SwiftMiner has proved it cannot
+            // satisfy the app's response contract; putting that same value back into the
+            // candidate slot on every Safari run creates an endless validate/reject loop.
+            if defaults.string(forKey: "TwitchQueryHash.rejected.\(operation)") == hash {
+                return
+            }
+
+            // Re-observing the value already in use is still a successful collection, but it
+            // is not pending work. Clear a stale candidate if one survived an interrupted run.
+            if defaults.string(forKey: "TwitchQueryHash.override.\(operation)") == hash {
+                defaults.removeObject(forKey: "TwitchQueryHash.candidate.\(operation)")
+                defaults.removeObject(forKey: "TwitchQueryHash.candidateDate.\(operation)")
+                return
+            }
+
+            defaults.set(hash, forKey: "TwitchQueryHash.candidate.\(operation)")
+            defaults.set(
+                Date().timeIntervalSince1970,
+                forKey: "TwitchQueryHash.candidateDate.\(operation)"
+            )
         }
-
-        // Re-observing the value already in use is still a successful collection, but it
-        // is not pending work. Clear a stale candidate if one survived an interrupted run.
-        if defaults.string(forKey: "TwitchQueryHash.override.\(operation)") == hash {
-            defaults.removeObject(forKey: "TwitchQueryHash.candidate.\(operation)")
-            defaults.removeObject(forKey: "TwitchQueryHash.candidateDate.\(operation)")
-            return true
-        }
-
-        defaults.set(hash, forKey: "TwitchQueryHash.candidate.\(operation)")
-        defaults.set(
-            Date().timeIntervalSince1970,
-            forKey: "TwitchQueryHash.candidateDate.\(operation)"
-        )
-        return true
         #endif
     }
 

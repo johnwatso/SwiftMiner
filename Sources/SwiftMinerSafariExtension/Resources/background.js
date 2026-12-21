@@ -29,6 +29,16 @@
     browser.runtime.sendNativeMessage(NATIVE_HOST, payload)
       .catch(() => ({ accepted: false }));
 
+  // Serialize registration and removal so a late completion cannot undo
+  // a newer update. The native host still authorizes each operation.
+  let hookChanges = Promise.resolve();
+  let activeNonce;
+  const changeHook = action => {
+    const pending = hookChanges.then(action);
+    hookChanges = pending.catch(() => {});
+    return pending;
+  };
+
   const ensurePageHookRegistered = async () => {
     const existing = await browser.scripting.getRegisteredContentScripts({
       ids: [PAGE_HOOK_ID]
@@ -60,8 +70,12 @@
       if (!sender || !sender.tab || !Number.isInteger(sender.tab.id)) return;
       // Registered scripts are placed into the document before Twitch starts. A one-off
       // executeScript call arrives too late to see the page's startup GraphQL requests.
-      return toNative({ type: "queryHashSessionCheck", nonce: message.nonce })
-        .then(result => result?.accepted ? ensurePageHookRegistered() : { registered: false });
+      return changeHook(async () => {
+        const result = await toNative({ type: "queryHashSessionCheck", nonce: message.nonce });
+        if (!result?.accepted) return { registered: false };
+        activeNonce = message.nonce;
+        return ensurePageHookRegistered();
+      });
     }
 
     if (message.type === "swiftminer:hash") {
@@ -78,10 +92,17 @@
 
     if (message.type === "swiftminer:done") {
       const results = Array.isArray(message.results) ? message.results : [];
-      return toNative({
-        type: "queryHashSessionFinished", nonce: message.nonce,
-        succeeded: results.filter(r => r && r.ok === true).map(r => r.operation),
-        failed: results.filter(r => r && r.ok !== true).map(r => r.operation)
+      return changeHook(async () => {
+        const result = await toNative({
+          type: "queryHashSessionFinished", nonce: message.nonce,
+          succeeded: results.filter(r => r && r.ok === true).map(r => r.operation),
+          failed: results.filter(r => r && r.ok !== true).map(r => r.operation)
+        });
+        if (result?.accepted && (!activeNonce || activeNonce === message.nonce)) {
+          activeNonce = undefined;
+          await browser.scripting.unregisterContentScripts({ ids: [PAGE_HOOK_ID] }).catch(() => {});
+        }
+        return result;
       });
     }
   });
