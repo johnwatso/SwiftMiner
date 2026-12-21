@@ -51,6 +51,22 @@ C is the Codex lead, L is Claude, and W, D and S are Codex agents for web, stora
 | TD21 | Low | Confirmed stale architecture, development and engine notes. Correct claims in place. | C | Updated ownership, credentials, watch signals, storage paths, engine history and validation commands. Directory reshuffle deferred. | Source and Git history review including 4.49. | 894954d, 74148ad, this document |
 | TD22 | Low | Personal launch configuration is tracked. Generated outputs are local. | C | Cleanup rejected. Preserve the user's files. Remove only temporary worktrees and outputs from this exercise. | Git inventory and snapshot comparison. C reviewed. | a5b6ee9 |
 
+## Follow-up to the independent review of 9fc2dd3
+
+The diagnostic patch reproduced two blockers and five medium-severity findings. Codex integrated the isolated fixes below and reviewed them with the focused XCTest and dashboard fixtures. The original baseline and measurements remain below.
+
+| ID | Severity | Fix | Regression coverage | Commits |
+|---|---|---|---|---|
+| R01 | High | Keep new watch tiers when inventory omits the campaign. Preserve known reward types by ID. | LiveChannelCampaignMergeTests checks the actual completion predicate after an award. | fdb8311 |
+| R02 | High | Remember approved channels and explicit removals independently of watch definitions. | LiveChannelCampaignMergeTests covers partial responses and relaunch. | 2b958e0 |
+| R03 | Medium | Keep paid tiers visible on the web and offline, separate from mining eligibility. | LiveChannelCampaignMergeTests checks badge settings, claims, cached feeds and account switches. | 81f93d9 |
+| R04 | Medium | Resolve campaign links on an authorized miner that carries the campaign. Only send priority alerts for visible destinations. | WebDashboardSecurityTests and MinerActivitySnapshotTests cover missing, shared and filtered targets. | 37ba447, cee117a |
+| R05 | Medium | Reject malformed global lists before changing live settings. | SettingsBackupTests checks the settings, manager and worker after each invalid field. | 705a945 |
+| R06 | Medium | Refresh worker preferences when a temporary warning pause expires. | SettingsBackupTests checks explicit pruning and unattended expiry with an overlapping permanent mute. | 752c13b |
+| R07 | Medium | Track pending notification saves per account across dialog reopenings. | test_dashboard_assets.py covers concurrent accounts, server confirmation and retry. | e6127fb |
+
+A related inspection finding also affected automatic messages outside the retry service. Commit 693b2e5 checks the integration switch after activation and between recipients. SwiftMinerDMEventServiceTests exercises both paths using a recording transport.
+
 ## Validation and measurements
 
 Xcode 27.0 (27A266a), XcodeGen 2.46.0, Apple silicon, active arm64 architecture, macOS 14 deployment target and Swift 6. Follow [DEVELOPMENT.md](DEVELOPMENT.md) to repeat the checks. The Debug run used an isolated test home and the existing hosted bundle. Release tests used testability, retained symbols, all static objects and a separate host without hardened runtime. The standalone Release build used its normal settings. No new targets or dependencies were added.
