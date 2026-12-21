@@ -487,7 +487,9 @@ func main() throws {
 
     let tag = "v\(version)\(channelSuffix)"
     let releaseTitle = channel == .beta ? "\(appName) \(version) Beta" : "\(appName) \(version)"
-    let pagesBaseURL = "https://\(owner).github.io/\(repo)"
+    let pagesBaseURL = owner.lowercased() == "johnwatso" && repo.lowercased() == "swiftminer"
+        ? "https://swiftminer.app"
+        : "https://\(owner).github.io/\(repo)"
 
     let archiveURL = try makeArchiveIfNeeded(
         inputURL: inputURL,

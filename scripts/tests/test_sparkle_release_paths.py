@@ -62,6 +62,17 @@ class SparkleReleaseTests(unittest.TestCase):
         self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
         return result.stderr
 
+    def test_target_version_conflicts_fail_before_editing(self):
+        project = self.root / "project.yml"
+        original = project.read_text()
+        for setting in ('MARKETING_VERSION: "1.2.4"', 'CURRENT_PROJECT_VERSION: "2026121611"'):
+            with self.subTest(setting=setting):
+                fixture = original + setting + "\n"
+                project.write_text(fixture)
+                for script in ("bump_build_number.sh", "preflight_release.sh"):
+                    self.assertIn("conflicting", self.run_script(script, success=False))
+                    self.assertEqual(project.read_text(), fixture)
+
     def test_bump_changes_only_development_build_and_draft(self):
         self.run_script("bump_build_number.sh", "2026121611")
         self.assertIn("Build 2026121611", self.draft.read_text())

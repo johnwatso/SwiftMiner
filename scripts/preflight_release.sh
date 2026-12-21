@@ -13,9 +13,15 @@ fail() {
     exit 1
 }
 
+# App and extension must agree before changing either target.
 extract_project_value() {
-    local key="$1"
-    sed -nE "s/^[[:space:]]*$key:[[:space:]]*\"?([^\"]+)\"?[[:space:]]*$/\\1/p" "$PROJECT_YML" | head -n 1
+    local key="$1" values
+    values="$(sed -nE "s/^[[:space:]]*$key:[[:space:]]*\"?([^\"]+)\"?[[:space:]]*$/\1/p" "$PROJECT_YML" | sort -u)"
+    if [[ -z "$values" || "$values" == *$'\n'* ]]; then
+        echo "error: missing or conflicting $key in project.yml" >&2
+        return 1
+    fi
+    printf '%s\n' "$values"
 }
 
 MARKETING_VERSION="$(extract_project_value MARKETING_VERSION)"

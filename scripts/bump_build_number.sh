@@ -12,11 +12,19 @@ if [[ ! "$BUILD_NUMBER" =~ ^[0-9]{10}$ ]]; then
     exit 1
 fi
 
-MARKETING_VERSION="$(sed -nE 's/^[[:space:]]*MARKETING_VERSION:[[:space:]]*"?([^"]+)"?[[:space:]]*$/\1/p' "$PROJECT_YML" | head -n 1)"
-[[ -n "$MARKETING_VERSION" ]] || {
-    echo "error: MARKETING_VERSION missing from project.yml" >&2
-    exit 1
+# App and extension must agree before changing either target.
+extract_project_value() {
+    local key="$1" values
+    values="$(sed -nE "s/^[[:space:]]*$key:[[:space:]]*\"?([^\"]+)\"?[[:space:]]*$/\1/p" "$PROJECT_YML" | sort -u)"
+    if [[ -z "$values" || "$values" == *$'\n'* ]]; then
+        echo "error: missing or conflicting $key in project.yml" >&2
+        return 1
+    fi
+    printf '%s\n' "$values"
 }
+
+MARKETING_VERSION="$(extract_project_value MARKETING_VERSION)"
+extract_project_value CURRENT_PROJECT_VERSION >/dev/null
 
 perl -0pi -e 's/CURRENT_PROJECT_VERSION: "\d{10}"/CURRENT_PROJECT_VERSION: "'$BUILD_NUMBER'"/g' "$PROJECT_YML"
 perl -0pi -e 's/CURRENT_PROJECT_VERSION = \d{10};/CURRENT_PROJECT_VERSION = '$BUILD_NUMBER';/g' "$PBXPROJ"
