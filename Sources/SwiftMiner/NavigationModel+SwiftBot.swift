@@ -329,6 +329,27 @@ extension NavigationModel {
         Settings.shared.priorityGames(forAccountId: miner.accountId)
     }
 
+    // The dashboard resolves DM links against this account's projection. Limit
+    // previews in the view so links to later campaigns can still be resolved.
+    static func webCampaignSummaries(
+        from campaigns: [Campaign],
+        priorityGames: [String],
+        includesBadgeAndEmoteCampaigns: Bool
+    ) -> [WebCampaignSummary] {
+        let now = Date()
+        let matcher = PriorityGameMatcher(priorityGames.filter { !PriorityGameMatcher.normalized($0).isEmpty })
+        return campaigns.filter { campaign in
+            campaign.endDate > now && campaign.status != .disabled &&
+                campaign.isAccountConnected && campaign.drops.contains { !$0.isClaimed } &&
+                (matcher.rules.isEmpty || matcher.matches(gameId: campaign.game.id, gameName: campaign.game.name))
+        }.sorted { lhs, rhs in
+            if lhs.isTimeActive != rhs.isTimeActive { return lhs.isTimeActive }
+            return lhs.endDate < rhs.endDate
+        }.compactMap {
+            webCampaignSummary(from: $0, includesBadgeAndEmoteCampaigns: includesBadgeAndEmoteCampaigns)
+        }
+    }
+
     static func webCampaignSummary(
         from campaign: Campaign,
         includesBadgeAndEmoteCampaigns: Bool
@@ -369,7 +390,7 @@ extension NavigationModel {
     }
 
     static func normalizedGameKey(_ value: String) -> String {
-        value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        PriorityGameMatcher.normalized(value)
     }
 
     /// Idempotent; `stopBackgroundWork()` cancels it. Holds the model only while a check runs.

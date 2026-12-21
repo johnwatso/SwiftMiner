@@ -1364,6 +1364,25 @@ final class MinerActivitySnapshotTests: XCTestCase {
         XCTAssertEqual(summary([emote, item])?.earnableDropIDs, ["emote", "item"])
     }
 
+    func testCampaignLinksResolveWildcardMatchesBeyondTheFirstTwelveSummaries() throws {
+        let rule = try XCTUnwrap(GameWildcard(searchQuery: "NBA"))
+        let end = Date().addingTimeInterval(3600)
+        var campaigns = (1...13).map { index in
+            makeCampaign(
+                id: "paid-\(index)", gameName: "NBA 2K\(index)", isAccountConnected: true,
+                drops: [Drop(id: "sub", name: "Subscriber Reward", requiredMinutes: 0, requiredSubs: 1)],
+                endDate: end.addingTimeInterval(TimeInterval(index))
+            )
+        }
+        campaigns.append(makeCampaign(id: "unrelated", gameName: "Golf", isAccountConnected: true))
+        campaigns.append(makeCampaign(id: "unlinked", gameName: "NBA 2K", isAccountConnected: false))
+        let summaries = NavigationModel.webCampaignSummaries(
+            from: campaigns.reversed(), priorityGames: [rule.priorityToken], includesBadgeAndEmoteCampaigns: false
+        )
+        XCTAssertEqual(summaries.map(\.campaignId), (1...13).map { "paid-\($0)" })
+        XCTAssertEqual(summaries.last?.requiresSubscription, true)
+    }
+
     func testWebCampaignSummaryOnlyQueuesWatchableRewards() throws {
         let paid = Drop(id: "paid", name: "Subscriber Reward", requiredMinutes: 0, requiredSubs: 1)
         let claimed = Drop(id: "done", name: "Claimed", requiredMinutes: 30, isClaimed: true)

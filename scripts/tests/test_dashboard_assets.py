@@ -98,7 +98,7 @@ class DashboardAssetsTests(unittest.TestCase):
         self.run_node(card, """
             const scope = {
                 ROUTE: {name: 'home'}, esc: String, endsIn: () => '',
-                p: {campaigns: Array.from({length: 8}, (_, i) => ({
+                p: {campaigns: Array.from({length: 13}, (_, i) => ({
                     campaignId: 'paid-' + (i + 1), requiresSubscription: true, status: 'available'
                 }))}
             };
@@ -106,8 +106,8 @@ class DashboardAssetsTests(unittest.TestCase):
             vm.runInContext(script, scope);
             const html = () => vm.runInContext('subscriptionRequiredCard(p)', scope);
             assert.equal(html().match(/data-campaign-id=/g).length, 6);
-            scope.ROUTE = {name: 'campaign', id: 'paid-7'};
-            assert.match(html(), /data-campaign-id="paid-7"/);
+            scope.ROUTE = {name: 'campaign', id: 'paid-13'};
+            assert.match(html(), /data-campaign-id="paid-13"/);
             assert.doesNotMatch(html(), /data-campaign-id="paid-8"/);
             scope.ROUTE = {name: 'campaign', id: 'gone'};
             assert.equal(html().match(/data-campaign-id=/g).length, 6);

@@ -359,35 +359,11 @@ public final class NavigationModel {
             guard let self else { return [] }
             return await MainActor.run {
                 guard let miner = self.minerForAccount(accountId) else { return [] }
-                let now = Date()
-                let priorityKeys = Set(self.priorityGames(for: miner).map(Self.normalizedGameKey).filter { !$0.isEmpty })
-                let includeBadges = Settings.shared.enableBadgesEmotes
-                let summaries = miner.allCampaigns
-                    .filter { campaign in
-                        guard campaign.endDate > now,
-                              campaign.status != .disabled,
-                              !campaign.drops.isEmpty,
-                              !campaign.drops.allSatisfy(\.isClaimed),
-                              campaign.isAccountConnected else {
-                            return false
-                        }
-                        guard !priorityKeys.isEmpty else { return true }
-                        let gameName = Self.normalizedGameKey(campaign.game.name)
-                        let gameId = Self.normalizedGameKey(campaign.game.id)
-                        return priorityKeys.contains(gameName) || priorityKeys.contains(gameId)
-                    }
-                    .sorted { lhs, rhs in
-                        if lhs.isTimeActive != rhs.isTimeActive { return lhs.isTimeActive }
-                        return lhs.endDate < rhs.endDate
-                    }
-                    .lazy
-                    .compactMap { campaign in
-                        Self.webCampaignSummary(
-                            from: campaign,
-                            includesBadgeAndEmoteCampaigns: includeBadges
-                        )
-                    }
-                return Array(summaries.prefix(12))
+                return Self.webCampaignSummaries(
+                    from: miner.allCampaigns,
+                    priorityGames: self.priorityGames(for: miner),
+                    includesBadgeAndEmoteCampaigns: Settings.shared.enableBadgesEmotes
+                )
             }
         }
         let router = HTTPRouter()
