@@ -952,6 +952,13 @@ public final class Settings {
         }
     }
 
+    // Local provenance only. The first launch creates credentials even before
+    // pairing. Never infer that an existing, migrated or locked pair is unused.
+    var unusedStartupPair: Bool {
+        get { Self.read("unusedStartupPair", default: false) }
+        set { Self.write("unusedStartupPair", newValue) }
+    }
+
     /// Whether SwiftBot Discord integration is enabled
     public var swiftBotEnabled: Bool {
         get {
@@ -960,6 +967,7 @@ public final class Settings {
         }
         set {
             withMutation(keyPath: \.swiftBotEnabled) {
+                if newValue { unusedStartupPair = false }
                 Self.write("swiftBotEnabled", newValue)
             }
         }
@@ -973,6 +981,7 @@ public final class Settings {
         }
         set {
             withMutation(keyPath: \.swiftBotEndpoint) {
+                unusedStartupPair = false
                 Self.write("swiftBotEndpoint", newValue)
             }
         }
@@ -986,6 +995,7 @@ public final class Settings {
         }
         set {
             withMutation(keyPath: \.swiftBotWebhookURL) {
+                unusedStartupPair = false
                 Self.write("swiftBotWebhookURL", newValue)
             }
         }
@@ -999,6 +1009,7 @@ public final class Settings {
         }
         set {
             withMutation(keyPath: \.swiftMinerAPIEndpoint) {
+                unusedStartupPair = false
                 Self.write("swiftMinerAPIEndpoint", newValue)
             }
         }
@@ -1013,6 +1024,7 @@ public final class Settings {
         }
         set {
             withMutation(keyPath: \.swiftBotHmacSecret) {
+                unusedStartupPair = false
                 _ = Self.writeSecret(.swiftBotHmacSecret, newValue)
             }
         }
@@ -1027,6 +1039,7 @@ public final class Settings {
         }
         set {
             withMutation(keyPath: \.swiftMinerAPIKey) {
+                unusedStartupPair = false
                 _ = Self.writeSecret(.swiftMinerAPIKey, newValue)
             }
         }
@@ -1417,6 +1430,7 @@ public final class Settings {
         lastSelectedGameId = ""
         hasDismissedOnboarding = false
         twitchClientId = ""
+        unusedStartupPair = false
         swiftBotEnabled = false
         swiftBotEndpoint = ""
         swiftBotWebhookURL = ""

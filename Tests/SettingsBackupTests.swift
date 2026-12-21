@@ -105,6 +105,52 @@ final class SettingsBackupTests: XCTestCase {
         XCTAssertEqual(settings.swiftBotEndpoint, "http://127.0.0.1:9000")
     }
 
+    func testFreshLaunchRestoresLoopbackAddressesWithoutReplacingGeneratedSecrets() throws {
+        settings.swiftBotEndpoint = "http://127.0.0.1:9000"
+        settings.swiftMinerAPIEndpoint = "http://localhost:9080"
+        let backup = try settings.exportBackupData()
+        settings.resetToDefaults()
+        settings.ensureSwiftBotSecrets()
+        let key = settings.swiftMinerAPIKey
+        let hmac = settings.swiftBotHmacSecret
+        settings.ensureSwiftBotSecrets()
+        let unchanged = try settings.exportBackupData()
+        XCTAssertFalse(String(decoding: unchanged, as: UTF8.self).contains("unusedStartupPair"))
+        try settings.importBackupData(unchanged)
+
+        try settings.importBackupData(backup)
+
+        XCTAssertEqual(settings.swiftBotEndpoint, "http://127.0.0.1:9000")
+        XCTAssertEqual(settings.swiftMinerAPIEndpoint, "http://localhost:9080")
+        XCTAssertEqual(settings.swiftMinerAPIKey, key)
+        XCTAssertEqual(settings.swiftBotHmacSecret, hmac)
+        XCTAssertFalse(settings.swiftBotEnabled)
+    }
+
+    func testStartupCredentialsCannotRedirectAfterLockActivationOrReplacement() throws {
+        settings.swiftBotEndpoint = "http://localhost:9000"
+        let backup = try settings.exportBackupData()
+        settings.resetToDefaults()
+        settings.ensureSwiftBotSecrets()
+        SecretStore.setUnreadableForTesting(.swiftMinerAPIKey, true)
+        defer { SecretStore.setUnreadableForTesting(.swiftMinerAPIKey, false) }
+        try settings.importBackupData(backup)
+        XCTAssertTrue(settings.swiftBotEndpoint.isEmpty)
+
+        SecretStore.setUnreadableForTesting(.swiftMinerAPIKey, false)
+        settings.swiftBotEnabled = true
+        settings.swiftBotEnabled = false
+        settings.ensureSwiftBotSecrets()
+        try settings.importBackupData(backup)
+        XCTAssertTrue(settings.swiftBotEndpoint.isEmpty)
+
+        settings.resetToDefaults()
+        settings.ensureSwiftBotSecrets()
+        settings.swiftBotHmacSecret = String(repeating: "x", count: 64)
+        try settings.importBackupData(backup)
+        XCTAssertTrue(settings.swiftBotEndpoint.isEmpty)
+    }
+
     func testRestoresAccountRulesWarningsAndInstallSchedule() throws {
         let expiry = Date(timeIntervalSinceReferenceDate: 5_000_000_000)
         settings.gameFailoverStreamers = [GameFailoverStreamer(gameId: "1", gameName: "Game", streamerLogin: "player")]

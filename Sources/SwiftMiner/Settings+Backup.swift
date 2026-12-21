@@ -212,12 +212,11 @@ extension Settings {
             swiftMinerAPIEndpoint = backup.swiftMinerAPIEndpoint
             swiftBotEnabled = backup.swiftBotEnabled
         } else if !swiftBotEnabled, !webDashboardEnabled, swiftBotWebhookURL.isEmpty,
-                  SecretStore.isMissing(.swiftBotHmacSecret, legacyDefaults: Self.appStorageStore),
-                  SecretStore.isMissing(.swiftMinerAPIKey, legacyDefaults: Self.appStorageStore) {
-            if let origin = Self.localPairingOrigin(backup.swiftBotEndpoint) {
+                  canRestorePairingEndpoints {
+            if let origin = Self.localPairingOrigin(backup.swiftBotEndpoint), origin != swiftBotEndpoint {
                 swiftBotEndpoint = origin
             }
-            if let origin = Self.localPairingOrigin(backup.swiftMinerAPIEndpoint) {
+            if let origin = Self.localPairingOrigin(backup.swiftMinerAPIEndpoint), origin != swiftMinerAPIEndpoint {
                 swiftMinerAPIEndpoint = origin
             }
         }
@@ -254,14 +253,30 @@ extension Settings {
         min(max(minute, 0), 23 * 60 + 59)
     }
 
+    private var canRestorePairingEndpoints: Bool {
+        if unusedStartupPair {
+            // A locked Keychain must still block a redirect after initial setup.
+            return swiftBotEndpoint.isEmpty && swiftMinerAPIEndpoint == "http://127.0.0.1:8080"
+                && !swiftBotHmacSecret.isEmpty && !swiftMinerAPIKey.isEmpty
+        }
+        return SecretStore.isMissing(.swiftBotHmacSecret, legacyDefaults: Self.appStorageStore)
+            && SecretStore.isMissing(.swiftMinerAPIKey, legacyDefaults: Self.appStorageStore)
+    }
+
     public func ensureSwiftBotSecrets() {
         // Anything under 32 characters is replaced, including the old
         // "dev-key-change-in-production" placeholder.
-        if Self.shouldGenerateSecret(.swiftMinerAPIKey, current: swiftMinerAPIKey) {
-            swiftMinerAPIKey = Self.generateSecret()
-        }
-        if Self.shouldGenerateSecret(.swiftBotHmacSecret, current: swiftBotHmacSecret) {
-            swiftBotHmacSecret = Self.generateSecret()
+        let apiKey = swiftMinerAPIKey
+        let hmac = swiftBotHmacSecret
+        let generateKey = Self.shouldGenerateSecret(.swiftMinerAPIKey, current: apiKey)
+        let generateHmac = Self.shouldGenerateSecret(.swiftBotHmacSecret, current: hmac)
+        if generateKey { swiftMinerAPIKey = Self.generateSecret() }
+        if generateHmac { swiftBotHmacSecret = Self.generateSecret() }
+        if generateKey && generateHmac && apiKey.isEmpty && hmac.isEmpty,
+           !swiftBotEnabled, !webDashboardEnabled, swiftBotWebhookURL.isEmpty,
+           swiftBotEndpoint.isEmpty, swiftMinerAPIEndpoint == "http://127.0.0.1:8080",
+           !swiftMinerAPIKey.isEmpty, !swiftBotHmacSecret.isEmpty {
+            unusedStartupPair = true
         }
     }
 

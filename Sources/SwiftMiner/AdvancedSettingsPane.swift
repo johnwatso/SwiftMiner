@@ -654,8 +654,14 @@ struct AdvancedSettingsView: View {
             Task {
                 defer { isApplyingSettingsBackup = false }
                 do {
+                    let oldBot = settings.swiftBotEndpoint
+                    let oldAPI = settings.swiftMinerAPIEndpoint
                     try await navigation.importSettingsBackup(data)
-                    backupMessage = "Settings backup imported."
+                    if oldBot != settings.swiftBotEndpoint || oldAPI != settings.swiftMinerAPIEndpoint {
+                        backupMessage = "Settings backup imported. Restart SwiftMiner to use the restored local connection addresses."
+                    } else {
+                        backupMessage = "Settings backup imported."
+                    }
                 } catch {
                     backupMessage = "Import failed: \(error.localizedDescription)"
                 }

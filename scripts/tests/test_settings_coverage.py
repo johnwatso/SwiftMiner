@@ -26,7 +26,7 @@ LOCAL = {
     "twitchAvatarsData", "webDashboardAnnounced", "webDashboardEnabled",
     "webDashboardLocalPasswordHash", "webDashboardLocalSessionVersion",
     "webDashboardLocalUsername", "webDashboardSwiftBotHostname",
-    "webDashboardTwitchClientID", "webDashboardTwitchClientSecret",
+    "webDashboardTwitchClientID", "webDashboardTwitchClientSecret", "unusedStartupPair",
 }
 # Kept for decoding old files. Ordinary exports contain empty placeholders.
 REDACTED = {"swiftBotHmacSecret", "swiftBotWebhookURL", "swiftMinerAPIKey", "twitchClientId"}
