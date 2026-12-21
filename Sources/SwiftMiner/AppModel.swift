@@ -196,6 +196,17 @@ public final class AppModel {
         }
     }
 
+    isolated deinit {
+        badgeRefreshTask?.cancel()
+        operatorSessionRenewalCoordinator?.stop()
+    }
+
+    func shutDown() async {
+        badgeRefreshTask?.cancel()
+        operatorSessionRenewalCoordinator?.stop()
+        await stop()
+    }
+
     public func stop() async {
         if let manager = minerManager {
             await manager.stopAll()

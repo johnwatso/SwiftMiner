@@ -151,6 +151,8 @@ final class ResourceUsageMonitor {
         }
     }
 
+    isolated deinit { stop() }
+
     func stop() {
         task?.cancel()
         task = nil

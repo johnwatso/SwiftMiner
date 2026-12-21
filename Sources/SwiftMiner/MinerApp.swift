@@ -68,6 +68,22 @@ struct MinerApp: App {
                     }
                     didRunLaunchSetup = true
 
+                    let flushLedger: AppShutdownCoordinator.Step = { [minerManager] in
+                        do { try await minerManager.earningLedgerStore?.flush() }
+                        catch { Logger.storage.error("Could not save watch time during shutdown: \(error.localizedDescription)") }
+                    }
+                    launchContext.shutdown = AppShutdownCoordinator(steps: [
+                        { [unattendedHealth] in unattendedHealth.stopMonitoring() },
+                        { [navigation] in navigation.stopBackgroundWork() },
+                        // Protect buffered earnings even if a miner cannot stop in time.
+                        flushLedger,
+                        { [navigation] in await navigation.stopServices() },
+                        { [appModel] in await appModel.shutDown() },
+                        { [minerManager] in await minerManager.waitForPendingHealthStorageOperations() },
+                        { [minerManager] in await minerManager.campaignStore.flush() },
+                        flushLedger
+                    ])
+
                     if !SwiftMinerRuntime.isRunningTests {
                         ApplicationsFolderInstaller.promptToMoveIfNecessary()
                         // Migrate any legacy hardware-UUID account file into the real Keychain
@@ -87,7 +103,7 @@ struct MinerApp: App {
 
                     // Await navigation setup first — loads accounts from keychain
                     // and optionally auto-starts miners before AppModel reads miner state.
-                    navigation.onWebDashboardAvailabilityChanged = { isAvailable, detail in
+                    navigation.onWebDashboardAvailabilityChanged = { [unattendedHealth] isAvailable, detail in
                         Task { @MainActor in
                             if isAvailable {
                                 await unattendedHealth.resolveSystemIncident(
@@ -182,15 +198,6 @@ struct MinerApp: App {
                 }
                 .onChange(of: settings.appPresenceMode) { _, newValue in
                     presentationController.configure(mode: newValue)
-                }
-                .onReceive(
-                    NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)
-                ) { _ in
-                    unattendedHealth.stopMonitoring()
-                    // Watch time accumulates in memory between throttled writes; flush so the
-                    // final stretch before quitting survives.
-                    Task { try? await minerManager.earningLedgerStore?.flush() }
-                    Task { await appModel.stop() }
                 }
                 .onReceive(
                     NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
@@ -558,6 +565,53 @@ private enum AppWindowID {
     #endif
 }
 
+/// Runs quit-time cleanup once, in order, and answers AppKit when it finishes or when `timeout`
+/// passes, whichever comes first. The bound keeps a hung stop from blocking a quit or a
+/// Sparkle relaunch; steps still running at the timeout carry on until the process exits.
+@MainActor
+final class AppShutdownCoordinator {
+    typealias Step = @MainActor () async -> Void
+
+    private let steps: [Step]
+    private let timeout: Duration
+    private var reply: (@MainActor () -> Void)?
+    private var timeoutTask: Task<Void, Never>?
+    private(set) var hasBegun = false
+    private(set) var hasFinished = false
+
+    init(timeout: Duration = .seconds(5), steps: [Step]) {
+        self.timeout = timeout
+        self.steps = steps
+    }
+
+    func begin(reply: @escaping @MainActor () -> Void) {
+        guard !hasBegun else { return }
+        hasBegun = true
+        self.reply = reply
+        let steps = steps
+        Task {
+            for step in steps { await step() }
+            self.finish()
+        }
+        let timeout = timeout
+        timeoutTask = Task {
+            try? await Task.sleep(for: timeout)
+            guard !Task.isCancelled else { return }
+            self.finish()
+        }
+    }
+
+    private func finish() {
+        guard !hasFinished else { return }
+        hasFinished = true
+        timeoutTask?.cancel()
+        timeoutTask = nil
+        let reply = reply
+        self.reply = nil
+        reply?()
+    }
+}
+
 /// Captures whether the app was launched automatically at login (vs. opened by the user).
 /// The `didFinishLaunching` notification's `launchIsDefaultUserInfoKey` is `false` when the
 /// system launched the app on the user's behalf — login items, reopen-on-restart, etc.
@@ -573,6 +627,17 @@ final class LaunchContextDelegate: NSObject, NSApplicationDelegate, ObservableOb
         previousExitWasUnclean = MainActor.assumeIsolated { CrashSentinel.armAndCheckPreviousExit() }
 
         MainActor.assumeIsolated { Self.configureWindowChrome() }
+    }
+
+    /// Installed by the app once launch setup runs. Owned here rather than by a view, because
+    /// in menu-bar mode the main window — and every observer attached to it — may be gone.
+    @MainActor var shutdown: AppShutdownCoordinator?
+
+    @MainActor
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let shutdown, !shutdown.hasFinished else { return .terminateNow }
+        shutdown.begin { sender.reply(toApplicationShouldTerminate: true) }
+        return .terminateLater
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -760,6 +825,10 @@ private struct ReleaseNotesWebView: NSViewRepresentable {
 fileprivate final class AppPresentationController: ObservableObject {
     private var mode: AppPresenceMode = .dockOnly
     private var observers: [NSObjectProtocol] = []
+
+    isolated deinit {
+        for observer in observers { NotificationCenter.default.removeObserver(observer) }
+    }
 
     init() {
         let center = NotificationCenter.default

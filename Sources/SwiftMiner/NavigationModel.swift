@@ -407,15 +407,16 @@ public final class NavigationModel {
                 config: webConfig,
                 manager: sqliteManager,
                 apiRoutes: routes,
-                swiftBotSSOProvider: {
+                swiftBotSSOProvider: { [weak self] in
                     // Resolved per-request so pairing or tunnel info that
                     // arrives after launch enables Discord sign-in immediately —
                     // and so turning the switch off hides it just as promptly.
+                    // Weak because the routes holding this closure are stored on self.
                     await MainActor.run {
                         let s = Settings.shared
                         let host = s.webDashboardSwiftBotHostname.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                         let secret = s.swiftBotHmacSecret.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard s.webDashboardDiscordOAuthEnabled, s.swiftBotEnabled,
+                        guard let self, s.webDashboardDiscordOAuthEnabled, s.swiftBotEnabled,
                               self.swiftBotState == .connected, !host.isEmpty, !secret.isEmpty else { return nil }
                         return WebSwiftBotSSO(origin: "https://\(host)", hmacSecret: secret)
                     }
@@ -650,11 +651,12 @@ public final class NavigationModel {
               url.scheme?.lowercased() == "https" else {
             return
         }
-        Task { [weak self] in
+        registrationTask?.cancel()
+        registrationTask = Task { [weak self] in
             var lastFailure = "SwiftBot was unreachable."
             for attempt in 0..<5 {
                 if attempt > 0 { try? await Task.sleep(for: .seconds(20)) }
-                guard let self else { return }
+                guard !Task.isCancelled, let self else { return }
                 let result = await self.registerWebDashboardHostnameWithSwiftBot(logFailures: false)
                 switch result {
                 case .success:
@@ -842,6 +844,9 @@ public final class NavigationModel {
     private var onboardingSetupTask: Task<Void, Never>?
     @ObservationIgnored private var dropsPreloadTask: Task<Void, Never>?
     @ObservationIgnored private var dropsBackgroundRefreshTask: Task<Void, Never>?
+    /// The 30-second SwiftBot connection check. Internal so the SwiftBot extension can own it.
+    @ObservationIgnored private var registrationTask: Task<Void, Never>?
+    @ObservationIgnored var swiftBotStateSyncTask: Task<Void, Never>?
     private var lastDropsBackgroundRefreshStartedAt: Date?
     private var lastKnownAccountCount = 0
     private var hasConfiguredOnboardingBaseline = false
@@ -1334,6 +1339,33 @@ public final class NavigationModel {
                 )
             }
         })
+    }
+
+    isolated deinit { stopBackgroundWork() }
+
+    func stopServices() async {
+        await httpAPIServer?.stop()
+        await eventOutboxService.stop()
+    }
+
+    /// Cancels the model's timers, loops and notification observers. Called at quit, before the
+    /// miners stop, so none of them starts fresh work against a fleet that is shutting down.
+    func stopBackgroundWork() {
+        registrationTask?.cancel()
+        registrationTask = nil
+        swiftBotStateSyncTask?.cancel()
+        swiftBotStateSyncTask = nil
+        dropsPreloadTask?.cancel()
+        dropsPreloadTask = nil
+        dropsBackgroundRefreshTask?.cancel()
+        dropsBackgroundRefreshTask = nil
+        onboardingSetupTask?.cancel()
+        onboardingSetupTask = nil
+        for observer in operatorAlertObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        operatorAlertObservers.removeAll()
+        resourceUsageMonitor.stop()
     }
 
     private func recordTwitchServerFailure(operation: String) {

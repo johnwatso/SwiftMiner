@@ -222,15 +222,16 @@ final class AppUpdater: NSObject, ObservableObject {
         }
     }
 
+    isolated deinit { autoCheckTask?.cancel() }
+
     private func startAutoCheckLoop() {
         autoCheckTask?.cancel()
         autoCheckTask = Task { [weak self] in
-            guard let self else { return }
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 300_000_000_000) // 5 minutes
-                await MainActor.run {
-                    self.checkForUpdatesInBackground()
-                }
+                do { try await Task.sleep(for: .seconds(300)) }
+                catch { return }
+                guard let self, !Task.isCancelled else { return }
+                self.checkForUpdatesInBackground()
             }
         }
     }

@@ -128,6 +128,8 @@ final class OperatorSessionRenewalCoordinator {
         loopTask = makeLoopTask()
     }
 
+    isolated deinit { stop() }
+
     func stop() {
         loopTask?.cancel()
         loopTask = nil
@@ -303,17 +305,18 @@ final class OperatorSessionRenewalCoordinator {
 
     private func makeLoopTask() -> Task<Void, Never> {
         Task { @MainActor [weak self] in
-            guard let self else { return }
             var failureCount = 0
             while !Task.isCancelled {
                 let delay: TimeInterval
                 do {
+                    guard let self else { return }
                     let outcome = try await renewNowIfNeeded()
                     failureCount = 0
                     delay = try await delayAfter(outcome)
                 } catch is CancellationError {
                     return
                 } catch {
+                    guard let self else { return }
                     failureCount += 1
                     delay = min(30 * 60, 60 * pow(2, Double(min(failureCount - 1, 5))))
                     Logger.auth.error(

@@ -252,3 +252,95 @@ final class OnboardingPresentationTests: XCTestCase {
         XCTAssertNil(navigation.onboardingPresentation)
     }
 }
+
+/// Quitting used to hand cleanup to fire-and-forget tasks from a window observer, so it was
+/// cut short by process exit and skipped entirely while the main window was closed.
+@MainActor
+final class AppShutdownCoordinatorTests: XCTestCase {
+    private func waitUntil(
+        _ description: String,
+        timeout: TimeInterval = 2,
+        _ condition: () -> Bool
+    ) async throws {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition() {
+            guard Date() < deadline else { return XCTFail("Timed out waiting for \(description)") }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+    }
+
+    func testRunsEveryStepInOrderThenRepliesOnce() async throws {
+        let log = ShutdownLog()
+        let coordinator = AppShutdownCoordinator(steps: [
+            { log.steps.append("health") },
+            { await Task.yield(); log.steps.append("miners") },
+            { log.steps.append("ledger") }
+        ])
+
+        coordinator.begin { log.replies += 1 }
+        XCTAssertEqual(log.replies, 0, "AppKit must be told to wait, not answered before cleanup")
+        try await waitUntil("the reply") { log.replies == 1 }
+        coordinator.begin { log.replies += 1 }
+        for _ in 0..<20 { await Task.yield() }
+
+        XCTAssertEqual(log.steps, ["health", "miners", "ledger"])
+        XCTAssertEqual(log.replies, 1)
+        XCTAssertTrue(coordinator.hasFinished)
+    }
+
+    func testAHungStepCannotBlockQuitting() async throws {
+        let log = ShutdownLog()
+        let (gate, release) = AsyncStream<Void>.makeStream()
+        let coordinator = AppShutdownCoordinator(timeout: .milliseconds(50), steps: [
+            { for await _ in gate { break }; log.steps.append("stopped") },
+            { log.steps.append("flushed") }
+        ])
+
+        coordinator.begin { log.replies += 1 }
+        try await waitUntil("the timeout reply") { log.replies == 1 }
+        XCTAssertEqual(log.steps, [])
+        XCTAssertTrue(coordinator.hasFinished)
+
+        release.yield()
+        release.finish()
+        try await waitUntil("the late steps") { log.steps.count == 2 }
+        XCTAssertEqual(log.steps, ["stopped", "flushed"])
+        XCTAssertEqual(log.replies, 1, "Finishing after the timeout must not reply a second time")
+    }
+}
+
+@MainActor
+private final class ShutdownLog {
+    var steps: [String] = []
+    var replies = 0
+}
+
+@MainActor
+final class NavigationModelBackgroundWorkTests: XCTestCase {
+    func testSwiftBotStateSyncStartsOnceAndStopsWithBackgroundWork() throws {
+        let model = NavigationModel(clientId: "test", minerManager: MinerManager(clientId: "test", tokenStore: TestTokenStore()))
+
+        model.startSwiftBotStateSync()
+        let first = try XCTUnwrap(model.swiftBotStateSyncTask)
+        model.startSwiftBotStateSync()
+        XCTAssertEqual(model.swiftBotStateSyncTask, first)
+
+        model.stopBackgroundWork()
+        XCTAssertNil(model.swiftBotStateSyncTask)
+        XCTAssertTrue(first.isCancelled)
+    }
+
+    func testSwiftBotStateSyncDoesNotKeepTheModelAlive() async throws {
+        weak var released: NavigationModel?
+        do {
+            let model = NavigationModel(clientId: "test", minerManager: MinerManager(clientId: "test", tokenStore: TestTokenStore()))
+            model.startSwiftBotStateSync()
+            released = model
+        }
+        let deadline = Date().addingTimeInterval(2)
+        while released != nil, Date() < deadline {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertNil(released, "The 30-second sync loop must not retain its model")
+    }
+}

@@ -109,6 +109,8 @@ final class OperatorBrowserLoginService {
         load(path: "/login")
     }
 
+    isolated deinit { cancel() }
+
     func cancel() {
         stopObservingSignIn()
         verificationTask?.cancel()

@@ -363,12 +363,15 @@ extension NavigationModel {
         value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
+    /// Idempotent; `stopBackgroundWork()` cancels it. Holds the model only while a check runs.
     func startSwiftBotStateSync() {
-        Task {
+        guard swiftBotStateSyncTask == nil else { return }
+        swiftBotStateSyncTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 30_000_000_000) // 30 seconds
+                guard !Task.isCancelled, let self else { return }
                 guard Settings.shared.swiftBotEnabled else { continue }
-                await checkSwiftBotConnection()
+                await self.checkSwiftBotConnection()
             }
         }
     }

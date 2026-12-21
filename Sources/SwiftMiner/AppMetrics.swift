@@ -10,9 +10,9 @@ final class AppMetrics: NSObject, MXMetricManagerSubscriber, @unchecked Sendable
     static let shared = AppMetrics()
 
     private static let logger = Logger(subsystem: "com.swiftminer", category: "MetricKit")
-    private var isSubscribed = false
+    @MainActor private var isSubscribed = false
 
-    func start() {
+    @MainActor func start() {
         guard !isSubscribed else { return }
         MXMetricManager.shared.add(self)
         isSubscribed = true

@@ -31,6 +31,8 @@ final class UnattendedHealthModel: ObservableObject {
         }
     }
 
+    isolated deinit { stopMonitoring() }
+
     func stopMonitoring() {
         monitorTask?.cancel()
         monitorTask = nil
