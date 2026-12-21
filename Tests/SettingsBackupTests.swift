@@ -1,6 +1,11 @@
+import AppKit
+import struct SwiftUI.Binding
+import class SwiftUI.NSHostingController
+import protocol SwiftUI.ToggleStyle
+import protocol SwiftUI.View
 import XCTest
 @testable import SwiftMiner
-import SwiftMinerCore
+@testable import SwiftMinerCore
 
 @MainActor
 final class SettingsBackupTests: XCTestCase {
@@ -399,6 +404,52 @@ final class SettingsBackupTests: XCTestCase {
                 "\(local) should remain available for local dashboard access"
             )
         }
+    }
+
+    // Report the binding for a changed toggle without depending on how macOS
+    // represents SwiftUI switches in the native view hierarchy.
+    private struct CaptureToggle: ToggleStyle {
+        let onChange: (Binding<Bool>) -> Void
+
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label.onChange(of: configuration.isOn) { _, _ in
+                onChange(configuration.$isOn)
+            }
+        }
+    }
+
+    func testBadgeAndEmoteToggleUpdatesMiningPreferences() async throws {
+        let manager = MinerManager(clientId: "test", tokenStore: InMemoryTokenStore())
+        let navigation = NavigationModel(clientId: "test", minerManager: manager)
+        var badgeToggle: Binding<Bool>?
+        let root = MiningSettingsView(settings: settings)
+            .environment(navigation)
+            .toggleStyle(CaptureToggle { badgeToggle = $0 })
+        let window = NSWindow(contentViewController: NSHostingController(rootView: root))
+        window.isReleasedWhenClosed = false
+        window.setContentSize(NSSize(width: 700, height: 800))
+        window.alphaValue = 0
+        window.orderBack(nil)
+        defer { window.close() }
+        window.contentView?.layoutSubtreeIfNeeded()
+
+        // Identify the badge toggle by changing only its backing preference.
+        XCTAssertFalse(settings.enableBadgesEmotes)
+        settings.enableBadgesEmotes = true
+        for _ in 0..<100 where badgeToggle == nil || !manager.currentEnableBadgesEmotes {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let toggle = try XCTUnwrap(badgeToggle)
+        XCTAssertTrue(toggle.wrappedValue)
+        XCTAssertTrue(manager.currentEnableBadgesEmotes)
+
+        toggle.wrappedValue = false
+        for _ in 0..<100 where manager.currentEnableBadgesEmotes {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertFalse(settings.enableBadgesEmotes)
+        XCTAssertFalse(manager.currentEnableBadgesEmotes)
+        XCTAssertFalse(settings.mineIRLCampaigns)
     }
 
     func testIRLCampaignsResetToDisabled() {

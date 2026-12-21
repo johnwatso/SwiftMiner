@@ -1297,7 +1297,7 @@ final class MinerActivitySnapshotTests: XCTestCase {
         XCTAssertEqual(snapshot.now.title, "No Recent Activity")
     }
 
-    func testWebCampaignSummaryMarksSubscriptionOnlyCampaignAsGated() {
+    func testWebCampaignSummaryMarksSubscriptionOnlyCampaignAsGated() throws {
         let now = Date()
         let campaign = Campaign(
             id: "subscription-only",
@@ -1312,34 +1312,80 @@ final class MinerActivitySnapshotTests: XCTestCase {
             isAccountConnected: true
         )
 
-        let summary = NavigationModel.webCampaignSummary(from: campaign)
+        let summary = try XCTUnwrap(NavigationModel.webCampaignSummary(from: campaign, includesBadgeAndEmoteCampaigns: true))
 
         XCTAssertTrue(summary.requiresSubscription)
         XCTAssertEqual(summary.subscriptionRequiredDropCount, 1)
     }
 
-    func testWebCampaignSummaryOnlyQueuesWatchableRewards() {
-        let paid = Drop(id: "paid", name: "Subscriber Reward", requiredMinutes: 0, requiredSubs: 1)
-        let claimed = Drop(id: "done", name: "Claimed", requiredMinutes: 30, isClaimed: true)
-        var timed = Drop(id: "timed", name: "Watch", requiredMinutes: 60)
-        func summary(_ drops: [Drop]) -> WebCampaignSummary {
-            NavigationModel.webCampaignSummary(from: makeCampaign(
-                id: "arc", gameName: "ARC Raiders", isAccountConnected: true, drops: drops
+    func testWebCampaignSummaryRespectsBadgeSettingForBothARCMiners() throws {
+        var logo = Drop(id: "logo", name: "ARC Logo", requiredMinutes: 30,
+                        reward: Reward(id: "logo", type: .badge, name: "ARC Logo", description: ""))
+        let duck = Drop(id: "duck", name: "ARC Duck", requiredMinutes: 0,
+                        reward: Reward(id: "duck", type: .badge, name: "ARC Duck", description: ""),
+                        requiredSubs: 1)
+        func summary(includeBadges: Bool) throws -> WebCampaignSummary {
+            let campaign = makeCampaign(id: "arc", gameName: "ARC Raiders", isAccountConnected: true, drops: [logo, duck])
+            return try XCTUnwrap(NavigationModel.webCampaignSummary(
+                from: campaign, includesBadgeAndEmoteCampaigns: includeBadges
             ))
         }
 
-        XCTAssertEqual(summary([claimed, paid, timed]).earnableDropIDs, ["timed"])
-        XCTAssertTrue(summary([claimed, paid]).requiresSubscription)
+        let disabled = try summary(includeBadges: false)
+        XCTAssertEqual(disabled.earnableDropIDs, [])
+        XCTAssertEqual(disabled.claimedDrops, 0)
+        XCTAssertTrue(disabled.requiresSubscription)
+        XCTAssertEqual(disabled.subscriptionRequiredDropCount, 1)
+        let enabled = try summary(includeBadges: true)
+        XCTAssertEqual(enabled.earnableDropIDs, ["logo"])
+        XCTAssertFalse(enabled.requiresSubscription)
+
+        logo.isClaimed = true
+        for includeBadges in [false, true] {
+            let claimed = try summary(includeBadges: includeBadges)
+            XCTAssertEqual(claimed.claimedDrops, 1)
+            XCTAssertEqual(claimed.earnableDropIDs, [])
+            XCTAssertTrue(claimed.requiresSubscription)
+        }
+    }
+
+    func testWebCampaignSummarySkipsDisabledEmotesButKeepsMixedCampaigns() {
+        let emote = Drop(id: "emote", name: "Emote", requiredMinutes: 15,
+                         reward: Reward(id: "emote", type: .emote, name: "Emote", description: ""))
+        let item = Drop(id: "item", name: "Item", requiredMinutes: 30,
+                        reward: Reward(id: "item", type: .inGame, name: "Item", description: ""))
+        func summary(_ drops: [Drop]) -> WebCampaignSummary? {
+            NavigationModel.webCampaignSummary(
+                from: makeCampaign(id: "mixed", isAccountConnected: true, drops: drops),
+                includesBadgeAndEmoteCampaigns: false
+            )
+        }
+        XCTAssertNil(summary([emote]))
+        XCTAssertEqual(summary([emote, item])?.earnableDropIDs, ["emote", "item"])
+    }
+
+    func testWebCampaignSummaryOnlyQueuesWatchableRewards() throws {
+        let paid = Drop(id: "paid", name: "Subscriber Reward", requiredMinutes: 0, requiredSubs: 1)
+        let claimed = Drop(id: "done", name: "Claimed", requiredMinutes: 30, isClaimed: true)
+        var timed = Drop(id: "timed", name: "Watch", requiredMinutes: 60)
+        func summary(_ drops: [Drop]) throws -> WebCampaignSummary {
+            try XCTUnwrap(NavigationModel.webCampaignSummary(from: makeCampaign(
+                id: "arc", gameName: "ARC Raiders", isAccountConnected: true, drops: drops
+            ), includesBadgeAndEmoteCampaigns: true))
+        }
+
+        XCTAssertEqual(try summary([claimed, paid, timed]).earnableDropIDs, ["timed"])
+        XCTAssertTrue(try summary([claimed, paid]).requiresSubscription)
         let untimed = Drop(id: "untimed", name: "Bonus", requiredMinutes: 0)
-        XCTAssertEqual(summary([claimed, untimed]).earnableDropIDs, [])
+        XCTAssertEqual(try summary([claimed, untimed]).earnableDropIDs, [])
         timed.progress = Progress(dropId: timed.id, campaignId: "arc", currentMinutes: 60, requiredMinutes: 60)
-        let finished = summary([claimed, paid, timed])
+        let finished = try summary([claimed, paid, timed])
         XCTAssertEqual(finished.earnableDropIDs, [])
         XCTAssertTrue(finished.requiresSubscription)
         XCTAssertEqual(finished.subscriptionRequiredDropCount, 1)
         XCTAssertEqual(finished.claimedDrops, 1)
-        XCTAssertEqual(summary([timed]).earnableDropIDs, [])
-        XCTAssertFalse(summary([timed]).requiresSubscription)
+        XCTAssertEqual(try summary([timed]).earnableDropIDs, [])
+        XCTAssertFalse(try summary([timed]).requiresSubscription)
     }
 
     func testWebRewardProjectionUsesIsolatedPersistedAccountSnapshots() async throws {
@@ -1406,8 +1452,8 @@ final class MinerActivitySnapshotTests: XCTestCase {
         XCTAssertTrue(NavigationProjectionStateProvider.completedCampaignProjections(
             a, excludedGames: [], limit: 0).isEmpty)
 
-        let summaryA = NavigationModel.webCampaignSummary(from: first)
-        let summaryB = NavigationModel.webCampaignSummary(from: second)
+        let summaryA = try XCTUnwrap(NavigationModel.webCampaignSummary(from: first, includesBadgeAndEmoteCampaigns: true))
+        let summaryB = try XCTUnwrap(NavigationModel.webCampaignSummary(from: second, includesBadgeAndEmoteCampaigns: true))
         XCTAssertEqual(summaryA.rewards?.map(\.isClaimed), [true, false, false])
         XCTAssertEqual(summaryB.rewards?.map(\.isClaimed), [false, true, false])
         XCTAssertEqual(summaryA.rewards?.map(\.id), ["reward-1", "reward-2", "reward-3"])

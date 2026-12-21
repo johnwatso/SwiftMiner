@@ -546,6 +546,12 @@ struct MiningSettingsView: View {
                     }
                 SettingsSecondaryText("Allows Twitch IRL-category campaigns to be treated as special earn-anywhere drops. Turn this off to skip IRL campaigns.")
 
+                Toggle("Mine badge and emote campaigns", isOn: $settings.enableBadgesEmotes)
+                    .onChange(of: settings.enableBadgesEmotes) { _, _ in
+                        Task { await refreshMiningPreferences() }
+                    }
+                SettingsSecondaryText("Include campaigns that only offer Twitch badges or emotes. This applies to all miners.")
+
                 Toggle("Prioritise followed streamers", isOn: $settings.prioritiseFollowedStreamers)
                     .onChange(of: settings.prioritiseFollowedStreamers) { _, newValue in
                         Task { await navigation.minerManager.updateFollowedStreamerPriority(enabled: newValue) }

@@ -329,9 +329,18 @@ extension NavigationModel {
         Settings.shared.priorityGames(forAccountId: miner.accountId)
     }
 
-    static func webCampaignSummary(from campaign: Campaign) -> WebCampaignSummary {
+    static func webCampaignSummary(
+        from campaign: Campaign,
+        includesBadgeAndEmoteCampaigns: Bool
+    ) -> WebCampaignSummary? {
         let subscriptionRequiredDrops = campaign.subscriptionRequiredDrops
-        let earnable = campaign.canAttemptMining ? campaign.earnableDrops.filter { $0.requiredMinutes > 0 } : []
+        // Match the engine's campaign-wide preference. Keep paid rewards visible
+        // in Subscription required even when this miner skips the watch rewards.
+        let skipped = !includesBadgeAndEmoteCampaigns && campaign.hasOnlyBadgesOrEmotes
+        guard !skipped || !subscriptionRequiredDrops.isEmpty else { return nil }
+        let earnable = !skipped && campaign.canAttemptMining
+            ? campaign.earnableDrops.filter { $0.requiredMinutes > 0 }
+            : []
         return WebCampaignSummary(
             campaignId: campaign.id,
             campaignName: campaign.name,

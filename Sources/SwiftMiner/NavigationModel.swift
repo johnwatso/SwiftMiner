@@ -361,7 +361,8 @@ public final class NavigationModel {
                 guard let miner = self.minerForAccount(accountId) else { return [] }
                 let now = Date()
                 let priorityKeys = Set(self.priorityGames(for: miner).map(Self.normalizedGameKey).filter { !$0.isEmpty })
-                return miner.allCampaigns
+                let includeBadges = Settings.shared.enableBadgesEmotes
+                let summaries = miner.allCampaigns
                     .filter { campaign in
                         guard campaign.endDate > now,
                               campaign.status != .disabled,
@@ -379,10 +380,14 @@ public final class NavigationModel {
                         if lhs.isTimeActive != rhs.isTimeActive { return lhs.isTimeActive }
                         return lhs.endDate < rhs.endDate
                     }
-                    .prefix(12)
-                    .map { campaign in
-                        Self.webCampaignSummary(from: campaign)
+                    .lazy
+                    .compactMap { campaign in
+                        Self.webCampaignSummary(
+                            from: campaign,
+                            includesBadgeAndEmoteCampaigns: includeBadges
+                        )
                     }
+                return Array(summaries.prefix(12))
             }
         }
         let router = HTTPRouter()
