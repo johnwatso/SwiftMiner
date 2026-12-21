@@ -438,6 +438,8 @@ public final class MinerManager {
     public private(set) var accountLoadState: AccountLoadState = .pending
     private var accountLoadTask: Task<Void, Never>?
     private var startBatchID = UUID()
+    /// A live preference refresh supersedes the options of pending starts without cancelling them.
+    private var miningPreferencesID = UUID()
     private var staggerDelay: Task<Void, Error>?
 
     /// Track notification preference
@@ -616,6 +618,7 @@ public final class MinerManager {
         prioritiseFollowedStreamers: Bool,
         failoverStreamers: [GameFailoverStreamer]
     ) async {
+        miningPreferencesID = UUID()
         self.currentExcludedGames = excludedGames
         self.currentStrategy = strategy
         self.currentEnableBadgesEmotes = enableBadgesEmotes
@@ -625,27 +628,38 @@ public final class MinerManager {
         self.failoverStreamers = failoverStreamers
         self.currentFailoverStreamers = failoverStreamers
 
+        // Publish all accounts before the first suspension. A staggered start can
+        // resume while we are still delivering the new settings to an earlier worker.
         for miner in miners {
-            let priorityGames = priorityGamesForMiner(miner)
-            updateMinerStatus(minerId: miner.id, priorityGames: priorityGames)
-            let effectiveExcludedGames = excludedGamesForMiner?(miner) ?? excludedGames
-            currentExcludedGamesByAccount[miner.accountId] = effectiveExcludedGames
+            currentExcludedGamesByAccount[miner.accountId] = excludedGamesForMiner?(miner) ?? excludedGames
+            updateMinerStatus(minerId: miner.id, priorityGames: priorityGamesForMiner(miner))
+        }
+        for miner in miners {
             guard let engine = engines[miner.id] else { continue }
-            let ignoredGames = Array(ignoredAccountLinkWarnings[miner.accountId] ?? [])
-            await engine.updateMiningPreferences(
-                priorityGames: priorityGames,
-                excludedGames: effectiveExcludedGames,
-                enableBadgesEmotes: enableBadgesEmotes,
-                showClaimNotifications: showClaimNotifications,
-                avoidDuplicateStreams: avoidDuplicateStreams,
-                prioritiseFollowedStreamers: prioritiseFollowedStreamers,
-                failoverStreamers: failoverStreamers,
-                ignoredAccountLinkWarningGames: ignoredGames
-            )
-            await engine.updateMiningStrategy(strategy)
+            await applyCurrentPreferences(to: engine, minerId: miner.id)
             if miner.isRunning {
                 await engine.forceRefresh()
             }
+        }
+    }
+
+    private func applyCurrentPreferences(to engine: MinerEngine, minerId: String) async {
+        // The engine itself can suspend while applying a snapshot. If a refresh
+        // raced that write, finish on the latest snapshot before starting work.
+        while let miner = getMiner(id: minerId), engines[minerId] === engine {
+            let revision = miningPreferencesID
+            await engine.updateMiningPreferences(
+                priorityGames: miner.priorityGames,
+                excludedGames: currentExcludedGamesByAccount[miner.accountId] ?? currentExcludedGames,
+                enableBadgesEmotes: currentEnableBadgesEmotes,
+                showClaimNotifications: showClaimNotifications,
+                avoidDuplicateStreams: avoidDuplicateStreams,
+                prioritiseFollowedStreamers: prioritiseFollowedStreamers,
+                failoverStreamers: currentFailoverStreamers,
+                ignoredAccountLinkWarningGames: Array(ignoredAccountLinkWarnings[miner.accountId] ?? [])
+            )
+            await engine.updateMiningStrategy(currentStrategy)
+            if revision == miningPreferencesID { return }
         }
     }
 
@@ -763,7 +777,8 @@ public final class MinerManager {
         excludedGamesForMiner: ((ManagedMiner) -> [String])? = nil
     ) async {
         let batch = autoStart ? beginStartBatch() : nil
-        await updateIgnoredAccountLinkWarnings(ignoredWarnings)
+        let revision = UUID()
+        miningPreferencesID = revision
         self.currentExcludedGames = excludedGames
         self.currentStrategy = strategy
         self.currentEnableBadgesEmotes = enableBadgesEmotes
@@ -773,19 +788,15 @@ public final class MinerManager {
         self.failoverStreamers = failoverStreamers
         self.currentFailoverStreamers = failoverStreamers
         startAntiStallMonitorIfNeeded()
+        await updateIgnoredAccountLinkWarnings(ignoredWarnings)
         await setup()
         guard let batch, accountLoadState == .ready else { return }
         await runStartBatch(batch, staggered: false) { miner in
-            try await startMiner(
+            try await startWorker(
                 minerId: miner.id,
+                preferencesID: revision,
                 priorityGames: priorityGamesForMiner?(miner) ?? priorityGames,
-                excludedGames: excludedGamesForMiner?(miner) ?? excludedGames,
-                strategy: strategy,
-                enableBadgesEmotes: enableBadgesEmotes,
-                avoidDuplicateStreams: avoidDuplicateStreams,
-                antiStallRecoveryEnabled: antiStallRecoveryEnabled,
-                prioritiseFollowedStreamers: prioritiseFollowedStreamers,
-                failoverStreamers: failoverStreamers
+                excludedGames: excludedGamesForMiner?(miner) ?? excludedGames
             )
         }
     }
@@ -1345,6 +1356,27 @@ public final class MinerManager {
 
     /// Start a specific miner
     public func startMiner(minerId: String, priorityGames: [String], excludedGames: [String], strategy: MiningStrategy, enableBadgesEmotes: Bool = false, showClaimNotifications: Bool = false, avoidDuplicateStreams: Bool = true, antiStallRecoveryEnabled: Bool = true, prioritiseFollowedStreamers: Bool = false, failoverStreamers: [GameFailoverStreamer] = []) async throws {
+        try await startWorker(
+            minerId: minerId, preferencesID: miningPreferencesID,
+            priorityGames: priorityGames, excludedGames: excludedGames
+        ) {
+            self.currentExcludedGames = excludedGames
+            self.currentStrategy = strategy
+            self.currentEnableBadgesEmotes = enableBadgesEmotes
+            self.showClaimNotifications = showClaimNotifications
+            self.avoidDuplicateStreams = avoidDuplicateStreams
+            self.antiStallRecoveryEnabled = antiStallRecoveryEnabled
+            self.prioritiseFollowedStreamers = prioritiseFollowedStreamers
+            self.failoverStreamers = failoverStreamers
+            self.currentFailoverStreamers = failoverStreamers
+            startAntiStallMonitorIfNeeded()
+        }
+    }
+
+    private func startWorker(
+        minerId: String, preferencesID: UUID, priorityGames: [String], excludedGames: [String],
+        configure: () -> Void = {}
+    ) async throws {
         guard !isRemovingAccount(minerId: minerId), let engine = engines[minerId],
               let miner = getMiner(id: minerId) else {
             throw TwitchMinerError.sessionNotStarted
@@ -1370,12 +1402,18 @@ public final class MinerManager {
         }
 
         try checkAttempt()
+        let useStartOptions = preferencesID == miningPreferencesID
+        if useStartOptions { configure() }
+        // An account loaded after a refresh has no cached preferences yet.
+        let needsGames = useStartOptions || currentExcludedGamesByAccount[miner.accountId] == nil
+        if needsGames { currentExcludedGamesByAccount[miner.accountId] = excludedGames }
+
         // Surface startup immediately. Engine setup is normally brief, but the UI must
         // never describe a miner waiting here as idle or up to date.
         updateMinerStatus(
             minerId: minerId,
             status: .authenticating,
-            priorityGames: priorityGames,
+            priorityGames: needsGames ? priorityGames : nil,
             needsAuth: false
         )
 
@@ -1388,36 +1426,14 @@ public final class MinerManager {
         }
 
         try checkAttempt()
-        // Update notification preference if provided
-        self.currentExcludedGames = excludedGames
-        self.currentExcludedGamesByAccount[miner.accountId] = excludedGames
-        self.currentStrategy = strategy
-        self.currentEnableBadgesEmotes = enableBadgesEmotes
-        self.showClaimNotifications = showClaimNotifications
-        self.avoidDuplicateStreams = avoidDuplicateStreams
-        self.antiStallRecoveryEnabled = antiStallRecoveryEnabled
-        self.prioritiseFollowedStreamers = prioritiseFollowedStreamers
-        self.failoverStreamers = failoverStreamers
-        self.currentFailoverStreamers = failoverStreamers
-        startAntiStallMonitorIfNeeded()
         let workerTaskID = UUID().uuidString
         await supervisor.recordWorkerStart(minerId: minerId, taskID: workerTaskID)
         await applySupervisorSnapshot(for: minerId)
 
-        // Update mining preferences
-        let ignoredGames = Array(ignoredAccountLinkWarnings[miner.accountId] ?? [])
-        await engine.updateMiningPreferences(
-            priorityGames: priorityGames,
-            excludedGames: excludedGames,
-            enableBadgesEmotes: enableBadgesEmotes,
-            showClaimNotifications: self.showClaimNotifications,
-            avoidDuplicateStreams: self.avoidDuplicateStreams,
-            prioritiseFollowedStreamers: self.prioritiseFollowedStreamers,
-            failoverStreamers: self.failoverStreamers,
-            ignoredAccountLinkWarningGames: ignoredGames
-        )
-        await engine.setStreamOverride(login: miner.streamOverrideLogin)
-        await engine.updateMiningStrategy(strategy)
+        try checkAttempt()
+        await applyCurrentPreferences(to: engine, minerId: minerId)
+        try checkAttempt()
+        await engine.setStreamOverride(login: getMiner(id: minerId)?.streamOverrideLogin)
 
         // Update status and sync priority games
         await dataCoordinator.updateAccountNeedsAuth(accountId: miner.accountId, needsAuth: false)
@@ -1475,10 +1491,8 @@ public final class MinerManager {
         excludedGamesForMiner: ((ManagedMiner) -> [String])? = nil
     ) async {
         let batch = beginStartBatch()
-        if restart {
-            await stopActiveWorkers()
-            guard batch == startBatchID, !Task.isCancelled else { return }
-        }
+        let revision = UUID()
+        miningPreferencesID = revision
         self.currentExcludedGames = excludedGames
         self.currentStrategy = strategy
         self.currentEnableBadgesEmotes = enableBadgesEmotes
@@ -1489,22 +1503,20 @@ public final class MinerManager {
         self.failoverStreamers = failoverStreamers
         self.currentFailoverStreamers = failoverStreamers
         startAntiStallMonitorIfNeeded()
+        if restart {
+            await stopActiveWorkers()
+            guard batch == startBatchID, !Task.isCancelled else { return }
+        }
         await runStartBatch(batch, staggered: !restart) { miner in
-            try await startMiner(
+            try await startWorker(
                 minerId: miner.id,
+                preferencesID: revision,
                 priorityGames: priorityGamesForMiner?(miner) ?? priorityGames,
-                excludedGames: excludedGamesForMiner?(miner) ?? excludedGames,
-                strategy: strategy,
-                enableBadgesEmotes: enableBadgesEmotes,
-                showClaimNotifications: showClaimNotifications,
-                avoidDuplicateStreams: avoidDuplicateStreams,
-                antiStallRecoveryEnabled: antiStallRecoveryEnabled,
-                prioritiseFollowedStreamers: prioritiseFollowedStreamers,
-                failoverStreamers: failoverStreamers
+                excludedGames: excludedGamesForMiner?(miner) ?? excludedGames
             )
         }
     }
-    
+
     /// An individual worker's attempt ID cannot cancel workers that have yet to start.
     @discardableResult
     private func beginStartBatch() -> UUID {

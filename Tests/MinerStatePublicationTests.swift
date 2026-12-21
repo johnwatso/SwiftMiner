@@ -251,6 +251,48 @@ final class MinerAccountLifecycleTests: XCTestCase {
         XCTAssertEqual(reads, 1)
     }
 
+    func testAuditImportDuringOverviewRestart() async throws {
+        let store = TestTokenStore()
+        let manager = MinerManager(clientId: "test", tokenStore: store)
+        await manager.setup()
+        let ids = ["first", "second"]
+        manager.miners = ids.map { .init(id: $0, accountId: $0, username: $0) }
+        for id in ids { manager.engines[id] = MinerEngine(clientId: "test", tokenStore: store) }
+        let settings = Settings.shared
+        settings.resetToDefaults()
+        let navigation = NavigationModel(clientId: "test", minerManager: manager)
+        defer { navigation.stopBackgroundWork(); settings.resetToDefaults() }
+        settings.antiStallRecoveryEnabled = false
+        settings.showClaimNotifications = false
+        settings.enableBadgesEmotes = true
+        let backup = try settings.exportBackupData()
+        settings.enableBadgesEmotes = false
+        let waiting = expectation(description: "First worker reading empty test store")
+        let (stream, signal) = AsyncStream<Void>.makeStream()
+        await store.onNextAccountRead {
+            waiting.fulfill()
+            for await _ in stream { break }
+        }
+        let batch = Task {
+            await manager.startAll(restart: true, priorityGames: [], excludedGames: [],
+                strategy: .mineAll, enableBadgesEmotes: false, antiStallRecoveryEnabled: false)
+        }
+        await fulfillment(of: [waiting], timeout: 3)
+        defer { signal.finish() }
+        try await navigation.importSettingsBackup(backup)
+        XCTAssertTrue(manager.currentEnableBadgesEmotes)
+        let second = try XCTUnwrap(manager.engines["second"])
+        let before = await second.enableBadgesEmotes
+        XCTAssertTrue(before)
+        signal.finish()
+        await batch.value
+        let after = await second.enableBadgesEmotes
+        XCTAssertTrue(settings.enableBadgesEmotes)
+        XCTAssertTrue(manager.currentEnableBadgesEmotes, "Manager reverted imported preference")
+        XCTAssertTrue(after, "Second worker reverted imported preference")
+        await manager.stopAll()
+    }
+
     func testStopAllCancelsPendingStartsInTheBatch() async throws {
         try await checkStopDuringFirstStart(launch: false)
     }
