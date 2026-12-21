@@ -41,7 +41,7 @@ MinerEngine
   -> DropsService
      -> InventoryService
   -> WatchSessionManager
-     -> SpadeBeaconService
+     -> HLS playlist and segment checks, with Spade fallback
      -> CommunityPointsService
   -> PubSubClient
   -> DropEventsService
@@ -57,7 +57,7 @@ Authentication uses Twitch device-code login through `TwitchAuthService`. The ap
 
 The default client ID is Twitch's Android app client ID, matching the behavior of TwitchDropsMiner. A custom client ID can still be supplied by the app configuration.
 
-Tokens are saved through the `TokenStore` protocol. `KeychainTokenStore` is the default app store and preserves the legacy encrypted local token format. `SQLiteTokenStore` is available for database-backed service flows.
+The app injects one `TokenStore` into the manager and engines. Release uses `KeychainAccountStore`. Debug retains the legacy encrypted file through `KeychainTokenStore`. Hosted tests use memory by default. The separate `SQLiteTokenStore` is a compatibility implementation and must not be used for production app credentials.
 
 When a token refresh succeeds, `TwitchAuthService` notifies the engine so `TwitchAPIClient` and `PubSubClient` can receive the fresh access token.
 
@@ -74,7 +74,7 @@ start
   -> select campaign by strategy and priority settings
   -> select an eligible live channel
   -> start WatchSessionManager
-  -> send Spade watch beacons
+  -> send HLS watch heartbeats
   -> update progress from inventory, GraphQL, and PubSub
   -> claim ready drops
   -> rescan or switch channel when the target is complete, blocked, offline, or stalled
@@ -86,7 +86,7 @@ The loop periodically refreshes campaigns, polls claimable inventory while activ
 
 `WatchSessionManager` owns the active `WatchSession` for an engine.
 
-Before starting a session, it validates the channel and fetches a playback access token. It then fetches the broadcast ID when available, starts a heartbeat loop, and sends Spade beacons at `SpadeBeaconService.watchInterval`.
+After validating the channel and obtaining playback access, the manager looks up the broadcast ID when available. The heartbeat reads the HLS media playlist and sends HEAD requests for segments without downloading the video. Spade is a compatibility fallback.
 
 The active session tracks:
 
@@ -145,4 +145,8 @@ Callbacks are set with methods such as `setStatusChangeHandler`, `setCampaignUpd
 
 `setDebugTraceEnabled(_:)` forwards detailed GraphQL, PubSub, Spade, and claim traces into the engine log callback.
 
-`setDebugBypassLinkRequirement(_:)` is a testing-only path that allows the engine to exercise the watch pipeline without normal account-link eligibility checks. It should not be used for normal mining.
+## Callback lifetime
+
+The manager owns the engine for each account. Callbacks capture the manager and engine weakly, then check the engine identity on the main actor. Removal drops the registration and clears the callbacks after stop. Normal stop and restart keep the wiring. A callback queued by a replaced engine cannot safely target its replacement just because their miner IDs match.
+
+A campaign with no drop definitions cannot trigger completion. Subsequent snapshots may report a complete campaign again so delivery can recover after a failed send. The DM service reserves in-flight sends and only records successful deliveries. The engine's internal event stream remains separate from these callbacks. Outbound callbacks can suspend independently and do not guarantee a total order.

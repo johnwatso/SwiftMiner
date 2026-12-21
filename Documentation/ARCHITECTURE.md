@@ -15,9 +15,9 @@ MinerApp
            -> TwitchAuthService
            -> TwitchAPIClient
            -> DropsService
-              -> CampaignDataService / InventoryService
+              -> CampaignService / InventoryService
            -> WatchSessionManager
-              -> SpadeBeaconService
+              -> HLS checks / Spade fallback
               -> CommunityPointsService
            -> PubSubClient / DropEventsService
            -> ClaimService
@@ -32,6 +32,8 @@ The SwiftUI app is centered around three long-lived objects:
 - `AppModel` coordinates user actions such as starting/stopping miners, refreshing progress, claiming drops, and applying settings.
 
 Settings are stored through `Settings.shared`. The Twitch client ID resolves from `TWITCH_CLIENT_ID` when present, then app settings where supported, then the built-in Twitch Android client ID used by the reference miner.
+
+The app delegate owns quit handling even when the main window has closed. It cancels background work and flushes buffered watch time before stopping services and miners, then drains health and campaign writes and flushes earnings again. AppKit gets one reply after completion or five seconds. The timeout bounds normal asynchronous waits and cannot rescue a blocked main thread.
 
 ## Multi-Account Mining
 
@@ -62,7 +64,10 @@ configures it.
   the Discord integration. The DM payload SwiftMiner sends and what SwiftBot renders from
   it are specified in [SwiftBotDMContract.md](SwiftBotDMContract.md).
 - `EventEmitterService` and `EventOutboxService` queue outbound events through the
-  SQLite outbox so a DM survives a restart or an offline SwiftBot.
+  SQLite outbox. Direct event DMs use session deduplication and depend on a later
+  event to retry a failed send. A recipient can retry once immediately. Consecutive
+  failures impose a 30-second delay that doubles up to five minutes. Success starts
+  the normal cooldown. There is no background retry queue for these DMs.
 - `AdminLinkingService` and `SwiftMinerPortalLink` link a mined Twitch account to a
   Discord identity and build the deep links that DMs point at.
 
@@ -71,7 +76,7 @@ configures it.
 
 ## Persistence
 
-SwiftMiner uses local application support storage under `~/Library/Application Support/SwiftMiner/`.
+The service database lives under `~/Library/Application Support/SwiftMiner/`. Campaign and inventory caches also use `~/Library/Application Support/com.swiftminer/`. Keep both locations when diagnosing a migration.
 
 - `SQLiteManager` stores app/service data such as linked admin metadata and event outbox records.
 - `TokenStore` abstracts account token persistence.
@@ -92,13 +97,21 @@ SwiftMiner uses local application support storage under `~/Library/Application S
 - Webhook delivery requires a successful SQLite claim. A per-attempt identifier protects the final write, while the event ID stays stable across retries.
 - `SQLiteTokenStore` exists for services that need token persistence through the local database.
 
+### Storage and access boundaries
+
+Each SQLite connection requests WAL, waits up to five seconds for contention and enables foreign keys before migration. Explicit write transactions use an immediate reservation. Historical orphan records are preserved. Creating a missing owner automatically could grant access. OAuth state is returned only after a single deletion completes successfully.
+
+Ordinary backups omit Keychain values, tokens, credential-bearing URLs and webhook endpoints. Restoring older data preserves settings absent from the file where possible. Paired services keep their endpoints and host access remains an explicit local choice. The inventory in `scripts/tests/test_settings_coverage.py` requires new keys to be classified.
+
+Signed Safari updates use a nonce file in the App Group, serialized with a separate advisory lock shared by the app and extension. A missing group fails closed. Ad hoc Debug builds retain the notification bridge. The content script permits only the operations for which it has a safe navigation route. Native validation has a broader list.
+
 ## Campaign Data
 
 Campaign data starts with Twitch GraphQL/API responses and is normalized into SwiftMinerCore models.
 
 - `TwitchAPIClient` performs GraphQL and Helix-style requests.
 - `DropsService` exposes campaign, inventory, progress, and aggregate progress operations.
-- `CampaignDataService` merges fresh campaign responses with inventory state for one account.
+- Mining uses `CampaignService`. The UI uses `CampaignDataService` for cache and refresh policy. Both use the API actor's indexed discovery merge and account-specific reconciliation. Forced mining refreshes propagate inventory failures. UI refreshes may preserve cached progress without advancing inventory freshness.
 - `AggregatedCampaignDataService` and `CampaignStore` support multi-account campaign aggregation.
 - `PrimaryStateResolver` and `MinerGameState` convert raw campaign/account state into UI-friendly activity states.
 
@@ -106,7 +119,7 @@ Campaign data starts with Twitch GraphQL/API responses and is normalized into Sw
 
 The engine loop repeatedly refreshes campaign state, chooses a mineable campaign, chooses an eligible live channel, and starts a watch session.
 
-Watch sessions are handled by `WatchSessionManager`. Before watching, it verifies playback access and fetches a broadcast ID where available. While watching, it sends Spade beacons on the same interval used by the reference miner and auto-claims available channel points through `CommunityPointsService`.
+Watch sessions are handled by `WatchSessionManager`. Before watching, it verifies playback access and fetches a broadcast ID where available. The primary heartbeat checks the HLS playlist and segments, with Spade as a fallback. `CommunityPointsService` handles automatic channel point claims.
 
 Drop progress is updated from Twitch inventory/GraphQL polling and PubSub events. Completed drops are passed to `ClaimService`, and the engine rescans campaigns when claiming changes the current mineable target.
 

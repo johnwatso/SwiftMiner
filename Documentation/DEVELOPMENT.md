@@ -39,30 +39,22 @@ Run the existing Xcode test target with:
 xcodebuild -project SwiftMiner.xcodeproj -scheme SwiftMiner -configuration Debug test
 ```
 
-### Release tests
+### Reproducible checks
 
-Run the hosted suite on an Apple silicon Mac from the project root. Use a dedicated
-Derived Data directory so test bundles stay separate from the app you distribute.
+Run from the repository root. Use Xcode 27 and XcodeGen 2.46.0 to reproduce the December 2026 baseline. Node runs the synthetic dashboard and Safari fixtures.
 
 ```sh
-xcodebuild -project SwiftMiner.xcodeproj -scheme SwiftMiner -configuration Release \
-  -destination 'platform=macOS,arch=arm64' -parallel-testing-enabled NO \
-  -derivedDataPath "$HOME/Library/Developer/Xcode/DerivedData/SwiftMiner-ReleaseTests" \
-  ONLY_ACTIVE_ARCH=YES ENABLE_TESTABILITY=YES DEAD_CODE_STRIPPING=NO \
-  ENABLE_HARDENED_RUNTIME=NO test
+python3 -m unittest discover -s scripts/tests
+scripts/validate_xcode.sh debug
+scripts/validate_xcode.sh release
+scripts/validate_xcode.sh release-tests
 ```
 
-Hosted tests keep dashboard passwords in memory. The Settings reset path clears
-the default dashboard user, so test reads, writes and deletes must all use that
-same isolated store. Keychain integration tests use per-test service names.
+See the [remediation register](TechnicalDebtRemediation.md) for the baseline, fixture results and remaining manual checks. The standalone SwiftMinerServiceTool links AsyncAlgorithms explicitly because its static Core library uses asynchronous timers. CI links the tool without starting a service.
 
-The hosted tests import internal APIs from the app and its static libraries.
-Keep testability enabled and preserve the symbols used only by the test bundle
-for this invocation. The local ad hoc test host and Sparkle use different signing
-identities, so the test command turns off hardened runtime for this isolated build.
-Keep all three overrides out of the distribution build. Build the standalone Release
-app with the normal project settings.
-The live Twitch check remains opt-in.
+The validation workflow checks regeneration on a clean checkout. The scripts use separate Derived Data and test homes under `SWIFTMINER_VALIDATION_DIR` or a temporary directory. Debug and Release XCTest use the existing hosted target with `NetworkGuardBootstrap`. Never set `SWIFTMINER_LIVE_TWITCH` in CI. Do not run fixtures against a real account.
+
+Release XCTest requires testability, retained symbols and an ad hoc host without hardened runtime. Loading all static library objects for that test build also makes optimized-away references such as the routing script available to the test bundle. Keep these overrides out of distribution builds.
 
 ### Swift 6.3/6.4 release compiler workaround
 
@@ -78,6 +70,8 @@ signed Release launches on a multi-account installation pass with the new toolch
 LLVM optimization being disabled can increase binary size and CPU cost; retain the
 workaround until the compiler upgrade is verified.
 
+Run `scripts/validate_xcode.sh optimizer` separately on toolchain changes. The scheduled and manual job clears only `SWIFTMINER_LLVM_WORKAROUND`, leaving dependency flags intact. This diagnostic intentionally fails on affected compilers. Xcode 27.0 (27A266a) returned zero for all four task keys in the December 2026 probe.
+
 ## Project Layout
 
 ```text
@@ -85,10 +79,12 @@ Sources/
   SwiftMiner/          macOS app, SwiftUI views, settings, and resources
   SwiftMinerCore/      mining engine, Twitch services, models, and persistence
   SwiftMinerService/   Discord integration and embedded Web UI server
+  SwiftMinerSafariExtension/  Safari native handler and browser resources
 Tests/                 Xcode unit and integration tests
 Tools/
   SparklePublisher/    release packaging and Sparkle publishing tool
 Website/               public website source and generated assets
+docs/                  ShipHook feeds and release-note input
 Documentation/         architecture, implementation notes, and release material
 SwiftMiner.icon/       source assets for the macOS application icon
 SwiftMiner.xcodeproj/  generated Xcode project
