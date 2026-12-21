@@ -23,7 +23,7 @@ Most pages are plain HTML, CSS, and JavaScript. After changing Tailwind classes,
 rebuild the generated stylesheet from the repository root:
 
 ```sh
-npx tailwindcss@3 -c Website/tailwind.config.js \
+npx tailwindcss@3.4.19 -c Website/tailwind.config.js \
   -i Website/styles/tailwind.src.css \
   -o Website/public/assets/css/tailwind.css --minify
 ```

@@ -3,13 +3,13 @@
  * This replaces the former in-browser `cdn.tailwindcss.com` runtime compiler.
  *
  * Rebuild the static stylesheet from the repository root:
- *   npx tailwindcss@3 -c Website/tailwind.config.js \
+ *   npx tailwindcss@3.4.19 -c Website/tailwind.config.js \
  *     -i Website/styles/tailwind.src.css \
  *     -o Website/public/assets/css/tailwind.css --minify
  */
 module.exports = {
   darkMode: 'class',
-  content: ['./Website/public/index.html', './Website/public/help/**/*.html'],
+  content: ['./Website/public/index.html', './Website/public/help/**/*.html', './Website/public/about/**/*.html'],
   theme: {
     extend: {
       colors: {
