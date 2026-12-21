@@ -5,7 +5,8 @@ extension WebDashboardAssets {
     let CSRF = null;
     let SESSION = null;
     let PROJ = null;          // last projection (user sessions)
-    let notificationSettings = new Map();
+    const notificationSettings = new Map();
+    const pendingNotificationSaves = new Map();
     let notificationModalOpen = false;
     // Account-link warnings per miner: { warnings, suppressed }, from the server.
     const LINK_WARNINGS = new Map();
@@ -1062,31 +1063,47 @@ extension WebDashboardAssets {
 
     function wireNotificationSettings(card, accountId) {
       renderSuppressedReminders();
-      if (!LINK_WARNINGS.has(String(accountId))) loadLinkWarnings(accountId);
+      const key = String(accountId);
+      if (!LINK_WARNINGS.has(key)) loadLinkWarnings(accountId);
       const save = card.querySelector('[data-notification-save]');
-      if (save) save.onclick = async () => {
-        if (save.getAttribute('aria-disabled') === 'true') return;
-        const form = card.querySelector('[data-notification-form]');
+      if (!save) return;
+      const form = card.querySelector('[data-notification-form]');
+      const switches = form.querySelectorAll('[data-notification-event]:not([disabled])');
+      const message = form.querySelector('[data-notification-message]');
+      function updateForm(events, status, busy = false) {
+        switches.forEach(input => {
+          input.checked = !!events[input.dataset.notificationEvent];
+          input.disabled = busy;
+        });
+        if (busy) save.setAttribute('aria-disabled', 'true');
+        else save.removeAttribute('aria-disabled');
+        message.textContent = status;
+      }
+
+      // Reopening replaces the controls. Route the pending result to this form.
+      const pending = pendingNotificationSaves.get(key);
+      if (pending) {
+        pending.updateForm = updateForm;
+        updateForm(pending.events, 'Saving…', true);
+      }
+      save.onclick = async () => {
+        if (pendingNotificationSaves.has(key)) return;
         const events = {};
-        const switches = form.querySelectorAll('[data-notification-event]:not([disabled])');
         switches.forEach(input => { events[input.dataset.notificationEvent] = input.checked; });
-        save.setAttribute('aria-disabled', 'true');
-        switches.forEach(input => input.disabled = true);
-        const message = form.querySelector('[data-notification-message]');
-        message.textContent = 'Saving…';
+        const request = { events, updateForm };
+        pendingNotificationSaves.set(key, request);
+        updateForm(events, 'Saving…', true);
         try {
           const r = await api('/me/miners/' + encodeURIComponent(accountId) + '/notifications', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ events }) });
           if (!r || !r.ok) { const error = r ? await r.json().catch(() => ({})) : {}; throw new Error(error.message || 'Could not save notification settings.'); }
           const updated = await r.json();
           if (!updated?.events) throw new Error('Could not confirm notification settings. Try again.');
-          notificationSettings.set(String(accountId), updated);
-          switches.forEach(input => input.checked = !!updated.events[input.dataset.notificationEvent]);
-          message.textContent = 'Saved.';
+          notificationSettings.set(key, updated);
+          request.updateForm(updated.events, 'Saved.');
         } catch (error) {
-          message.textContent = error.message || 'Could not save notification settings.';
+          request.updateForm(events, error.message || 'Could not save notification settings.');
         } finally {
-          switches.forEach(input => input.disabled = false);
-          save.removeAttribute('aria-disabled');
+          pendingNotificationSaves.delete(key);
         }
       };
     }

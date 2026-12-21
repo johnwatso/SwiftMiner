@@ -92,6 +92,85 @@ class DashboardAssetsTests(unittest.TestCase):
             }
         """)
 
+    def test_reopen_during_notification_save_preserves_first_edit(self):
+        app = dashboard()
+        wire = app[app.index("function wireNotificationSettings("):app.index("function campaignArtworkURL(")]
+        self.run_node(wire, """
+            const notificationSettings = new Map(['a', 'b'].map(id => [
+                id, {events: {campaignClaimed: true, campaignDetected: false, accountLinking: false}}
+            ]));
+            let resolveFirst;
+            const firstSave = new Promise(resolve => { resolveFirst = resolve; });
+            const writes = [];
+            const api = async (path, req) => {
+                const data = JSON.parse(req.body);
+                writes.push({path, events: data.events});
+                if (writes.length === 1) {
+                    await firstSave;
+                    // The server's confirmed preferences take precedence over the pending form.
+                    return {ok: true, json: async () => ({events: {...data.events, accountLinking: true}})};
+                }
+                if (writes.length === 4) throw new Error('Connection lost');
+                return {ok: true, json: async () => data};
+            };
+            const scope = {
+                api, notificationSettings, pendingNotificationSaves: new Map(),
+                LINK_WARNINGS: new Map([['a', []], ['b', []]]), renderSuppressedReminders() {}
+            };
+            vm.createContext(scope);
+            vm.runInContext(script, scope);
+            function open(id) {
+                const switches = Object.entries(notificationSettings.get(id).events).map(
+                    ([key, checked]) => ({dataset: {notificationEvent: key}, checked}));
+                const save = {
+                    setAttribute(key, value) { this[key] = value; },
+                    removeAttribute(key) { delete this[key]; }
+                };
+                const message = {};
+                const form = {querySelectorAll: () => switches, querySelector: () => message};
+                const card = {querySelector: sel => sel.includes('save') ? save : form};
+                scope.wireNotificationSettings(card, id);
+                return {switches, save, message};
+            }
+            const first = open('a');
+            first.switches[0].checked = false;
+            const saving = first.save.onclick();
+            const other = open('b');
+            await other.save.onclick();
+            assert.equal(writes[1].path, '/me/miners/b/notifications');
+            assert.equal(writes[1].events.campaignClaimed, true);
+
+            const reopened = open('a');
+            assert.equal(reopened.switches[0].checked, false);
+            assert.ok(reopened.switches.every(input => input.disabled));
+            assert.equal(reopened.save['aria-disabled'], 'true');
+            await reopened.save.onclick();
+            assert.equal(writes.length, 2);
+
+            resolveFirst();
+            await saving;
+            assert.equal(reopened.message.textContent, 'Saved.');
+            assert.ok(reopened.switches.every(input => !input.disabled));
+            assert.equal(reopened.save['aria-disabled'], undefined);
+            reopened.switches[1].checked = true;
+            await reopened.save.onclick();
+            assert.deepEqual(writes[2], {
+                path: '/me/miners/a/notifications',
+                events: {campaignClaimed: false, campaignDetected: true, accountLinking: true}
+            });
+
+            reopened.switches[0].checked = true;
+            const failing = reopened.save.onclick();
+            const retry = open('a');
+            await failing;
+            assert.equal(retry.message.textContent, 'Connection lost');
+            assert.equal(notificationSettings.get('a').events.campaignClaimed, false);
+            assert.equal(retry.switches[0].checked, true);
+            assert.ok(retry.switches.every(input => !input.disabled));
+            await retry.save.onclick();
+            assert.equal(notificationSettings.get('a').events.campaignClaimed, true);
+        """)
+
     def test_subscription_card_includes_deep_link_beyond_preview(self):
         app = dashboard()
         card = app[app.index("function subscriptionRequiredCard(p)"):app.index("function completedTitle(c)")]
