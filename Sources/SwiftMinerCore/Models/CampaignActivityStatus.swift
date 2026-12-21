@@ -59,10 +59,14 @@ extension Campaign {
             (miner.stateStore?.dropStates ?? []).map { ($0.dropId, $0) },
             uniquingKeysWith: DropState.preferred
         )
-        let allDropsComplete = !drops.isEmpty && drops.allSatisfy { drop in
+        // TV-only paid tiers are part of the displayed status, even when
+        // every watch tier is complete. Keep eligibility on the mining row.
+        let display = forDisplay
+        let allDropsComplete = !display.drops.isEmpty && display.drops.allSatisfy { drop in
             if drop.isClaimed { return true }
             guard let state = statesByDropId[drop.id] else { return false }
-            return state.isClaimed || state.isComplete
+            // Zero watch minutes cannot prove a subscription was purchased.
+            return state.isClaimed || (state.isComplete && (!drop.isSubscriptionRequired || state.requiredMinutes > 0))
         }
 
         if allDropsComplete {
@@ -78,7 +82,7 @@ extension Campaign {
         }
         
         // 3. Subscription-required drops without progress
-        if !subscriptionRequiredDrops.isEmpty && eligibleDrops.isEmpty {
+        if !display.subscriptionRequiredDrops.isEmpty && eligibleDrops.isEmpty {
             return .requiresSubscription
         }
 

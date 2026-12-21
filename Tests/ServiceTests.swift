@@ -2762,6 +2762,46 @@ final class LiveChannelCampaignMergeTests: XCTestCase {
     }
 
     @MainActor
+    func testAuditTVNativeSubscriptionReminder() async throws {
+        let client = tvClient()
+        var reward = channelCampaign.drops[0]
+        reward.benefitIds = ["paid"]
+        let paid = channelCampaign.withDrops([reward])
+        let inventory = inventoryCampaign.withDrops([]).withAccountConnected(true)
+        let inputs = await client.reconcileDiscoveredCampaigns(dashboard: [paid], discovered: [inventory])
+        let snapshot = InventorySnapshot(accountId: "tv", benefitIDs: [], progress: [], discoveredCampaigns: [inventory], lastUpdated: Date())
+        let rows = DropsService.mergeInventory(snapshot, into: inputs)
+        let miner = MinerManager.ManagedMiner(id: "m", accountId: "tv", username: "tester", status: .idle, allCampaigns: rows)
+        let row = try XCTUnwrap(rows.first)
+        XCTAssertTrue(row.isAccountConnected)
+        XCTAssertEqual(NavigationModel.webCampaignSummary(from: row, includesBadgeAndEmoteCampaigns: true)?.requiresSubscription, true)
+        XCTAssertEqual(row.forDisplay.activityStatus(for: miner), .requiresSubscription)
+        XCTAssertEqual(row.activityStatus(for: miner), .requiresSubscription)
+        let reminder = try XCTUnwrap(MinerAttention.subscriptionReminderCampaign(for: miner, settings: .shared))
+        XCTAssertEqual(reminder.id, row.id)
+        XCTAssertEqual(reminder.subscriptionRequiredDrops.map(\.name), ["warlord"])
+        XCTAssertTrue(row.drops.isEmpty)
+        XCTAssertFalse(row.canAttemptMining)
+
+        var watch = inventoryCampaign.drops[0]
+        XCTAssertEqual(row.withDrops([watch]).activityStatus(for: miner), .waitingForStream)
+        watch.isClaimed = true
+        XCTAssertEqual(row.withDrops([watch]).activityStatus(for: miner), .requiresSubscription)
+
+        let engine = MinerEngine(clientId: "test")
+        await engine.updatePriorityGames(["WARDOGS"])
+        await engine.warnForSubscriptionRequiredCampaigns(in: rows)
+        let warnings = await engine.subscriptionWarningKeys
+        XCTAssertEqual(Set(warnings.keys), ["wardogs|warlord"])
+
+        let claimed = InventorySnapshot(accountId: "tv", benefitIDs: ["paid"], progress: [], discoveredCampaigns: [inventory], lastUpdated: Date())
+        var finished = miner
+        finished.allCampaigns = DropsService.mergeInventory(claimed, into: inputs)
+        XCTAssertEqual(finished.allCampaigns.first?.activityStatus(for: finished), .completed)
+        XCTAssertNil(MinerAttention.subscriptionReminderCampaign(for: finished, settings: .shared))
+    }
+
+    @MainActor
     func testReviewTVWebRewardProjection() async throws {
         let client = tvClient()
         let inventory = inventoryCampaign.withAccountConnected(true)

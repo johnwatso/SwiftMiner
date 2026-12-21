@@ -683,7 +683,7 @@ struct MinersOverviewView: View {
                     campaignId: campaign.id,
                     gameName: campaign.game.name,
                     campaignName: campaign.name,
-                    dropNames: campaign.subscriptionRequiredDrops.map(\.name).sorted()
+                    dropNames: campaign.forDisplay.subscriptionRequiredDrops.map(\.name).sorted()
                 ),
                 isMuted: isMuted
             ))

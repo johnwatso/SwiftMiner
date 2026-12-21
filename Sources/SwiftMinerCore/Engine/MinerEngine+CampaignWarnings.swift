@@ -97,18 +97,13 @@ extension MinerEngine {
         let priorityMatcher = PriorityGameMatcher(priorityGames)
         guard !priorityMatcher.rules.isEmpty else { return }
 
-        let subscriptionCampaigns = campaigns.filter { campaign in
-            campaign.isTimeActive
-                && !campaign.isLikelyInternalTestCampaign
-                && priorityMatcher.matches(gameId: campaign.game.id, gameName: campaign.gameName)
-                && campaign.subscriptionRequiredDrops.contains(where: { !$0.isClaimed })
-        }
-
-        guard !subscriptionCampaigns.isEmpty else { return }
-
         let now = Date()
-        for campaign in subscriptionCampaigns {
-            let drops = campaign.subscriptionRequiredDrops.filter { !$0.isClaimed }
+        for campaign in campaigns {
+            guard campaign.isTimeActive,
+                  !campaign.isLikelyInternalTestCampaign,
+                  priorityMatcher.matches(gameId: campaign.game.id, gameName: campaign.gameName) else { continue }
+            let drops = campaign.forDisplay.subscriptionRequiredDrops
+            guard !drops.isEmpty else { continue }
             let key = ([campaign.id] + drops.map(\.id).sorted()).joined(separator: "|")
             if let lastWarnedAt = subscriptionWarningKeys[key],
                now.timeIntervalSince(lastWarnedAt) < Self.subscriptionWarningRepeatInterval {

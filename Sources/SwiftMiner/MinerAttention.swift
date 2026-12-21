@@ -179,7 +179,7 @@ enum MinerAttention {
                 for: miner.accountId,
                 campaignId: campaign.id
             )
-        }
+        }?.forDisplay
     }
 
     static func warningGameId(for campaign: Campaign) -> String {

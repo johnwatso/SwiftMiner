@@ -27,6 +27,7 @@ lifecycle API; the watch loop, channel selection, drop progress, claiming,
 campaign warnings, events, callbacks, and UI projections each live in their own
 `MinerEngine+*` file.
 
+- **4.57** · 2026-12-22 · `pending` — Show subscription requirements in miner status and reminders when only paid rewards remain. Keep them out of the watch queue.
 - **4.56** · 2026-12-21 · `7a702f2` — Release removed miners, ignore callbacks from replaced engines and wait for drop definitions before reporting a completed campaign. Report unreadable credentials separately so a storage error does not prompt a new sign-in.
 - **4.55** · 2026-12-15 · `4140af7` — Retry a rejected campaign scan as soon as the Host’s browser session renews. Keep the worker running and show the next attempt instead of reporting a stopped miner for five minutes.
 - **4.54** · 2026-12-15 · `0c8330c` — Keep shared reward tiers separate and verify interrupted claims against inventory. Recover quiet watches using fresh progress on the selected campaign. Skip offline streams, keep the current channel accurate during priority checks, and discover new Drops on an override.
