@@ -1,8 +1,8 @@
 import Foundation
 import SQLite3
 
-/// Implementation of TokenStore using a local SQLite database (Phase 1).
-/// Used by SwiftMinerService for persistent, multi-account storage.
+/// Legacy database-backed TokenStore. Production accounts use KeychainAccountStore.
+/// This implementation stores plaintext credentials and must not be used for new installs.
 public final class SQLiteTokenStore: TokenStore, Sendable {
     public let manager: SQLiteManager
     private let dateFormatter: DateFormatter
@@ -10,12 +10,26 @@ public final class SQLiteTokenStore: TokenStore, Sendable {
     public init(manager: SQLiteManager) {
         self.manager = manager
         self.dateFormatter = DateFormatter()
+        self.dateFormatter.locale = Locale(identifier: "en_US_POSIX")
+        self.dateFormatter.calendar = Calendar(identifier: .gregorian)
         self.dateFormatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
         self.dateFormatter.timeZone = TimeZone(secondsFromGMT: 0)
     }
 
     public func save(account: Account) async throws {
-        try await manager.execute { db in try self.write(account, to: db) }
+        try await manager.transaction { db in
+            try self.write(account, to: db)
+            // Existing users may have an old orphaned owner. Assignment must check
+            // the FK, but saving unrelated fields must not revalidate a stale link.
+            guard let owner = account.ownerDiscordId else { return }
+            let sql = "UPDATE twitch_accounts SET owner_discord_id = ?1 WHERE twitch_id = ?2 AND owner_discord_id IS NOT ?1;"
+            var stmt: OpaquePointer?
+            defer { sqlite3_finalize(stmt) }
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK,
+                  sqlite3_bind_text(stmt, 1, owner, -1, SQLITE_TRANSIENT) == SQLITE_OK,
+                  sqlite3_bind_text(stmt, 2, account.id, -1, SQLITE_TRANSIENT) == SQLITE_OK,
+                  sqlite3_step(stmt) == SQLITE_DONE else { throw self.dbError(db) }
+        }
     }
 
     public func persistSignIn(_ login: Account, requiringExisting: Bool) async throws -> Account {
@@ -40,7 +54,6 @@ public final class SQLiteTokenStore: TokenStore, Sendable {
             token_expiry=excluded.token_expiry,
             scopes=excluded.scopes,
             auth_context_json=excluded.auth_context_json,
-            owner_discord_id=COALESCE(excluded.owner_discord_id, owner_discord_id),
             link_state=CASE
                 WHEN excluded.owner_discord_id IS NOT NULL THEN 'linked'
                 ELSE link_state
@@ -78,7 +91,7 @@ public final class SQLiteTokenStore: TokenStore, Sendable {
         return try await manager.query { db in
             let sql = "SELECT twitch_id, username, nickname, access_token, refresh_token, token_expiry, scopes, owner_discord_id, is_operator, auth_context_json FROM twitch_accounts;"
             var statement: OpaquePointer?
-            guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else {
+            guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK, let statement else {
                 throw self.dbError(db)
             }
             defer { sqlite3_finalize(statement) }
@@ -86,7 +99,7 @@ public final class SQLiteTokenStore: TokenStore, Sendable {
             var results: [Account] = []
             var step = sqlite3_step(statement)
             while step == SQLITE_ROW {
-                results.append(try self.parseAccount(statement!))
+                results.append(try self.parseAccount(statement))
                 step = sqlite3_step(statement)
             }
             guard step == SQLITE_DONE else { throw self.dbError(db) }
@@ -202,17 +215,17 @@ public final class SQLiteTokenStore: TokenStore, Sendable {
     }
 
     private func parseAccount(_ statement: OpaquePointer) throws -> Account {
-        let id = String(cString: sqlite3_column_text(statement, 0))
-        let username = String(cString: sqlite3_column_text(statement, 1))
-        let nickname = sqlite3_column_text(statement, 2).map { String(cString: $0) }
-        let accessToken = String(cString: sqlite3_column_text(statement, 3))
-        let refreshToken = sqlite3_column_text(statement, 4).map { String(cString: $0) }
-        let expiryStr = String(cString: sqlite3_column_text(statement, 5))
-        let scopesStr = sqlite3_column_text(statement, 6).map { String(cString: $0) } ?? ""
-        let ownerDiscordId = sqlite3_column_text(statement, 7).map { String(cString: $0) }
+        let id = try SQLiteColumn.text(statement, 0)
+        let username = try SQLiteColumn.text(statement, 1)
+        let nickname = try SQLiteColumn.optionalText(statement, 2)
+        let accessToken = try SQLiteColumn.text(statement, 3)
+        let refreshToken = try SQLiteColumn.optionalText(statement, 4)
+        let expiryStr = try SQLiteColumn.text(statement, 5)
+        let scopesStr = try SQLiteColumn.optionalText(statement, 6) ?? ""
+        let ownerDiscordId = try SQLiteColumn.optionalText(statement, 7)
         let isOperator = sqlite3_column_int(statement, 8) != 0
         let authenticationContext: TwitchAuthenticationContext?
-        if let rawContext = sqlite3_column_text(statement, 9).map({ String(cString: $0) }) {
+        if let rawContext = try SQLiteColumn.optionalText(statement, 9) {
             authenticationContext = try Self.decodeAuthenticationContext(rawContext)
         } else {
             authenticationContext = nil

@@ -352,8 +352,8 @@ public actor DiscordProjectionBuilder {
                 defer { sqlite3_finalize(stmt) }
                 sqlite3_bind_text(stmt, 1, discordUserId, -1, SQLITE_TRANSIENT_BUILDER)
                 guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
-                let twitchId = String(cString: sqlite3_column_text(stmt, 0))
-                let username = String(cString: sqlite3_column_text(stmt, 1))
+                let twitchId = try SQLiteColumn.text(stmt, 0)
+                let username = try SQLiteColumn.text(stmt, 1)
                 return (twitchId, username)
             }
             guard let record else { return nil }
@@ -388,7 +388,7 @@ public actor DiscordProjectionBuilder {
                 var issues: [DiscordUserProjection.Issue] = []
                 while sqlite3_step(stmt) == SQLITE_ROW {
                     let id = Int(sqlite3_column_int(stmt, 0))
-                    let type = String(cString: sqlite3_column_text(stmt, 1))
+                    let type = try SQLiteColumn.text(stmt, 1)
                     let message = sqlite3_column_text(stmt, 2).map { String(cString: $0) } ?? ""
                     let action = Self.actionForIssueType(type)
                     issues.append(DiscordUserProjection.Issue(

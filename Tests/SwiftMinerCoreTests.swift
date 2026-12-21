@@ -177,6 +177,7 @@ final class SwiftMinerCoreTests: XCTestCase {
             try? FileManager.default.removeItem(at: databaseURL)
         }
 
+        try await manager.execute("INSERT INTO miner_users (discord_id, status) VALUES ('123456789012345678', 'registered');")
         let store = SQLiteTokenStore(manager: manager)
         let account = Account(
             id: "twitch-1",

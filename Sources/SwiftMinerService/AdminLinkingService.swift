@@ -16,54 +16,7 @@ public actor SQLiteAdminLinkingService: AdminLinkingService {
     }
 
     public func getUnownedAccounts() async -> [Account] {
-        do {
-            return try await manager.query { db in
-                let sql = "SELECT twitch_id, username, owner_discord_id, access_token, refresh_token, token_expiry, scopes, auth_context_json FROM twitch_accounts WHERE owner_discord_id IS NULL;"
-                var statement: OpaquePointer?
-                guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else {
-                    return []
-                }
-                defer { sqlite3_finalize(statement) }
-
-                let dateFormatter = DateFormatter()
-                dateFormatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
-                dateFormatter.timeZone = TimeZone(secondsFromGMT: 0)
-
-                var accounts: [Account] = []
-                while sqlite3_step(statement) == SQLITE_ROW {
-                    let id = String(cString: sqlite3_column_text(statement, 0))
-                    let username = String(cString: sqlite3_column_text(statement, 1))
-                    let ownerId: String? = {
-                        if let ptr = sqlite3_column_text(statement, 2) {
-                            return String(cString: ptr)
-                        }
-                        return nil
-                    }()
-                    let accessToken = String(cString: sqlite3_column_text(statement, 3))
-                    let refreshToken = sqlite3_column_text(statement, 4).map { String(cString: $0) } ?? ""
-                    let expiryString = String(cString: sqlite3_column_text(statement, 5))
-                    let tokenExpiry = dateFormatter.date(from: expiryString) ?? Date()
-                    let scopesString = sqlite3_column_text(statement, 6).map { String(cString: $0) } ?? ""
-                    let scopes = scopesString.components(separatedBy: ",")
-                    let authenticationContext = try Self.decodeAuthenticationContext(statement, column: 7)
-
-                    accounts.append(Account(
-                        id: id,
-                        username: username,
-                        ownerDiscordId: ownerId,
-                        accessToken: accessToken,
-                        refreshToken: refreshToken,
-                        tokenExpiry: tokenExpiry,
-                        scopes: scopes,
-                        authenticationContext: authenticationContext
-                    ))
-                }
-                return accounts
-            }
-        } catch {
-            print("[SwiftMinerService] Could not list Twitch accounts: \(error.localizedDescription). Returning an empty list.")
-            return []
-        }
+        await accounts(owner: nil)
     }
 
     public func assignAccount(_ assignment: AdminAccountAssignment, policy: ReassignmentPolicy) async -> AdminLinkingResult {
@@ -74,7 +27,7 @@ public actor SQLiteAdminLinkingService: AdminLinkingService {
         }
 
         do {
-            return try await manager.transaction { db in
+            let result: AdminLinkingResult = try await manager.transaction { db in
                 if let username = assignment.activationUsername {
                     let insert = """
                     INSERT INTO twitch_accounts
@@ -99,17 +52,12 @@ public actor SQLiteAdminLinkingService: AdminLinkingService {
                 defer { sqlite3_finalize(statement) }
                 sqlite3_bind_text(statement, 1, assignment.twitchAccountId, -1, SQLITE_TRANSIENT)
 
-                guard sqlite3_step(statement) == SQLITE_ROW else {
-                    return .notFound
-                }
+                let step = sqlite3_step(statement)
+                if step == SQLITE_DONE { return .notFound }
+                guard step == SQLITE_ROW else { throw self.dbError(db) }
 
-                let currentOwner: String? = {
-                    if let ptr = sqlite3_column_text(statement, 0) {
-                        return String(cString: ptr)
-                    }
-                    return nil
-                }()
-                let twitchUsername = String(cString: sqlite3_column_text(statement, 1))
+                let currentOwner = try SQLiteColumn.optionalText(statement, 0)
+                let twitchUsername = try SQLiteColumn.text(statement, 1)
 
                 if assignment.activationUsername != nil, sqlite3_column_int(statement, 2) != 0 {
                     return .alreadyLinked(currentDiscordId: currentOwner ?? "operator")
@@ -224,6 +172,12 @@ public actor SQLiteAdminLinkingService: AdminLinkingService {
                     wasReassignment: wasReassignment
                 )
             }
+            // Wake delivery only after commit. A repeated assignment may wake
+            // an empty queue but cannot duplicate a row with the same key.
+            if case .linked = result {
+                NotificationCenter.default.post(name: EventOutboxService.eventEnqueued, object: manager)
+            }
+            return result
         } catch {
             return .internalError(error.localizedDescription)
         }
@@ -237,7 +191,7 @@ public actor SQLiteAdminLinkingService: AdminLinkingService {
         }
 
         do {
-            return try await manager.transaction { db in
+            let result: AdminUserRegistrationResult = try await manager.transaction { db in
                 // 1. Check if user already exists
                 let userCheckSql = "SELECT discord_id FROM miner_users WHERE discord_id = ?;"
                 var userStmt: OpaquePointer?
@@ -245,9 +199,9 @@ public actor SQLiteAdminLinkingService: AdminLinkingService {
                 defer { sqlite3_finalize(userStmt) }
                 sqlite3_bind_text(userStmt, 1, discordId, -1, SQLITE_TRANSIENT)
 
-                if sqlite3_step(userStmt) == SQLITE_ROW {
-                    return .alreadyRegistered(discordId: discordId)
-                }
+                let userStep = sqlite3_step(userStmt)
+                if userStep == SQLITE_ROW { return .alreadyRegistered(discordId: discordId) }
+                guard userStep == SQLITE_DONE else { throw self.dbError(db) }
 
                 // 2. Insert new user
                 let insertUserSql = "INSERT INTO miner_users (discord_id, status) VALUES (?, 'registered');"
@@ -295,6 +249,12 @@ public actor SQLiteAdminLinkingService: AdminLinkingService {
 
                 return .registered(discordId: discordId)
             }
+            // Wake delivery only after commit. A repeated assignment may wake
+            // an empty queue but cannot duplicate a row with the same key.
+            if case .registered = result {
+                NotificationCenter.default.post(name: EventOutboxService.eventEnqueued, object: manager)
+            }
+            return result
         } catch {
             return .internalError(error.localizedDescription)
         }
@@ -310,21 +270,20 @@ public actor SQLiteAdminLinkingService: AdminLinkingService {
                 """
                 var statement: OpaquePointer?
                 guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else {
-                    return []
+                    throw self.dbError(db)
                 }
                 defer { sqlite3_finalize(statement) }
 
-                let dateFormatter = DateFormatter()
-                dateFormatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
-                dateFormatter.timeZone = TimeZone(secondsFromGMT: 0)
+                let dateFormatter = Self.databaseDateFormatter()
 
                 var users: [MinerUser] = []
-                while sqlite3_step(statement) == SQLITE_ROW {
-                    let discordId = String(cString: sqlite3_column_text(statement, 0))
-                    let statusString = String(cString: sqlite3_column_text(statement, 1))
+                var result = sqlite3_step(statement)
+                while result == SQLITE_ROW {
+                    let discordId = try SQLiteColumn.text(statement, 0)
+                    let statusString = try SQLiteColumn.text(statement, 1)
                     let status = MinerUser.UserStatus(rawValue: statusString) ?? .registered
-                    let createdAtString = String(cString: sqlite3_column_text(statement, 2))
-                    let createdAt = dateFormatter.date(from: createdAtString) ?? Date()
+                    let createdAtString = try SQLiteColumn.optionalText(statement, 2)
+                    let createdAt = createdAtString.flatMap { dateFormatter.date(from: $0) } ?? Date()
 
                     users.append(MinerUser(
                         discordId: discordId,
@@ -335,7 +294,9 @@ public actor SQLiteAdminLinkingService: AdminLinkingService {
                             hasCompletedInitialDMFlow: sqlite3_column_int(statement, 4) != 0
                         )
                     ))
+                    result = sqlite3_step(statement)
                 }
+                guard result == SQLITE_DONE else { throw self.dbError(db) }
                 return users
             }
         } catch {
@@ -347,35 +308,39 @@ public actor SQLiteAdminLinkingService: AdminLinkingService {
     }
 
     public func getAccounts(for discordId: String) async -> [Account] {
+        await accounts(owner: discordId)
+    }
+
+    private func accounts(owner discordId: String?) async -> [Account] {
         do {
             return try await manager.query { db in
-                let sql = "SELECT twitch_id, username, owner_discord_id, access_token, refresh_token, token_expiry, scopes, auth_context_json FROM twitch_accounts WHERE owner_discord_id = ?;"
+                let sql = "SELECT twitch_id, username, owner_discord_id, access_token, refresh_token, token_expiry, scopes, auth_context_json FROM twitch_accounts WHERE owner_discord_id IS ?;"
                 var statement: OpaquePointer?
                 guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else {
-                    return []
+                    throw self.dbError(db)
                 }
                 defer { sqlite3_finalize(statement) }
-                sqlite3_bind_text(statement, 1, discordId, -1, SQLITE_TRANSIENT)
+                if let discordId {
+                    guard sqlite3_bind_text(statement, 1, discordId, -1, SQLITE_TRANSIENT) == SQLITE_OK else {
+                        throw self.dbError(db)
+                    }
+                } else {
+                    guard sqlite3_bind_null(statement, 1) == SQLITE_OK else { throw self.dbError(db) }
+                }
 
-                let dateFormatter = DateFormatter()
-                dateFormatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
-                dateFormatter.timeZone = TimeZone(secondsFromGMT: 0)
+                let dateFormatter = Self.databaseDateFormatter()
 
                 var accounts: [Account] = []
-                while sqlite3_step(statement) == SQLITE_ROW {
-                    let id = String(cString: sqlite3_column_text(statement, 0))
-                    let username = String(cString: sqlite3_column_text(statement, 1))
-                    let ownerId: String? = {
-                        if let ptr = sqlite3_column_text(statement, 2) {
-                            return String(cString: ptr)
-                        }
-                        return nil
-                    }()
-                    let accessToken = String(cString: sqlite3_column_text(statement, 3))
-                    let refreshToken = sqlite3_column_text(statement, 4).map { String(cString: $0) } ?? ""
-                    let expiryString = String(cString: sqlite3_column_text(statement, 5))
+                var result = sqlite3_step(statement)
+                while result == SQLITE_ROW {
+                    let id = try SQLiteColumn.text(statement, 0)
+                    let username = try SQLiteColumn.text(statement, 1)
+                    let ownerId = try SQLiteColumn.optionalText(statement, 2)
+                    let accessToken = try SQLiteColumn.text(statement, 3)
+                    let refreshToken = try SQLiteColumn.optionalText(statement, 4) ?? ""
+                    let expiryString = try SQLiteColumn.text(statement, 5)
                     let tokenExpiry = dateFormatter.date(from: expiryString) ?? Date()
-                    let scopesString = sqlite3_column_text(statement, 6).map { String(cString: $0) } ?? ""
+                    let scopesString = try SQLiteColumn.optionalText(statement, 6) ?? ""
                     let scopes = scopesString.components(separatedBy: ",")
                     let authenticationContext = try Self.decodeAuthenticationContext(statement, column: 7)
 
@@ -389,7 +354,9 @@ public actor SQLiteAdminLinkingService: AdminLinkingService {
                         scopes: scopes,
                         authenticationContext: authenticationContext
                     ))
+                    result = sqlite3_step(statement)
                 }
+                guard result == SQLITE_DONE else { throw self.dbError(db) }
                 return accounts
             }
         } catch {
@@ -460,10 +427,11 @@ public actor SQLiteAdminLinkingService: AdminLinkingService {
                 defer { sqlite3_finalize(stmt) }
                 sqlite3_bind_text(stmt, 1, twitchAccountId, -1, SQLITE_TRANSIENT)
 
-                guard sqlite3_step(stmt) == SQLITE_ROW else { return .notFound }
+                let step = sqlite3_step(stmt)
+                if step == SQLITE_DONE { return .notFound }
+                guard step == SQLITE_ROW else { throw self.dbError(db) }
 
-                guard let ownerPtr = sqlite3_column_text(stmt, 0) else { return .notLinked }
-                let previousOwner = String(cString: ownerPtr)
+                guard let previousOwner = try SQLiteColumn.optionalText(stmt, 0) else { return .notLinked }
 
                 // 2. Clear ownership
                 let updateSql = "UPDATE twitch_accounts SET owner_discord_id = NULL, link_state = 'unowned' WHERE twitch_id = ?;"
@@ -495,6 +463,15 @@ public actor SQLiteAdminLinkingService: AdminLinkingService {
         }
     }
 
+    private static func databaseDateFormatter() -> DateFormatter {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        return formatter
+    }
+
     nonisolated private func dbError(_ db: OpaquePointer?) -> Error {
         let message = sqlite3_errmsg(db).map { String(cString: $0) } ?? "Unknown SQLite error"
         return NSError(domain: "SQLiteAdminLinkingService", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
@@ -504,7 +481,7 @@ public actor SQLiteAdminLinkingService: AdminLinkingService {
         _ statement: OpaquePointer?,
         column: Int32
     ) throws -> TwitchAuthenticationContext? {
-        guard let value = sqlite3_column_text(statement, column).map({ String(cString: $0) }) else {
+        guard let value = try SQLiteColumn.optionalText(statement, column) else {
             return nil
         }
         do {

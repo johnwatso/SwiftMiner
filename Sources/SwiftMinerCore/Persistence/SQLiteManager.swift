@@ -1,10 +1,35 @@
 import Foundation
 import SQLite3
 
-/// Manages the local SQLite database for SwiftMinerService (Phase 1).
-/// Implements the 9-table schema from v1.3 spec.
+/// SQLite permits NULL in a TEXT PRIMARY KEY. A malformed identity must not
+/// become an empty string or be silently truncated at an embedded NUL byte.
+public enum SQLiteColumn {
+    public static func text(_ statement: OpaquePointer?, _ column: Int32) throws -> String {
+        guard let bytes = sqlite3_column_text(statement, column),
+              let value = String(bytes: UnsafeBufferPointer(start: bytes, count: Int(sqlite3_column_bytes(statement, column))),
+                                 encoding: .utf8),
+              !value.utf8.contains(0) else {
+            Logger.storage.error("Missing or invalid SQLite text at column \(column)")
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        return value
+    }
+
+    public static func optionalText(_ statement: OpaquePointer?, _ column: Int32) throws -> String? {
+        guard sqlite3_column_type(statement, column) != SQLITE_NULL else { return nil }
+        return try text(statement, column)
+    }
+}
+
+/// Serializes access to the app's local service database.
 public actor SQLiteManager {
-    private var db: OpaquePointer?
+    // Keep the raw handle actor-owned and close it even on implicit teardown.
+    private final class Connection {
+        var handle: OpaquePointer?
+        deinit { sqlite3_close_v2(handle) }
+    }
+    private var connection: Connection?
+    private var db: OpaquePointer? { connection?.handle }
     private let dbPath: URL
 
     public init(databaseURL: URL) {
@@ -12,39 +37,50 @@ public actor SQLiteManager {
     }
 
     public func open() throws {
+        guard connection == nil else { return }
         let dirURL = dbPath.deletingLastPathComponent()
-        try? FileManager.default.createDirectory(at: dirURL, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try FileManager.default.createDirectory(at: dirURL, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dirURL.path)
-        if sqlite3_open(dbPath.path, &db) != SQLITE_OK {
-            let error = String(cString: sqlite3_errmsg(db))
+        let opened = Connection()
+        guard sqlite3_open(dbPath.path, &opened.handle) == SQLITE_OK, let handle = opened.handle else {
+            let error = sqlite3_errmsg(opened.handle).map { String(cString: $0) } ?? "Unknown SQLite error"
             throw NSError(domain: "SQLiteManager", code: 1, userInfo: [NSLocalizedDescriptionKey: "Failed to open DB: \(error)"])
         }
-        restrictDatabaseFilePermissions()
+        connection = opened
         do {
+            try restrictDatabaseFilePermissions()
+            // Enable enforcement before the migration transaction. SQLite checks
+            // new references and does not discard old orphaned records or grant
+            // access by registering missing identities on upgrade.
+            guard sqlite3_busy_timeout(handle, 5_000) == SQLITE_OK else { throw SQLiteWebError.stepFailed }
+            try execute("PRAGMA foreign_keys = ON;")
+            guard try schemaContains("SELECT 1 FROM pragma_foreign_keys WHERE foreign_keys = 1;") else {
+                throw SQLiteWebError.stepFailed
+            }
+            try execute("PRAGMA journal_mode = WAL;")
             try execute("BEGIN IMMEDIATE;")
             try createSchema()
             try applyMigrations()
+            try restrictDatabaseFilePermissions()
             try execute("COMMIT;")
         } catch {
             try? execute("ROLLBACK;")
             close()
             throw error
         }
-        restrictDatabaseFilePermissions()
     }
 
-    private func restrictDatabaseFilePermissions() {
+    private func restrictDatabaseFilePermissions() throws {
         for suffix in ["", "-wal", "-shm"] {
             let path = dbPath.path + suffix
             if FileManager.default.fileExists(atPath: path) {
-                try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
+                try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
             }
         }
     }
 
     public func close() {
-        sqlite3_close(db)
-        db = nil
+        connection = nil
     }
 
     private func createSchema() throws {
@@ -195,6 +231,7 @@ public actor SQLiteManager {
     }
 
     public func execute(_ sql: String) throws {
+        guard let db else { throw SQLiteWebError.notOpen }
         var error: UnsafeMutablePointer<Int8>?
         if sqlite3_exec(db, sql, nil, nil, &error) != SQLITE_OK {
             let message = error.map { String(cString: $0) } ?? "Unknown error"
@@ -207,7 +244,7 @@ public actor SQLiteManager {
     public func transaction<T: Sendable>(_ block: @Sendable (OpaquePointer) throws -> T) async throws -> T {
         guard let db else { throw NSError(domain: "SQLiteManager", code: 3, userInfo: [NSLocalizedDescriptionKey: "DB not open"]) }
         
-        try execute("BEGIN TRANSACTION;")
+        try execute("BEGIN IMMEDIATE;")
         do {
             let result = try block(db)
             try execute("COMMIT;")
@@ -416,8 +453,9 @@ public actor SQLiteManager {
         // because routine cycle chatter is ~99.9% of the volume. Repair the
         // schema even when this migration is already recorded: an earlier build
         // could leave the migration marker behind without adding the column.
-        try ensureActivityLogCategorySchema()
-        if try !isMigrationApplied(13) {
+        let needsCategoryMigration = try !isMigrationApplied(13)
+        try ensureActivityLogCategorySchema(backfill: needsCategoryMigration)
+        if needsCategoryMigration {
             try execute("INSERT OR IGNORE INTO _schema_migrations (version) VALUES (13);")
         }
 
@@ -480,18 +518,21 @@ public actor SQLiteManager {
     /// Ensures audit entries can be identified before Activity Log retention runs.
     /// This is deliberately idempotent because databases created by an interrupted
     /// upgrade may have a migration record without the matching table column.
-    private func ensureActivityLogCategorySchema() throws {
-        if try !columnExists("category", in: "activity_log_entries") {
+    private func ensureActivityLogCategorySchema(backfill: Bool) throws {
+        let needsRepair = try !columnExists("category", in: "activity_log_entries")
+        if needsRepair {
             try execute("ALTER TABLE activity_log_entries ADD COLUMN category TEXT;")
         }
-        // Backfill the one category identifiable from the stored text alone, so
-        // existing audit rows are protected from the next prune.
-        try execute("""
-        UPDATE activity_log_entries
-        SET category = 'audit'
-        WHERE category IS NULL
-          AND (message LIKE '%[web-audit]%' OR raw_message LIKE '%[web-audit]%');
-        """)
+        if needsRepair || backfill {
+            // Backfill the one category identifiable from the stored text alone, so
+            // existing audit rows are protected from the next prune.
+            try execute("""
+            UPDATE activity_log_entries
+            SET category = 'audit'
+            WHERE category IS NULL
+              AND (message LIKE '%[web-audit]%' OR raw_message LIKE '%[web-audit]%');
+            """)
+        }
         try execute("""
         CREATE INDEX IF NOT EXISTS idx_activity_log_category_timestamp
             ON activity_log_entries(category, timestamp DESC);
@@ -559,9 +600,6 @@ public actor SQLiteManager {
         """)
     }
 
-    // Internal helper for raw pointer access (for TokenStore)
-    internal var dbPointer: OpaquePointer? { db }
-
     // MARK: - Web Dashboard Sessions
 
     /// Persist a new web session. Caller supplies cryptographically random `id`
@@ -589,7 +627,7 @@ public actor SQLiteManager {
 
     /// Fetch a non-expired session by id. Returns nil if absent or expired.
     public func fetchWebSession(id: String, now: Double) -> WebSessionRecord? {
-        guard let db else { return nil }
+        guard let db, !id.utf8.contains(0) else { return nil }
         let sql = "SELECT principal_type, principal_id, csrf_token, expires_at, local_credential_fingerprint FROM web_sessions WHERE id = ? AND expires_at > ?;"
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return nil }
@@ -597,11 +635,13 @@ public actor SQLiteManager {
         sqlite3_bind_text(stmt, 1, id, -1, SQLITE_TRANSIENT)
         sqlite3_bind_double(stmt, 2, now)
         guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
-        let principalType = String(cString: sqlite3_column_text(stmt, 0))
-        let principalId = String(cString: sqlite3_column_text(stmt, 1))
-        let csrf = String(cString: sqlite3_column_text(stmt, 2))
+        guard let principalType = try? SQLiteColumn.text(stmt, 0),
+              let principalId = try? SQLiteColumn.text(stmt, 1),
+              let csrf = try? SQLiteColumn.text(stmt, 2) else { return nil }
         let expiresAt = sqlite3_column_double(stmt, 3)
-        let fingerprint = sqlite3_column_text(stmt, 4).map { String(cString: $0) }
+        let fingerprint: String?
+        do { fingerprint = try SQLiteColumn.optionalText(stmt, 4) }
+        catch { return nil }
         return WebSessionRecord(id: id, principalType: principalType, principalId: principalId, csrfToken: csrf,
                                 expiresAt: expiresAt, localCredentialFingerprint: fingerprint)
     }
@@ -618,22 +658,30 @@ public actor SQLiteManager {
         guard sqlite3_step(stmt) == SQLITE_DONE else { throw SQLiteWebError.stepFailed }
     }
 
-    public func deleteWebSession(id: String) {
-        guard let db else { return }
+    private func deleteWebRecords(_ sql: String, bind: (OpaquePointer) -> Int32) {
+        guard let db else {
+            Logger.storage.error("Cannot delete web records from a closed database")
+            return
+        }
         var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, "DELETE FROM web_sessions WHERE id = ?;", -1, &stmt, nil) == SQLITE_OK else { return }
         defer { sqlite3_finalize(stmt) }
-        sqlite3_bind_text(stmt, 1, id, -1, SQLITE_TRANSIENT)
-        _ = sqlite3_step(stmt)
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt,
+              bind(stmt) == SQLITE_OK, sqlite3_step(stmt) == SQLITE_DONE else {
+            Logger.storage.error("Failed to delete web records (SQLite code \(sqlite3_errcode(db)))")
+            return
+        }
+    }
+
+    public func deleteWebSession(id: String) {
+        deleteWebRecords("DELETE FROM web_sessions WHERE id = ?;") {
+            sqlite3_bind_text($0, 1, id, -1, SQLITE_TRANSIENT)
+        }
     }
 
     public func purgeExpiredWebSessions(now: Double) {
-        guard let db else { return }
-        var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, "DELETE FROM web_sessions WHERE expires_at <= ?;", -1, &stmt, nil) == SQLITE_OK else { return }
-        defer { sqlite3_finalize(stmt) }
-        sqlite3_bind_double(stmt, 1, now)
-        _ = sqlite3_step(stmt)
+        deleteWebRecords("DELETE FROM web_sessions WHERE expires_at <= ?;") {
+            sqlite3_bind_double($0, 1, now)
+        }
     }
 
     /// Record a one-time OAuth `state` value (bound to the minting provider) for
@@ -656,33 +704,37 @@ public actor SQLiteManager {
     /// nil otherwise. Single-use by construction — a state can never be replayed,
     /// and the returned provider tells the single callback which flow to run.
     public func consumeOAuthState(_ state: String, now: Double) -> String? {
-        guard let db else { return nil }
-        var sel: OpaquePointer?
-        guard sqlite3_prepare_v2(db, "SELECT expires_at, provider FROM web_oauth_states WHERE state = ?;", -1, &sel, nil) == SQLITE_OK else { return nil }
-        sqlite3_bind_text(sel, 1, state, -1, SQLITE_TRANSIENT)
-        let found = sqlite3_step(sel) == SQLITE_ROW
-        let expiresAt = found ? sqlite3_column_double(sel, 0) : 0
-        let storedProvider = found ? (sqlite3_column_text(sel, 1).map { String(cString: $0) } ?? "") : ""
-        sqlite3_finalize(sel)
-
-        guard found else { return nil }
-        // Always delete on lookup so a state can never be replayed.
-        var del: OpaquePointer?
-        if sqlite3_prepare_v2(db, "DELETE FROM web_oauth_states WHERE state = ?;", -1, &del, nil) == SQLITE_OK {
-            sqlite3_bind_text(del, 1, state, -1, SQLITE_TRANSIENT)
-            _ = sqlite3_step(del)
+        // A caller-managed transaction could roll back an apparently successful
+        // consumption. Only return a provider after the implicit commit succeeds.
+        guard let db, sqlite3_get_autocommit(db) != 0, !state.utf8.contains(0) else { return nil }
+        let sql = "DELETE FROM web_oauth_states WHERE state = ? RETURNING expires_at, provider;"
+        var stmt: OpaquePointer?
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK,
+              sqlite3_bind_text(stmt, 1, state, -1, SQLITE_TRANSIENT) == SQLITE_OK else {
+            Logger.storage.error("Could not prepare OAuth state consumption")
+            return nil
         }
-        sqlite3_finalize(del)
-        return expiresAt > now ? storedProvider : nil
+        switch sqlite3_step(stmt) {
+        case SQLITE_ROW:
+            let expiresAt = sqlite3_column_double(stmt, 0)
+            let provider = try? SQLiteColumn.text(stmt, 1)
+            guard sqlite3_step(stmt) == SQLITE_DONE else {
+                Logger.storage.error("Failed to commit OAuth state consumption")
+                return nil
+            }
+            return expiresAt > now ? provider : nil
+        case SQLITE_DONE: return nil
+        default:
+            Logger.storage.error("Failed to consume OAuth state")
+            return nil
+        }
     }
 
     public func purgeExpiredOAuthStates(now: Double) {
-        guard let db else { return }
-        var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, "DELETE FROM web_oauth_states WHERE expires_at <= ?;", -1, &stmt, nil) == SQLITE_OK else { return }
-        defer { sqlite3_finalize(stmt) }
-        sqlite3_bind_double(stmt, 1, now)
-        _ = sqlite3_step(stmt)
+        deleteWebRecords("DELETE FROM web_oauth_states WHERE expires_at <= ?;") {
+            sqlite3_bind_double($0, 1, now)
+        }
     }
 
     /// Returns the Discord owner of a Twitch account, or nil if the account is
@@ -694,8 +746,7 @@ public actor SQLiteManager {
         defer { sqlite3_finalize(stmt) }
         sqlite3_bind_text(stmt, 1, twitchId, -1, SQLITE_TRANSIENT)
         guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
-        guard let c = sqlite3_column_text(stmt, 0) else { return nil }
-        return String(cString: c)
+        return try? SQLiteColumn.optionalText(stmt, 0)
     }
 
     /// Returns the first mined Twitch account owned by a Discord user, if any.
@@ -707,8 +758,7 @@ public actor SQLiteManager {
         defer { sqlite3_finalize(stmt) }
         sqlite3_bind_text(stmt, 1, discordId, -1, SQLITE_TRANSIENT)
         guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
-        guard let c = sqlite3_column_text(stmt, 0) else { return nil }
-        return String(cString: c)
+        return try? SQLiteColumn.optionalText(stmt, 0)
     }
 
     /// All mined Twitch account ids, for the operator (local) overview.
@@ -719,7 +769,7 @@ public actor SQLiteManager {
         defer { sqlite3_finalize(stmt) }
         var ids: [String] = []
         while sqlite3_step(stmt) == SQLITE_ROW {
-            if let c = sqlite3_column_text(stmt, 0) { ids.append(String(cString: c)) }
+            if let id = try? SQLiteColumn.text(stmt, 0) { ids.append(id) }
         }
         return ids
     }
@@ -735,9 +785,11 @@ public actor SQLiteManager {
         defer { sqlite3_finalize(stmt) }
         sqlite3_bind_text(stmt, 1, twitchId, -1, SQLITE_TRANSIENT)
         guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
-        let username = sqlite3_column_text(stmt, 0).map { String(cString: $0) } ?? ""
-        let owner = sqlite3_column_text(stmt, 1).map { String(cString: $0) }
-        return (username, owner)
+        do {
+            return try (SQLiteColumn.text(stmt, 0), SQLiteColumn.optionalText(stmt, 1))
+        } catch {
+            return nil
+        }
     }
 
     /// Identity of the account flagged as this host's operator.
@@ -759,10 +811,10 @@ public actor SQLiteManager {
                 guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return nil }
                 defer { sqlite3_finalize(stmt) }
                 guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
-                let twitchId = sqlite3_column_text(stmt, 0).map { String(cString: $0) } ?? ""
+                let twitchId = try SQLiteColumn.text(stmt, 0)
                 guard !twitchId.isEmpty else { return nil }
-                let username = sqlite3_column_text(stmt, 1).map { String(cString: $0) } ?? ""
-                let owner = sqlite3_column_text(stmt, 2).map { String(cString: $0) }
+                let username = try SQLiteColumn.text(stmt, 1)
+                let owner = try SQLiteColumn.optionalText(stmt, 2)
                 return OperatorAccount(twitchId: twitchId, username: username, ownerDiscordId: owner)
             }
         } catch {

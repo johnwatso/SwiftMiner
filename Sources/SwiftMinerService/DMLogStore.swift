@@ -23,6 +23,17 @@ public actor DMLogStore {
         self.manager = manager
     }
 
+    /// Never expose a partial query result as the full notification history.
+    private static func nextRow(_ stmt: OpaquePointer?) throws -> Bool {
+        switch sqlite3_step(stmt) {
+        case SQLITE_ROW: return true
+        case SQLITE_DONE: return false
+        default:
+            Logger.storage.error("Could not read the DM log")
+            throw CocoaError(.fileReadUnknown)
+        }
+    }
+
     public func record(discordUserId: String, request: SwiftBotDMRequest, at date: Date = Date()) async {
         let payloadJSON = (try? JSONEncoder().encode(request))
             .flatMap { String(data: $0, encoding: .utf8) }
@@ -33,7 +44,7 @@ public actor DMLogStore {
                 VALUES (?, ?, ?, ?, ?);
                 """
                 var stmt: OpaquePointer?
-                guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return }
+                guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw CocoaError(.fileWriteUnknown) }
                 defer { sqlite3_finalize(stmt) }
                 sqlite3_bind_text(stmt, 1, discordUserId, -1, SQLITE_TRANSIENT_DM_LOG)
                 sqlite3_bind_text(stmt, 2, request.messageType.rawValue, -1, SQLITE_TRANSIENT_DM_LOG)
@@ -44,10 +55,10 @@ public actor DMLogStore {
                     sqlite3_bind_null(stmt, 4)
                 }
                 sqlite3_bind_int(stmt, 5, request.debug ? 1 : 0)
-                _ = sqlite3_step(stmt)
+                guard sqlite3_step(stmt) == SQLITE_DONE else { throw CocoaError(.fileWriteUnknown) }
             }
         } catch {
-            // Best effort — do not block the send path.
+            Logger.storage.error("Could not record a delivered DM")
         }
     }
 
@@ -80,11 +91,11 @@ public actor DMLogStore {
                 guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return [] }
                 defer { sqlite3_finalize(stmt) }
                 sqlite3_bind_text(stmt, 1, discordUserId, -1, SQLITE_TRANSIENT_DM_LOG)
-                sqlite3_bind_int(stmt, 2, Int32(limit))
+                sqlite3_bind_int64(stmt, 2, Int64(limit))
 
                 var entries: [Entry] = []
-                while sqlite3_step(stmt) == SQLITE_ROW {
-                    let type = String(cString: sqlite3_column_text(stmt, 0))
+                while try Self.nextRow(stmt) {
+                    let type = try SQLiteColumn.text(stmt, 0)
                     let ts = sqlite3_column_double(stmt, 1)
                     let isDebug = sqlite3_column_int(stmt, 2) != 0
                     entries.append(Entry(
@@ -125,8 +136,8 @@ public actor DMLogStore {
                     sqlite3_bind_text(stmt, Int32(idx + 1), id, -1, SQLITE_TRANSIENT_DM_LOG)
                 }
                 var result: [String: Summary] = [:]
-                while sqlite3_step(stmt) == SQLITE_ROW {
-                    let id = String(cString: sqlite3_column_text(stmt, 0))
+                while try Self.nextRow(stmt) {
+                    let id = try SQLiteColumn.text(stmt, 0)
                     let count = Int(sqlite3_column_int(stmt, 1))
                     let ts = sqlite3_column_double(stmt, 2)
                     result[id] = Summary(count: count, lastSentAt: ts > 0 ? Date(timeIntervalSince1970: ts) : nil)
@@ -167,10 +178,10 @@ public actor DMLogStore {
                 guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return [] }
                 defer { sqlite3_finalize(stmt) }
                 sqlite3_bind_text(stmt, 1, discordUserId, -1, SQLITE_TRANSIENT_DM_LOG)
-                sqlite3_bind_int(stmt, 2, Int32(limit))
+                sqlite3_bind_int64(stmt, 2, Int64(limit))
 
                 var entries: [PayloadEntry] = []
-                while sqlite3_step(stmt) == SQLITE_ROW {
+                while try Self.nextRow(stmt) {
                     let ts = sqlite3_column_double(stmt, 0)
                     guard let cString = sqlite3_column_text(stmt, 1) else { continue }
                     let json = String(cString: cString)
@@ -206,7 +217,7 @@ public actor DMLogStore {
                 guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return nil }
                 defer { sqlite3_finalize(stmt) }
                 sqlite3_bind_text(stmt, 1, discordUserId, -1, SQLITE_TRANSIENT_DM_LOG)
-                guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
+                guard try Self.nextRow(stmt) else { return nil }
                 guard let cString = sqlite3_column_text(stmt, 0) else { return nil }
                 let json = String(cString: cString)
                 guard let data = json.data(using: .utf8) else { return nil }
