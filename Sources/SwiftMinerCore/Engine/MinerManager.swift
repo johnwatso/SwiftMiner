@@ -484,7 +484,12 @@ public final class MinerManager {
     /// recorded and erase that current miner's health snapshot.
     var healthStorageTask: Task<Void, Never>?
     public let earningLedgerStore: EarningLedgerStore?
-    var initializedCampaignSnapshots: Set<String> = []
+    struct CampaignDetection {
+        let endDate: Date
+        let pending: Bool
+    }
+    /// Per miner, then campaign ID. Absence of a miner means its first snapshot is still due.
+    var campaignDetections: [String: [String: CampaignDetection]] = [:]
     /// When each miner was last seen watching, so elapsed watch time can be credited to the
     /// ledger without standing up another timer.
     var lastWatchSampleAt: [String: Date] = [:]
@@ -553,7 +558,9 @@ public final class MinerManager {
     public var onAuthRequiredEvent: (@Sendable (String) -> Void)?
     /// Fired when a campaign becomes fully completed. (minerId, campaign)
     public var onCampaignCompletedEvent: (@Sendable (String, Campaign) -> Void)?
-    /// Fired when a newly seen campaign appears after the initial snapshot. (minerId, campaign)
+    /// Newly discovered active campaign, independent of this account's link state.
+    public var onCampaignAnnouncementEvent: (@Sendable (Campaign) -> Void)?
+    /// New campaign with a confirmed account link and unclaimed rewards. (minerId, campaign)
     public var onCampaignDetectedEvent: (@Sendable (String, Campaign) -> Void)?
     /// Fired when a prioritised game is blocked due to missing account link. (minerId, gameName)
     public var onLinkWarningEvent: (@Sendable (String, String) -> Void)?
@@ -1074,7 +1081,7 @@ public final class MinerManager {
         // it, and `stop()` reports through those callbacks, so the order matters.
         let engine = engines.removeValue(forKey: minerId)
         engineSetupTasks.removeValue(forKey: minerId)?.cancel()
-        initializedCampaignSnapshots.remove(minerId)
+        campaignDetections.removeValue(forKey: minerId)
         lastWatchSampleAt.removeValue(forKey: minerId)
         channelReservations.removeValue(forKey: minerId)
         await engine?.clearCallbacks()

@@ -1,5 +1,6 @@
 import os
 import XCTest
+@testable import SwiftMiner
 @testable import SwiftMinerCore
 
 private extension MinerEngine {
@@ -662,6 +663,55 @@ final class MinerEngineLifecycleTests: XCTestCase {
         XCTAssertEqual(manager.miners[0].status, .watching)
         XCTAssertTrue(manager.miners[0].allCampaigns.isEmpty)
         XCTAssertEqual(completions.ids, [])
+    }
+
+    func testAuditDetectionAfterConnectionConfirmation() async throws {
+        let manager = MinerManager(clientId: "test", tokenStore: InMemoryTokenStore())
+        manager.miners = [.init(id: "miner", accountId: "account", username: "tester", status: .idle)]
+        let engine = MinerEngine(clientId: "test")
+        manager.engines["miner"] = engine
+        await manager.setupEngineCallbacks(engine: engine, minerId: "miner")
+        let announcements = CompletionRecorder()
+        let detections = OSAllocatedUnfairLock(initialState: [Campaign]())
+        manager.onCampaignAnnouncementEvent = { announcements.record($0.id) }
+        manager.onCampaignDetectedEvent = { _, row in detections.withLock { $0.append(row) } }
+        let callback = await engine.onCampaignUpdate
+        let update = try XCTUnwrap(callback)
+        func publish(_ rows: [Campaign]) async throws {
+            await engine.setCampaignsForTesting(rows)
+            update([])
+            try await waitUntil("campaign snapshot") { manager.miners[0].allCampaigns == rows }
+        }
+
+        let watch = Drop(id: "watch", name: "Watch", requiredMinutes: 30)
+        let initial = campaign("initial", drops: [watch])
+        let unknown = campaign("new", drops: [watch])
+        let linked = unknown.withAccountConnected(true)
+        let immediate = campaign("immediate", drops: [watch]).withAccountConnected(true)
+        try await publish([initial])
+        try await publish([initial.withAccountConnected(true), unknown, immediate])
+        XCTAssertEqual(announcements.ids, ["new", "immediate"])
+        XCTAssertEqual(detections.withLock { $0 }, [immediate])
+
+        // Partial polls can omit a campaign entirely or confirm the link before rewards load.
+        try await publish([immediate])
+        try await publish([initial, linked.withDrops([]), immediate])
+        XCTAssertEqual(detections.withLock { $0 }, [immediate])
+        try await publish([initial, linked, immediate])
+        XCTAssertEqual(detections.withLock { $0 }, [immediate, linked])
+
+        // Neither a later change in link state nor a returning campaign is a new discovery.
+        try await publish([unknown])
+        try await publish([initial.withAccountConnected(true), linked, immediate])
+        XCTAssertEqual(announcements.ids, ["new", "immediate"])
+        let seen = detections.withLock { $0 }
+        XCTAssertEqual(seen, [immediate, linked])
+        let eligible = seen.filter {
+            NavigationModel.shouldSendCampaignDetectionDM(
+                for: $0, priorityGames: ["Game"], includesBadgeAndEmoteCampaigns: false
+            )
+        }
+        XCTAssertEqual(eligible, [immediate, linked])
     }
 
     func testOnlyCampaignsWithDropsCanBeComplete() {

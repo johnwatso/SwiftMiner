@@ -29,6 +29,31 @@ extension MinerManager {
         campaigns.filter { !$0.drops.isEmpty && $0.drops.allSatisfy(\.isClaimed) }
     }
 
+    /// TV discovery can precede both link confirmation and the inventory rewards. Announce
+    /// discovery immediately, but keep the account notification pending across partial polls.
+    /// Remember the initial snapshot and previous deliveries until the campaign window closes.
+    private func reportNewCampaigns(in campaigns: [Campaign], minerId: String) {
+        let now = Date()
+        let initialized = campaignDetections[minerId] != nil
+        var seen = campaignDetections[minerId]?.filter { $0.value.endDate > now } ?? [:]
+        for campaign in campaigns where campaign.endDate > now {
+            let previous = seen[campaign.id]
+            let isNew = initialized && previous == nil && campaign.isTimeActive
+            if isNew {
+                onCampaignAnnouncementEvent?(campaign)
+            }
+
+            var pending = previous?.pending ?? isNew
+            if pending, campaign.isTimeActive, campaign.status != .disabled,
+               campaign.isAccountConnected, campaign.forDisplay.drops.contains(where: { !$0.isClaimed }) {
+                pending = false
+                onCampaignDetectedEvent?(minerId, campaign)
+            }
+            seen[campaign.id] = CampaignDetection(endDate: campaign.endDate, pending: pending)
+        }
+        campaignDetections[minerId] = seen
+    }
+
     // Every handler captures the engine weakly: the engine stores these closures, so a strong
     // capture kept each discarded engine alive for the life of the app.
     func setupEngineCallbacks(engine: MinerEngine, minerId: String) async {
@@ -119,19 +144,11 @@ extension MinerManager {
                 await self.supervisor.recordCampaignRefresh(minerId: minerId)
 
                 // Get all campaigns and current ID from engine
-                let previousCampaigns = self.getMiner(id: minerId)?.allCampaigns ?? []
-                let previousCampaignIds = Set(previousCampaigns.map(\.id))
-                let canEmitNewCampaigns = self.initializedCampaignSnapshots.contains(minerId)
                 let all = await engine.allCampaigns
                 let currentId = await engine.currentCampaignId
                 guard self.isCurrentEngine(engine, for: minerId) else { return }
 
-                if canEmitNewCampaigns {
-                    for campaign in all where campaign.isTimeActive && !previousCampaignIds.contains(campaign.id) {
-                        self.onCampaignDetectedEvent?(minerId, campaign)
-                    }
-                }
-                self.initializedCampaignSnapshots.insert(minerId)
+                self.reportNewCampaigns(in: all, minerId: minerId)
 
                 // Every refresh reports each complete campaign; the DM service retries failed
                 // sends and de-duplicates the ones that went through.

@@ -1061,15 +1061,17 @@ public final class NavigationModel {
             }
         }
 
+        minerManager.onCampaignAnnouncementEvent = { [weak self] campaign in
+            Task { @MainActor [weak self] in
+                guard let self, Settings.shared.allowsOperatorNotifications(), Settings.shared.swiftBotEnabled else { return }
+                await self.eventEmitter.emitSwiftMinerCampaignAnnounced(campaign: campaign)
+            }
+        }
+
         minerManager.onCampaignDetectedEvent = { [weak self] minerId, campaign in
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 guard Settings.shared.allowsOperatorNotifications() else { return }
-
-                if Settings.shared.swiftBotEnabled {
-                    await self.eventEmitter.emitSwiftMinerCampaignAnnounced(campaign: campaign)
-                }
-
                 guard Settings.shared.dmCampaignDetectedEnabled else { return }
                 guard let miner = self.minerManager.miners.first(where: { $0.id == minerId }) else { return }
                 let priorityGames = self.priorityGames(for: miner)
