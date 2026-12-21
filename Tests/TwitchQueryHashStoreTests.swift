@@ -44,6 +44,97 @@ final class TwitchQueryHashStoreTests: XCTestCase {
         XCTAssertFalse(SafariUpdateSession.accepts(next, defaults: client, storage: storage))
     }
 
+    // Sample the actual lock at the comparison and removal points. A pair of
+    // clients in one process would also be serialized by the recursive lock.
+    private final class CandidateDefaults: UserDefaults {
+        var onRead: (() -> Void)?
+        var onRemove: (() -> Void)?
+
+        override func string(forKey key: String) -> String? {
+            let value = super.string(forKey: key)
+            if key == "TwitchQueryHash.candidate.Inventory" { onRead?() }
+            return value
+        }
+
+        override func removeObject(forKey key: String) {
+            if key == "TwitchQueryHash.candidate.Inventory" { onRemove?() }
+            super.removeObject(forKey: key)
+        }
+    }
+
+    private func otherProcessCanWrite(in directory: URL) throws -> Bool {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        process.arguments = ["-I", "-S", "-c", """
+            import fcntl, sys
+            with open(sys.argv[1], 'a') as lock:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    sys.exit(42)
+            """, directory.appendingPathComponent("query-session.lock").path]
+        try process.run()
+        process.waitUntilExit()
+        XCTAssertTrue([0, 42].contains(process.terminationStatus))
+        return process.terminationStatus == 0
+    }
+
+    func testSharedValidationLocksCandidateComparisonAndRemovalAcrossProcesses() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let monitored = try XCTUnwrap(CandidateDefaults(suiteName: suiteName))
+        let app = TwitchQueryHashStore(defaults: monitored, sessionStorage: .group(dir))
+        let browser = TwitchQueryHashStore(defaults: defaults, sessionStorage: .group(dir))
+        let first = String(repeating: "a", count: 64)
+        let next = String(repeating: "b", count: 64)
+        XCTAssertTrue(app.submitCandidate(first, for: .inventory))
+
+        var lastReadWasLocked = false
+        var removals = 0
+        monitored.onRead = {
+            do { lastReadWasLocked = try !self.otherProcessCanWrite(in: dir) }
+            catch { XCTFail("Could not inspect the group lock: \(error)") }
+        }
+        monitored.onRemove = {
+            XCTAssertTrue(lastReadWasLocked)
+            do {
+                let canWrite = try self.otherProcessCanWrite(in: dir)
+                XCTAssertFalse(canWrite)
+            } catch {
+                XCTFail("Could not inspect the group lock: \(error)")
+            }
+            lastReadWasLocked = false
+            removals += 1
+        }
+        app.accept(first, for: .inventory)
+        XCTAssertEqual(removals, 1)
+        XCTAssertTrue(try otherProcessCanWrite(in: dir))
+
+        let nonce = app.beginSafariUpdate([.inventory])
+        browser.receiveSafariHash(next, query: .inventory, nonce: nonce)
+        app.accept(first, for: .inventory)
+        XCTAssertFalse(app.reject(first, for: .inventory, source: .candidate))
+        XCTAssertEqual(app.candidate(for: .inventory), next)
+        XCTAssertTrue(app.reject(next, for: .inventory, source: .candidate))
+        XCTAssertEqual(removals, 2)
+        XCTAssertEqual(app.override(for: .inventory), first)
+        XCTAssertEqual(app.rejectedHash(for: .inventory), next)
+        XCTAssertTrue(try otherProcessCanWrite(in: dir))
+    }
+
+    func testUnavailableGroupCannotPromoteOrDeletePendingCandidate() {
+        let candidate = String(repeating: "c", count: 64)
+        XCTAssertTrue(store.submitCandidate(candidate, for: .inventory))
+        let unavailable = TwitchQueryHashStore(defaults: defaults, sessionStorage: .group(nil))
+        unavailable.accept(candidate, for: .inventory)
+        XCTAssertFalse(unavailable.reject(candidate, for: .inventory))
+        unavailable.reset(.inventory)
+        XCTAssertEqual(store.candidate(for: .inventory), candidate)
+        XCTAssertNil(store.override(for: .inventory))
+        XCTAssertNil(store.rejectedHash(for: .inventory))
+    }
+
     override func setUp() {
         super.setUp()
         suiteName = "com.swiftminer.tests.query-hashes.\(UUID().uuidString)"

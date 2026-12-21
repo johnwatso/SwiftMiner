@@ -54,6 +54,14 @@ enum SafariUpdateSession {
         }
     }
 
+    /// App-side changes to the extension's defaults share its observation lock.
+    /// Callers already inside consume, begin or finish must update directly, since
+    /// taking flock a second time on a newly opened descriptor would deadlock.
+    @discardableResult
+    static func updateDefaults(_ defaults: UserDefaults, storage: Storage, _ body: () -> Bool) -> Bool {
+        transaction(defaults, storage) { _ in body() }
+    }
+
     private static func save(_ session: Session?, to file: URL?, defaults: UserDefaults) throws {
         let data = try session.map { try JSONEncoder().encode($0) }
         if let file {

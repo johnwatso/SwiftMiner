@@ -450,10 +450,15 @@ public struct TwitchQueryHashStore: @unchecked Sendable {
     public static let suiteName = "FHXMYC956U.com.swiftminer.shared"
 
     private let defaults: UserDefaults
-    private var sessionStorage: SafariUpdateSession.Storage = .preferences
+    private let sessionStorage: SafariUpdateSession.Storage
 
     public init(defaults: UserDefaults) {
+        self.init(defaults: defaults, sessionStorage: .preferences)
+    }
+
+    init(defaults: UserDefaults, sessionStorage: SafariUpdateSession.Storage) {
         self.defaults = defaults
+        self.sessionStorage = sessionStorage
     }
 
     public static var standard: TwitchQueryHashStore {
@@ -463,9 +468,10 @@ public struct TwitchQueryHashStore: @unchecked Sendable {
         guard !SwiftMinerRuntime.isRunningTests else {
             return TwitchQueryHashStore(defaults: .standard)
         }
-        var store = TwitchQueryHashStore(defaults: UserDefaults(suiteName: suiteName) ?? .standard)
-        store.sessionStorage = .shared(suiteName)
-        return store
+        guard let shared = UserDefaults(suiteName: suiteName) else {
+            return TwitchQueryHashStore(defaults: .standard, sessionStorage: .group(nil))
+        }
+        return TwitchQueryHashStore(defaults: shared, sessionStorage: .shared(suiteName))
         #endif
     }
 
@@ -490,34 +496,30 @@ public struct TwitchQueryHashStore: @unchecked Sendable {
     public func candidate(for query: GQLQuery) -> String? {
         SafariUpdateSession.lock.lock()
         defer { SafariUpdateSession.lock.unlock() }
-        let candidateKey = key("candidate", query)
-        guard let value = validStoredHash(forKey: candidateKey) else { return nil }
-        guard value != query.bundledHash,
-              value != validStoredHash(forKey: key("override", query)) else {
-            defaults.removeObject(forKey: candidateKey)
-            defaults.removeObject(forKey: key("candidateDate", query))
-            return nil
-        }
+        // Reads are deliberately side-effect free. A stale read must never
+        // clear a newer observation that Safari wrote between lookup and removal.
+        guard let value = validStoredHash(forKey: key("candidate", query)),
+              value != query.bundledHash,
+              value != validStoredHash(forKey: key("override", query)) else { return nil }
         return value
     }
 
     public func override(for query: GQLQuery) -> String? {
         SafariUpdateSession.lock.lock()
         defer { SafariUpdateSession.lock.unlock() }
-        let overrideKey = key("override", query)
-        guard let value = validStoredHash(forKey: overrideKey) else { return nil }
-        guard value != query.bundledHash else {
-            defaults.removeObject(forKey: overrideKey)
-            defaults.removeObject(forKey: key("acceptedDate", query))
-            return nil
-        }
+        guard let value = validStoredHash(forKey: key("override", query)),
+              value != query.bundledHash else { return nil }
         return value
     }
 
     @discardableResult
     public func submitCandidate(_ hash: String, for query: GQLQuery) -> Bool {
-        SafariUpdateSession.lock.lock()
-        defer { SafariUpdateSession.lock.unlock() }
+        SafariUpdateSession.updateDefaults(defaults, storage: sessionStorage) {
+            submitCandidateLocked(hash, for: query)
+        }
+    }
+
+    private func submitCandidateLocked(_ hash: String, for query: GQLQuery) -> Bool {
         guard Self.isValidHash(hash) else { return false }
         // A hash that has already been tried and failed is not a candidate. `clearObservations`
         // lifts this, so an explicit re-check is still a genuine retry.
@@ -538,12 +540,16 @@ public struct TwitchQueryHashStore: @unchecked Sendable {
     /// SwiftMiner's normal request path.
     @discardableResult
     public func recordObservation(_ hash: String, for query: GQLQuery) -> Bool {
-        SafariUpdateSession.lock.lock()
-        defer { SafariUpdateSession.lock.unlock() }
+        SafariUpdateSession.updateDefaults(defaults, storage: sessionStorage) {
+            recordObservationLocked(hash, for: query)
+        }
+    }
+
+    private func recordObservationLocked(_ hash: String, for query: GQLQuery) -> Bool {
         guard Self.isValidHash(hash) else { return false }
         defaults.set(hash, forKey: key("observed", query))
         defaults.set(Date().timeIntervalSince1970, forKey: key("observedDate", query))
-        return submitCandidate(hash, for: query)
+        return submitCandidateLocked(hash, for: query)
     }
 
     public func observedHash(for query: GQLQuery) -> String? {
@@ -551,13 +557,14 @@ public struct TwitchQueryHashStore: @unchecked Sendable {
     }
 
     public func clearObservations() {
-        SafariUpdateSession.lock.lock()
-        defer { SafariUpdateSession.lock.unlock() }
-        for query in GQLQuery.allCases {
-            defaults.removeObject(forKey: key("observed", query))
-            defaults.removeObject(forKey: key("observedDate", query))
+        SafariUpdateSession.updateDefaults(defaults, storage: sessionStorage) {
+            for query in GQLQuery.allCases {
+                defaults.removeObject(forKey: key("observed", query))
+                defaults.removeObject(forKey: key("observedDate", query))
+            }
+            clearRejectionsLocked()
+            return true
         }
-        clearRejections()
     }
 
     /// Forget which values were refused, without forgetting what Twitch was last seen using.
@@ -568,8 +575,13 @@ public struct TwitchQueryHashStore: @unchecked Sendable {
     /// knowing *less* than before they asked. New observations overwrite the old ones as
     /// they arrive, so there is nothing stale to clear first.
     public func clearRejections() {
-        SafariUpdateSession.lock.lock()
-        defer { SafariUpdateSession.lock.unlock() }
+        SafariUpdateSession.updateDefaults(defaults, storage: sessionStorage) {
+            clearRejectionsLocked()
+            return true
+        }
+    }
+
+    private func clearRejectionsLocked() {
         for query in GQLQuery.allCases {
             defaults.removeObject(forKey: key("rejected", query))
             defaults.removeObject(forKey: key("rejectedDate", query))
@@ -578,16 +590,20 @@ public struct TwitchQueryHashStore: @unchecked Sendable {
 
     /// Promote the exact candidate used by a successful Twitch request.
     public func accept(_ hash: String, for query: GQLQuery) {
-        SafariUpdateSession.lock.lock()
-        defer { SafariUpdateSession.lock.unlock() }
-        guard candidate(for: query) == hash else { return }
-        defaults.set(hash, forKey: key("override", query))
-        defaults.set(Date().timeIntervalSince1970, forKey: key("acceptedDate", query))
-        defaults.removeObject(forKey: key("candidate", query))
-        defaults.removeObject(forKey: key("candidateDate", query))
-        defaults.removeObject(forKey: key("rejected", query))
-        defaults.removeObject(forKey: key("rejectedDate", query))
-        defaults.removeObject(forKey: key("recoveryNeeded", query))
+        // Called after every successful request. Avoid disk coordination for
+        // bundled or already validated values, then recheck under the group lock.
+        guard hash != query.bundledHash, candidate(for: query) == hash else { return }
+        SafariUpdateSession.updateDefaults(defaults, storage: sessionStorage) {
+            guard candidate(for: query) == hash else { return false }
+            defaults.set(hash, forKey: key("override", query))
+            defaults.set(Date().timeIntervalSince1970, forKey: key("acceptedDate", query))
+            defaults.removeObject(forKey: key("candidate", query))
+            defaults.removeObject(forKey: key("candidateDate", query))
+            defaults.removeObject(forKey: key("rejected", query))
+            defaults.removeObject(forKey: key("rejectedDate", query))
+            defaults.removeObject(forKey: key("recoveryNeeded", query))
+            return true
+        }
     }
 
     /// The last hash that was tried for this query and did not work.
@@ -604,29 +620,29 @@ public struct TwitchQueryHashStore: @unchecked Sendable {
         for query: GQLQuery,
         source: TwitchQueryHashSource? = nil
     ) -> Bool {
-        SafariUpdateSession.lock.lock()
-        defer { SafariUpdateSession.lock.unlock() }
-        var removed = false
-        if source == nil || source == .candidate, candidate(for: query) == hash {
-            defaults.removeObject(forKey: key("candidate", query))
-            defaults.removeObject(forKey: key("candidateDate", query))
-            removed = true
+        SafariUpdateSession.updateDefaults(defaults, storage: sessionStorage) {
+            var removed = false
+            if source == nil || source == .candidate, candidate(for: query) == hash {
+                defaults.removeObject(forKey: key("candidate", query))
+                defaults.removeObject(forKey: key("candidateDate", query))
+                removed = true
+            }
+            if source == nil || source == .override, override(for: query) == hash {
+                defaults.removeObject(forKey: key("override", query))
+                defaults.removeObject(forKey: key("acceptedDate", query))
+                removed = true
+            }
+            if removed {
+                // Remember the value, not just the moment. Twitch keeps serving the same hash
+                // on every page load, so without this the extension re-queues a hash that has
+                // already failed the moment the user opens Twitch again — try, fail, retire,
+                // repeat, with the status row flickering between "validating" and "changed"
+                // and never settling.
+                defaults.set(hash, forKey: key("rejected", query))
+                defaults.set(Date().timeIntervalSince1970, forKey: key("rejectedDate", query))
+            }
+            return removed
         }
-        if source == nil || source == .override, override(for: query) == hash {
-            defaults.removeObject(forKey: key("override", query))
-            defaults.removeObject(forKey: key("acceptedDate", query))
-            removed = true
-        }
-        if removed {
-            // Remember the value, not just the moment. Twitch keeps serving the same hash
-            // on every page load, so without this the extension re-queues a hash that has
-            // already failed the moment the user opens Twitch again — try, fail, retire,
-            // repeat, with the status row flickering between "validating" and "changed"
-            // and never settling.
-            defaults.set(hash, forKey: key("rejected", query))
-            defaults.set(Date().timeIntervalSince1970, forKey: key("rejectedDate", query))
-        }
-        return removed
     }
 
     /// Note that SwiftMiner's own bundled hash for this query has stopped working.
@@ -722,7 +738,7 @@ public struct TwitchQueryHashStore: @unchecked Sendable {
     public func receiveSafariHash(_ hash: String, query: GQLQuery, nonce: String) {
         guard Self.isValidHash(hash) else { return }
         _ = SafariUpdateSession.consume(nonce, operation: query.rawValue, defaults: defaults, storage: sessionStorage) {
-            recordObservation(hash, for: query)
+            _ = recordObservationLocked(hash, for: query)
         }
     }
 
@@ -742,10 +758,11 @@ public struct TwitchQueryHashStore: @unchecked Sendable {
     }
 
     public func reset(_ query: GQLQuery) {
-        SafariUpdateSession.lock.lock()
-        defer { SafariUpdateSession.lock.unlock() }
-        for kind in ["observed", "observedDate", "candidate", "candidateDate", "override", "acceptedDate", "rejected", "rejectedDate", "recoveryNeeded"] {
-            defaults.removeObject(forKey: key(kind, query))
+        SafariUpdateSession.updateDefaults(defaults, storage: sessionStorage) {
+            for kind in ["observed", "observedDate", "candidate", "candidateDate", "override", "acceptedDate", "rejected", "rejectedDate", "recoveryNeeded"] {
+                defaults.removeObject(forKey: key(kind, query))
+            }
+            return true
         }
     }
 
