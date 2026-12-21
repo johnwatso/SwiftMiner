@@ -77,6 +77,59 @@ final class AggregatedCampaignDataServiceTests: XCTestCase {
         XCTAssertTrue(merged.showsInActiveTab)
     }
 
+    func testStoreProjectionKeepsGameIDWhenAnotherAccountHasRicherArtwork() async throws {
+        accountIds = [UUID().uuidString, UUID().uuidString]
+        let service = AggregatedCampaignDataService()
+        let artwork = try XCTUnwrap(URL(string: "https://example.invalid/art.png"))
+        for (index, account) in accountIds.enumerated() {
+            let campaign = Campaign(
+                id: "event", name: "Tournament",
+                game: Game(id: index == 0 ? "42" : "", name: "Game", boxArtURL: index == 0 ? nil : artwork),
+                startDate: Date().addingTimeInterval(-600), endDate: Date().addingTimeInterval(3600),
+                drops: [Drop(id: "one", name: "Drop", requiredMinutes: 60)]
+            )
+            CampaignDiskCache.save(campaigns: [campaign], accountId: account)
+            await service.registerAccount(accountId: account, username: account, service: await makeCampaignDataService(accountId: account))
+        }
+
+        let aggregated = await service.getAllCampaigns()
+        let stored = try XCTUnwrap(aggregated.first?.storeCampaign)
+        XCTAssertEqual(stored.game.id, "42")
+        XCTAssertEqual(stored.game.boxArtURL, artwork)
+        let unified = await service.allCampaigns()
+        XCTAssertEqual(unified.first?.gameId, "42")
+    }
+
+    func testSharedDiscoveryUsesClientDefinitionsAndRepairsInventoryOnlyCampaigns() async throws {
+        let game = Game(id: "game", name: "Game")
+        let now = Date()
+        func campaign(_ id: String, drop: String?, linked: Bool = false) -> Campaign {
+            Campaign(
+                id: id, name: id, game: game, startDate: now.addingTimeInterval(-600),
+                endDate: now.addingTimeInterval(3600),
+                drops: drop.map { [Drop(id: $0, name: $0, requiredMinutes: 10)] } ?? [],
+                isAccountConnected: linked
+            )
+        }
+        for clientID in [TwitchClientIDs.tv, TwitchClientIDs.web] {
+            let auth = TwitchAuthService(clientId: clientID, tokenStore: TestTokenStore())
+            let client = TwitchAPIClient(authService: auth, clientId: clientID, session: .shared, persistsCampaignCaches: false)
+            let first = await client.reconcileDiscoveredCampaigns(
+                dashboard: [campaign("shared", drop: "dashboard")],
+                discovered: [campaign("shared", drop: "inventory", linked: true),
+                             campaign("only", drop: "remembered"), campaign("only", drop: nil)]
+            )
+            XCTAssertEqual(first.map(\.id), ["shared", "only"])
+            XCTAssertEqual(first.first?.drops.first?.id, clientID == TwitchClientIDs.tv ? "inventory" : "dashboard")
+            XCTAssertEqual(first.first?.isAccountConnected, true)
+
+            let degraded = await client.reconcileDiscoveredCampaigns(
+                dashboard: [], discovered: [campaign("only", drop: nil)]
+            )
+            XCTAssertEqual(degraded.first?.drops.first?.id, "remembered")
+        }
+    }
+
     func testCampaignDataServiceKeepsDecodedCampaignsInMemoryAfterFirstRead() async throws {
         let suffix = UUID().uuidString
         let accountId = "memory-cache-\(suffix)"

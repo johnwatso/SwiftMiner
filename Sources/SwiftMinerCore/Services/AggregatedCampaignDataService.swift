@@ -30,6 +30,7 @@ public actor AggregatedCampaignDataService {
     /// Represents a campaign with progress across multiple accounts
     public struct AggregatedCampaign: Identifiable, Sendable, Equatable {
         public let id: String
+        public let gameId: String?
         public let gameName: String
         public let campaignName: String
         public let artworkURL: URL?
@@ -115,6 +116,7 @@ public actor AggregatedCampaignDataService {
         
         public init(
             id: String,
+            gameId: String? = nil,
             gameName: String,
             campaignName: String,
             artworkURL: URL?,
@@ -128,6 +130,7 @@ public actor AggregatedCampaignDataService {
             accountStates: [AccountState] = []
         ) {
             self.id = id
+            self.gameId = gameId
             self.gameName = gameName
             self.campaignName = campaignName
             self.artworkURL = artworkURL
@@ -139,6 +142,20 @@ public actor AggregatedCampaignDataService {
             self.totalDrops = totalDrops
             self.accountProgress = accountProgress
             self.accountStates = accountStates
+        }
+
+        /// Display-only projection. Mining always uses per-account definitions.
+        var storeCampaign: Campaign {
+            Campaign(
+                id: id,
+                name: campaignName,
+                game: Game(id: gameId ?? "", name: gameName, boxArtURL: artworkURL),
+                status: CampaignStatus(rawValue: status) ?? .active,
+                startDate: startDate,
+                endDate: endDate,
+                drops: drops,
+                isAccountConnected: isAccountConnected
+            )
         }
     }
     
@@ -364,21 +381,7 @@ public actor AggregatedCampaignDataService {
     private func updateCampaignStore(using aggregated: [AggregatedCampaign]) async {
         guard let store = campaignStore else { return }
         
-        // Convert AggregatedCampaign back to Campaign for CampaignStore
-        let campaigns: [Campaign] = aggregated.map { agg in
-            // Use the best available metadata
-            Campaign(
-                id: agg.id,
-                name: agg.campaignName,
-                game: Game(id: "", name: agg.gameName, boxArtURL: agg.artworkURL),
-                status: CampaignStatus(rawValue: agg.status) ?? .active,
-                startDate: agg.startDate,
-                endDate: agg.endDate,
-                drops: agg.drops,
-                isAccountConnected: agg.isAccountConnected
-            )
-        }
-        
+        let campaigns = aggregated.map(\.storeCampaign)
         await MainActor.run {
             store.updateCampaigns(campaigns)
         }
@@ -486,6 +489,7 @@ public actor AggregatedCampaignDataService {
 
         return AggregatedCampaign(
             id: data.id,
+            gameId: gameID(for: data, from: accountCampaigns),
             gameName: data.gameName,
             campaignName: data.campaignName,
             artworkURL: data.artworkURL,
@@ -543,6 +547,20 @@ public actor AggregatedCampaignDataService {
         await collectCurrentCampaignViewData()
     }
 
+    /// The account with the best artwork may not have received a game ID.
+    /// Don't infer one from a different category or from conflicting IDs.
+    private func gameID(for data: CampaignViewData, from campaigns: [(String, CampaignViewData)]) -> String? {
+        if let id = data.gameId, !id.isEmpty { return id }
+        guard !data.gameName.isEmpty else { return data.gameId }
+        var candidate: String?
+        for (_, campaign) in campaigns where campaign.gameName == data.gameName {
+            guard let id = campaign.gameId, !id.isEmpty else { continue }
+            if let candidate, candidate != id { return data.gameId }
+            candidate = id
+        }
+        return candidate ?? data.gameId
+    }
+
     private func buildUnifiedCampaignViewData(
         from data: CampaignViewData,
         viewDataByAccount: CampaignIndex
@@ -584,7 +602,7 @@ public actor AggregatedCampaignDataService {
 
         return CampaignViewData(
             id: data.id,
-            gameId: data.gameId,
+            gameId: gameID(for: data, from: accountCampaigns),
             gameName: data.gameName,
             campaignName: data.campaignName,
             artworkURL: data.artworkURL,

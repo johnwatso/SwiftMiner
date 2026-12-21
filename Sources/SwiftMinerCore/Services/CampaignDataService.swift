@@ -146,44 +146,36 @@ public actor CampaignDataService {
     private func performRefresh(generation: UUID) async {
         guard generation == cacheGeneration else { return }
         do {
-            // Parallelize fetching inventory and campaigns
-            async let inventoryTask = try? inventoryService.fetchInventory(forceRefresh: true)
+            // Inventory failures must not discard a successful dashboard refresh.
+            // Cached inventory can preserve history, but cannot provide fresh
+            // discovery results or advance the successful inventory timestamp.
+            async let inventoryTask = inventoryService.fetchInventory(forceRefresh: true)
             async let campaignsTask = apiClient.fetchDropCampaigns()
-
-            let inventory = await inventoryTask
+            let inventory: InventorySnapshot?
+            do {
+                inventory = try await inventoryTask
+            } catch {
+                guard generation == cacheGeneration else { return }
+                Logger.campaigns.warning("Inventory refresh unavailable. Keeping cached progress for the campaign feed.")
+                inventory = nil
+            }
             let dashboardCampaigns = try await campaignsTask
             guard generation == cacheGeneration else { return }
-
-            // Merge discovered campaigns from inventory (some campaigns like CDL are missing from dashboard)
-            // Also trust inventory for isAccountConnected status
-            var fresh = dashboardCampaigns
-            if let snapshot = inventory {
-                for discovered in snapshot.discoveredCampaigns {
-                    if let index = fresh.firstIndex(where: { $0.id == discovered.id }) {
-                        let existing = fresh[index]
-                        let merged = CampaignService.mergeDashboardCampaign(existing, withInventory: discovered)
-                        if merged.isAccountConnected && !existing.isAccountConnected {
-                            Logger.campaigns.info("Inventory confirmed connection for \(discovered.name)")
-                        }
-                        if existing.channels.isEmpty && !merged.channels.isEmpty {
-                            Logger.campaigns.info("Inventory supplied \(merged.channels.count) approved channel(s) for \(discovered.name)")
-                        }
-                        fresh[index] = merged
-                    } else {
-                        Logger.campaigns.info("Discovered campaign from inventory: \(discovered.name)")
-                        fresh.append(discovered)
-                    }
-                }
-            }
-
-            // Load existing cache to merge against.
-            let cached = loadCachedCampaigns()
-            
-            // Fix: handle async outside of potential autoclosure/if-expression
-            let current = await inventoryService.currentSnapshot()
+            let fresh = await apiClient.reconcileDiscoveredCampaigns(
+                dashboard: dashboardCampaigns,
+                discovered: inventory?.discoveredCampaigns ?? []
+            )
             guard generation == cacheGeneration else { return }
-            let snapshot: InventorySnapshot? = inventory ?? current
-            if inventory != nil { lastInventoryLoad = Date() }
+
+            let snapshot: InventorySnapshot?
+            if let inventory {
+                snapshot = inventory
+                lastInventoryLoad = Date()
+            } else {
+                snapshot = await inventoryService.currentSnapshot()
+                guard generation == cacheGeneration else { return }
+            }
+            let cached = loadCachedCampaigns()
 
             // Merge: API wins for shared IDs; preserved campaigns follow merge rules.
             let merged = CampaignMergeEngine.merge(fresh: fresh, cached: cached, inventory: snapshot)

@@ -33,43 +33,10 @@ public enum CampaignService {
         }()
 
         let (dashboardCampaigns, snapshot) = try await (campaignsTask, inventoryTask)
-        // Campaigns found on live channels (TV-client accounts) carry drop definitions without
-        // reward type or preconditions; inventory's are complete, so they take precedence.
-        let inventoryDefinesDrops = await !apiClient.canReadDropsDashboard
-        
-        // Merge discovered campaigns from inventory (some campaigns like CDL are missing from dashboard)
-        // Also trust inventory for isAccountConnected status (often more accurate than dashboard)
-        var allCampaigns = dashboardCampaigns
-        for discovered in snapshot.discoveredCampaigns {
-            if let index = allCampaigns.firstIndex(where: { $0.id == discovered.id }) {
-                let existing = allCampaigns[index]
-                let merged = mergeDashboardCampaign(
-                    existing,
-                    withInventory: discovered,
-                    inventoryDefinesDrops: inventoryDefinesDrops
-                )
-                if merged.isAccountConnected && !existing.isAccountConnected {
-                    Logger.campaigns.info("Inventory confirmed connection for \(discovered.name)")
-                }
-                if existing.channels.isEmpty && !merged.channels.isEmpty {
-                    Logger.campaigns.info("Inventory supplied \(merged.channels.count) approved channel(s) for \(discovered.name)")
-                }
-                allCampaigns[index] = merged
-            } else {
-                Logger.campaigns.info("Discovered campaign from inventory: \(discovered.name)")
-                allCampaigns.append(discovered)
-            }
-        }
-
-        // Inventory can be the sole source for campaigns omitted by the dashboard. Route
-        // those entities through the same refresh policy too; otherwise reconciliation only
-        // protects dashboard-backed campaigns.
-        var reconciled: [Campaign] = []
-        reconciled.reserveCapacity(allCampaigns.count)
-        for campaign in allCampaigns {
-            reconciled.append(await apiClient.reconcilingCampaign(campaign))
-        }
-
+        let reconciled = await apiClient.reconcileDiscoveredCampaigns(
+            dashboard: dashboardCampaigns,
+            discovered: snapshot.discoveredCampaigns
+        )
         return (DropsService.mergeInventory(snapshot, into: reconciled), snapshot)
     }
 
@@ -110,5 +77,44 @@ public enum CampaignService {
             allowIsEnabled: dashboard.allowIsEnabled ?? inventory.allowIsEnabled,
             isPrioritised: dashboard.isPrioritised
         )
+    }
+}
+
+extension TwitchAPIClient {
+    /// Both the UI and the miner use the same account-specific definitions. Keep
+    /// the entire reconciliation pass on this actor so no other refresh can
+    /// change the remembered facts between campaigns in the same snapshot.
+    func reconcileDiscoveredCampaigns(dashboard: [Campaign], discovered: [Campaign]) -> [Campaign] {
+        let inventoryDefinesDrops = !canReadDropsDashboard
+        var campaigns = dashboard
+        if !discovered.isEmpty {
+            // Preserve the original first-match and append order even when Twitch
+            // returns a duplicate. Index once instead of searching for each item.
+            var indices: [String: Int] = [:]
+            for (index, campaign) in dashboard.enumerated() where indices[campaign.id] == nil {
+                indices[campaign.id] = index
+            }
+            for campaign in discovered {
+                guard let index = indices[campaign.id] else {
+                    Logger.campaigns.info("Discovered campaign from inventory: \(campaign.name)")
+                    indices[campaign.id] = campaigns.count
+                    campaigns.append(campaign)
+                    continue
+                }
+                let existing = campaigns[index]
+                let merged = CampaignService.mergeDashboardCampaign(
+                    existing, withInventory: campaign, inventoryDefinesDrops: inventoryDefinesDrops
+                )
+                if merged.isAccountConnected && !existing.isAccountConnected {
+                    Logger.campaigns.info("Inventory confirmed connection for \(campaign.name)")
+                }
+                if existing.channels.isEmpty && !merged.channels.isEmpty {
+                    Logger.campaigns.info("Inventory supplied \(merged.channels.count) approved channel(s) for \(campaign.name)")
+                }
+                campaigns[index] = merged
+            }
+        }
+        // Inventory-only campaigns can also lose definitions on a later refresh.
+        return campaigns.map { reconcilingCampaign($0) }
     }
 }
