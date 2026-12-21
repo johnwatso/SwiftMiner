@@ -1364,7 +1364,9 @@ extension WebDashboardAssets {
     }
 
     function subscriptionRequiredCard(p) {
-      const campaigns = (p.campaigns || []).filter(c => c.requiresSubscription).slice(0, 6);
+      // Keep the usual preview and render the linked row so applyRoute can focus it.
+      const campaigns = (p.campaigns || []).filter(c => c.requiresSubscription)
+        .filter((c, index) => index < 6 || (ROUTE.name === 'campaign' && c.campaignId === ROUTE.id));
       if (!campaigns.length) return '';
       let rows = '';
       for (const c of campaigns) {

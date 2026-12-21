@@ -76,6 +76,27 @@ class DashboardAssetsTests(unittest.TestCase):
             assert.equal(frames.size, 0);
         """)
 
+    def test_subscription_card_includes_deep_link_beyond_preview(self):
+        app = dashboard()
+        card = app[app.index("function subscriptionRequiredCard(p)"):app.index("function completedTitle(c)")]
+        self.run_node(card, """
+            const scope = {
+                ROUTE: {name: 'home'}, esc: String, endsIn: () => '',
+                p: {campaigns: Array.from({length: 8}, (_, i) => ({
+                    campaignId: 'paid-' + (i + 1), requiresSubscription: true, status: 'available'
+                }))}
+            };
+            vm.createContext(scope);
+            vm.runInContext(script, scope);
+            const html = () => vm.runInContext('subscriptionRequiredCard(p)', scope);
+            assert.equal(html().match(/data-campaign-id=/g).length, 6);
+            scope.ROUTE = {name: 'campaign', id: 'paid-7'};
+            assert.match(html(), /data-campaign-id="paid-7"/);
+            assert.doesNotMatch(html(), /data-campaign-id="paid-8"/);
+            scope.ROUTE = {name: 'campaign', id: 'gone'};
+            assert.equal(html().match(/data-campaign-id=/g).length, 6);
+        """)
+
     def test_idle_render_poll_and_refresh_error(self):
         self.run_node(dashboard(), """
             const nodes = {}, clicks = [], requests = [];
