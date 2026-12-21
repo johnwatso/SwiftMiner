@@ -280,16 +280,14 @@ final class AccountLinkDeliveryTests: XCTestCase {
             )
             XCTAssertFalse(summary.isComplete)
             XCTAssertEqual(summary.completionText, "1 of 2 completed")
-            XCTAssertEqual(summary.visibleAccounts.first?.accountId, "attention")
+            XCTAssertEqual(summary.accounts.first?.accountId, "attention")
         }
     }
 
-    func testCardLimitsInlineRowsWithoutLosingInspectorAccountsOrMiscountingCompletions() {
+    func testCardKeepsEveryMinerInlineWithoutMiscountingCompletions() {
         let accounts = (1...7).map { cardAccount("miner-\($0)", .claimed) } + [cardAccount("watching", .mining)]
         let summary = DropsMinerSummary(accounts: accounts, selectedAccountID: nil)
-        XCTAssertEqual(summary.visibleAccounts.first?.accountId, "watching")
-        XCTAssertEqual(summary.visibleAccounts.count, 6)
-        XCTAssertEqual(summary.hiddenCount, 2)
+        XCTAssertEqual(summary.accounts.first?.accountId, "watching")
         XCTAssertEqual(summary.accounts.count, 8)
         XCTAssertEqual(summary.completionText, "7 of 8 completed")
     }

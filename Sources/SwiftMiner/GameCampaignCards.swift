@@ -58,16 +58,13 @@ func dropsCardDisplayRewards(
     return merged.map { $0.projected(forAccountID: selectedAccountID) }
 }
 
-/// A single list feeds the completion count, the visible rows and the inspector.
+/// A single list feeds the completion count and the miner rows.
 /// Finishing one tier (or reaching the watch time before a claim) isn't delivery.
 struct DropsMinerSummary {
     let accounts: [AccountState]
     let completed: Int
 
-    static let inlineLimit = 6
     var isComplete: Bool { !accounts.isEmpty && completed == accounts.count }
-    var visibleAccounts: ArraySlice<AccountState> { accounts.prefix(Self.inlineLimit) }
-    var hiddenCount: Int { accounts.count - visibleAccounts.count }
     var completionText: String {
         if isComplete { return accounts.count == 1 ? "Completed" : "All \(completed) completed" }
         return "\(completed) of \(accounts.count) completed"
@@ -106,7 +103,6 @@ struct GameCampaignDeckCard: View {
     let activityProvider: (CampaignViewData) -> CampaignActivitySnapshot
 
     @State private var isHovered = false
-    @State private var showingInspectorPopover = false
     @Environment(\.swiftMinerAppearance) private var appearance
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -281,7 +277,7 @@ struct GameCampaignDeckCard: View {
                     .frame(maxWidth: min(360, CGFloat(drops.count * 42)))
                 Spacer(minLength: 8)
             }
-            inspectorButton(miners)
+            minerHeader(miners)
                 .fixedSize()
         }
     }
@@ -302,46 +298,34 @@ struct GameCampaignDeckCard: View {
     private func minerPanel(_ miners: DropsMinerSummary) -> some View {
         let singleColumn = miners.accounts.count == 1 || (miners.accounts.count == 2 && !stackMinerDetails)
         return VStack(alignment: .leading, spacing: 12) {
-            inspectorButton(miners)
+            minerHeader(miners)
             LazyVGrid(
                 columns: Array(repeating: GridItem(.flexible(), spacing: 15), count: singleColumn ? 1 : 2),
                 alignment: .leading, spacing: 10
             ) {
-                ForEach(miners.visibleAccounts) { account in
+                ForEach(miners.accounts) { account in
                     DropsMinerRow(account: account, singleColumn: singleColumn, ended: group.aggregateState == .unavailable)
                 }
             }
         }
     }
 
-    private func inspectorButton(_ miners: DropsMinerSummary) -> some View {
-        Button {
-            showingInspectorPopover = true
-        } label: {
-            HStack(spacing: 7) {
-                if miners.isComplete {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
-                } else {
-                    Text(miners.hiddenCount > 0 ? "Miners (+\(miners.hiddenCount) more)" : "Miners")
-                        .font(.headline)
-                    Spacer(minLength: 4)
-                }
-                Text(miners.completionText)
-                    .font(miners.isComplete ? .headline : .subheadline.weight(.medium))
-                    .foregroundStyle(miners.isComplete ? .primary : .secondary)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(.tertiary)
+    private func minerHeader(_ miners: DropsMinerSummary) -> some View {
+        HStack(spacing: 7) {
+            if miners.isComplete {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+            } else {
+                Text("Miners")
+                    .font(.headline)
+                Spacer(minLength: 4)
             }
-            .contentShape(Rectangle())
+            Text(miners.completionText)
+                .font(miners.isComplete ? .headline : .subheadline.weight(.medium))
+                .foregroundStyle(miners.isComplete ? .primary : .secondary)
         }
-        .buttonStyle(.plain)
-        .help("Show all miners for \(group.gameName)")
-        .accessibilityLabel("Show miners for \(group.gameName), \(miners.completionText)")
-        .popover(isPresented: $showingInspectorPopover, arrowEdge: .bottom) {
-            CampaignMinerInspectorPopover(gameName: group.gameName, miners: miners.accounts)
-        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Miners for \(group.gameName), \(miners.completionText)")
     }
 }
 
@@ -367,7 +351,8 @@ private struct DropsMinerRow: View {
 
     private var status: (name: String, symbol: String, tint: Color) {
         if isDropsCardClaimedButNotLinked(account) {
-            return ("Claimed · Link game", "link.circle.fill", .orange)
+            // Green: the reward is claimed. The slash says the game account still needs linking.
+            return ("Claimed, game not linked", SystemSymbolCompatibility.resolvedName(for: "personalhotspot.slash"), .green)
         }
         switch account.miningStatus {
         case .claimed: return ("Completed", "checkmark.circle.fill", .green)
@@ -439,14 +424,18 @@ private struct DropsMinerRow: View {
         return mining && appearance.usesTintedSurfaces ? appearance.accent : status.tint
     }
 
-    /// The symbol covers mining, waiting and completed. Words appear only when the
-    /// miner needs the user to do something; everything else stays in the tooltip.
+    /// The symbol covers mining, waiting, completed and claimed-but-unlinked. Words appear
+    /// only when the miner needs the user to do something; everything else stays in the tooltip.
     @ViewBuilder private var actionText: some View {
-        switch account.miningStatus {
-        case .needsAuth, .blocked, .claimedUnlinked:
-            Text(status.name).foregroundStyle(status.tint)
-        case .mining, .ready, .idle, .claimed:
+        if isDropsCardClaimedButNotLinked(account) {
             EmptyView()
+        } else {
+            switch account.miningStatus {
+            case .needsAuth, .blocked, .claimedUnlinked:
+                Text(status.name).foregroundStyle(status.tint)
+            case .mining, .ready, .idle, .claimed:
+                EmptyView()
+            }
         }
     }
 }
