@@ -9,6 +9,18 @@ import SwiftMinerService
 // it and the live settings, which is the part that has to be revisited whenever a setting is
 // added, removed, or renamed.
 
+extension NavigationModel {
+    /// Apply the same rules to existing workers and to the manager's recovery state.
+    /// Warning suppressions must be current before the preference refresh rescans campaigns.
+    func importSettingsBackup(_ data: Data) async throws {
+        let settings = Settings.shared
+        try settings.importBackupData(data)
+        await minerManager.updateIgnoredAccountLinkWarnings(settings.activeIgnoredWarnings)
+        await refreshRunningMinerPreferences()
+        await minerManager.updateAntiStallRecovery(enabled: settings.antiStallRecoveryEnabled)
+    }
+}
+
 extension Settings {
     public func exportBackupData(includeSecrets: Bool = false) throws -> Data {
         let backup = SettingsBackup(

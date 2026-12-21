@@ -153,6 +153,7 @@ struct AdvancedSettingsView: View {
     @State private var settingsBackupExport: SettingsBackupFile?
     @State private var isExportingSettingsBackup = false
     @State private var isImportingSettingsBackup = false
+    @State private var isApplyingSettingsBackup = false
     @State private var queryHashStateVersion = 0
 
     /// The live update, if one is running. Shared rather than owned by this view: a run
@@ -623,6 +624,7 @@ struct AdvancedSettingsView: View {
                     importSettingsBackup(result)
                 }
             }
+            .disabled(isApplyingSettingsBackup)
 
             if let backupMessage {
                 SettingsSecondaryText(backupMessage)
@@ -647,12 +649,17 @@ struct AdvancedSettingsView: View {
         do {
             let url = try result.get()
             let data = try Data(contentsOf: url)
-            try settings.importBackupData(data)
+            isApplyingSettingsBackup = true
+            backupMessage = "Applying settings to miners…"
             Task {
-                await navigation.minerManager.updateAntiStallRecovery(enabled: settings.antiStallRecoveryEnabled)
-                await navigation.minerManager.updateFollowedStreamerPriority(enabled: settings.prioritiseFollowedStreamers)
+                defer { isApplyingSettingsBackup = false }
+                do {
+                    try await navigation.importSettingsBackup(data)
+                    backupMessage = "Settings backup imported."
+                } catch {
+                    backupMessage = "Import failed: \(error.localizedDescription)"
+                }
             }
-            backupMessage = "Settings backup imported."
         } catch {
             backupMessage = "Import failed: \(error.localizedDescription)"
         }

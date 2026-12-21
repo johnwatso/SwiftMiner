@@ -142,6 +142,38 @@ final class SettingsBackupTests: XCTestCase {
         XCTAssertFalse(settings.showLogConsole)
     }
 
+    func testImportUpdatesExistingEngineAndRecoveryPreferencesBeforeReturning() async throws {
+        let manager = MinerManager(clientId: "test", tokenStore: InMemoryTokenStore())
+        let navigation = NavigationModel(clientId: "test", minerManager: manager)
+        let id = try manager.addAccount(Account(
+            id: "a", username: "fixture", accessToken: "fixture", refreshToken: "",
+            tokenExpiry: .distantFuture, scopes: []
+        ))
+        let engine = try XCTUnwrap(manager.getEngine(minerId: id))
+        settings.antiStallRecoveryEnabled = false
+        settings.showClaimNotifications = false
+        settings.accountExcludedGames = ["a": ["Skip"], "b": ["Other"]]
+        settings.setIgnoreAccountLinkWarnings(true, for: "a", gameId: "1")
+        settings.gameFailoverStreamers = [GameFailoverStreamer(gameId: "1", gameName: "Game", streamerLogin: "player")]
+        let data = try settings.exportBackupData()
+        settings.resetToDefaults()
+        await manager.updateIgnoredAccountLinkWarnings(["a:old:accountLink"])
+
+        try await navigation.importSettingsBackup(data)
+
+        let excluded = await engine.excludedGames
+        let ignored = await engine.ignoredAccountLinkWarningGames
+        let failover = await engine.failoverStreamers
+        XCTAssertTrue(excluded.contains("Skip"))
+        XCTAssertFalse(excluded.contains("Other"))
+        XCTAssertEqual(ignored, ["1"])
+        XCTAssertEqual(failover.first?.streamerLogin, "player")
+        XCTAssertEqual(manager.currentExcludedGamesByAccount["a"], excluded)
+        XCTAssertEqual(manager.ignoredAccountLinkWarnings["a"], ignored)
+        XCTAssertEqual(manager.currentFailoverStreamers.first?.streamerLogin, "player")
+        XCTAssertFalse(manager.antiStallRecoveryEnabled)
+    }
+
     func testResetClearsDashboardAndRestoresPreferencesWithoutPublishingIt() throws {
         settings.startMinimized = true
         settings.selectedEventFilters = [.scan]
