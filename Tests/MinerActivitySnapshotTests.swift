@@ -1364,6 +1364,27 @@ final class MinerActivitySnapshotTests: XCTestCase {
         XCTAssertEqual(summary([emote, item])?.earnableDropIDs, ["emote", "item"])
     }
 
+    func testDetectionDMRequiresAPriorityCampaignVisibleAtItsDestination() throws {
+        let badge = Drop(id: "badge", name: "Badge", requiredMinutes: 30,
+                         reward: Reward(id: "badge", type: .badge, name: "Badge", description: ""))
+        let paid = Drop(id: "paid", name: "Paid", requiredMinutes: 0,
+                        reward: Reward(id: "paid", type: .badge, name: "Paid", description: ""), requiredSubs: 1)
+        let campaign = makeCampaign(id: "one", gameName: "NBA 2K", isAccountConnected: true, drops: [badge])
+        let wildcard = try XCTUnwrap(GameWildcard(searchQuery: "NBA"))
+        func sends(_ row: Campaign, badges: Bool, priorities: [String] = ["NBA 2K"]) -> Bool {
+            NavigationModel.shouldSendCampaignDetectionDM(
+                for: row, priorityGames: priorities, includesBadgeAndEmoteCampaigns: badges
+            )
+        }
+        XCTAssertFalse(sends(campaign, badges: false))
+        XCTAssertTrue(sends(campaign, badges: true, priorities: [wildcard.priorityToken]))
+        XCTAssertTrue(sends(campaign.withDrops([badge, paid]), badges: false))
+        XCTAssertFalse(sends(campaign.withAccountConnected(false), badges: true))
+        XCTAssertFalse(sends(campaign, badges: true, priorities: ["Golf"]))
+        XCTAssertFalse(sends(campaign, badges: true, priorities: []))
+        XCTAssertFalse(sends(campaign, badges: true, priorities: ["  "]))
+    }
+
     func testCampaignLinksResolveWildcardMatchesBeyondTheFirstTwelveSummaries() throws {
         let rule = try XCTUnwrap(GameWildcard(searchQuery: "NBA"))
         let end = Date().addingTimeInterval(3600)

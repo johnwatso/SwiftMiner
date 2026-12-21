@@ -1058,9 +1058,9 @@ public final class NavigationModel {
                 guard Settings.shared.dmCampaignDetectedEnabled else { return }
                 guard let miner = self.minerManager.miners.first(where: { $0.id == minerId }) else { return }
                 let priorityGames = self.priorityGames(for: miner)
-                guard PriorityGameMatcher(priorityGames).matches(
-                    gameId: campaign.game.id,
-                    gameName: campaign.game.name
+                guard Self.shouldSendCampaignDetectionDM(
+                    for: campaign, priorityGames: priorityGames,
+                    includesBadgeAndEmoteCampaigns: Settings.shared.enableBadgesEmotes
                 ) else { return }
                 await dmEventService.emitCampaignDetected(
                     campaignId: campaign.id,

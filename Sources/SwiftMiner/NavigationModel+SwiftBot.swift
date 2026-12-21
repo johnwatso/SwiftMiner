@@ -329,6 +329,20 @@ extension NavigationModel {
         Settings.shared.priorityGames(forAccountId: miner.accountId)
     }
 
+    /// A detection DM links directly to the account's campaign page. Apply the
+    /// same visibility rules as the page, while still requiring a priority match.
+    static func shouldSendCampaignDetectionDM(
+        for campaign: Campaign,
+        priorityGames: [String],
+        includesBadgeAndEmoteCampaigns: Bool
+    ) -> Bool {
+        guard priorityGames.contains(where: { !PriorityGameMatcher.normalized($0).isEmpty }) else { return false }
+        return !webCampaignSummaries(
+            from: [campaign], priorityGames: priorityGames,
+            includesBadgeAndEmoteCampaigns: includesBadgeAndEmoteCampaigns
+        ).isEmpty
+    }
+
     // The dashboard resolves DM links against this account's projection. Limit
     // previews in the view so links to later campaigns can still be resolved.
     static func webCampaignSummaries(
