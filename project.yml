@@ -8,6 +8,8 @@ options:
 
 settings:
   base:
+    # Swift issue 94708. Only override in the isolated optimizer probe.
+    SWIFTMINER_LLVM_WORKAROUND: "-Xfrontend -disable-llvm-optzns"
     DEAD_CODE_STRIPPING: YES
     ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: YES
     STRING_CATALOG_GENERATE_SYMBOLS: YES
@@ -38,7 +40,7 @@ targets:
       configs:
         Release:
           # Swift 6.3/6.4 LLVM DSE can corrupt async task results. See DEVELOPMENT.md.
-          OTHER_SWIFT_FLAGS: "$(inherited) -Xfrontend -disable-llvm-optzns"
+          OTHER_SWIFT_FLAGS: "$(inherited) $(SWIFTMINER_LLVM_WORKAROUND)"
 
   SwiftMinerSafariExtension:
     type: app-extension
@@ -49,6 +51,8 @@ targets:
       - path: Sources/SwiftMinerCore/Utils/SafariUpdateSession.swift
       - path: Sources/SwiftMinerSafariExtension/Resources
         buildPhase: resources
+    dependencies:
+      - sdk: AppIntents.framework
     info:
       path: Sources/SwiftMinerSafariExtension/Info.plist
       properties:
@@ -63,7 +67,7 @@ targets:
         PRODUCT_NAME: SwiftMinerSafariExtension
         PRODUCT_BUNDLE_IDENTIFIER: com.swiftminer.app.SafariQueryHash
         MARKETING_VERSION: "1.47.1"
-        CURRENT_PROJECT_VERSION: "2026121909"
+        CURRENT_PROJECT_VERSION: "2026122118"
         SWIFT_VERSION: "6.0"
         SWIFT_STRICT_CONCURRENCY: complete
         CODE_SIGN_STYLE: Automatic
@@ -92,12 +96,6 @@ targets:
           - SwiftMiner.entitlements
           - SwiftMinerRelease.entitlements
       - path: SwiftMiner.icon
-        type: file
-        buildPhase: resources
-      - path: Website/public/assets/landing/swiftbot-icon-light.png
-        type: file
-        buildPhase: resources
-      - path: Website/public/assets/landing/swiftbot-icon-dark.png
         type: file
         buildPhase: resources
       - path: Sources/SwiftMiner/WebAssets/loading-pickaxe.webp
@@ -151,7 +149,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.swiftminer.app
         MACOSX_DEPLOYMENT_TARGET: "14.0"
         MARKETING_VERSION: "1.47.1"
-        CURRENT_PROJECT_VERSION: "2026121909"
+        CURRENT_PROJECT_VERSION: "2026122118"
         INFOPLIST_KEY_CFBundleDisplayName: SwiftMiner
         INFOPLIST_KEY_CFBundleName: SwiftMiner
         CODE_SIGN_STYLE: Automatic
@@ -168,7 +166,7 @@ targets:
       configs:
         Release:
           CODE_SIGN_ENTITLEMENTS: Sources/SwiftMiner/SwiftMinerRelease.entitlements
-          OTHER_SWIFT_FLAGS: "$(inherited) -Xfrontend -disable-llvm-optzns"
+          OTHER_SWIFT_FLAGS: "$(inherited) $(SWIFTMINER_LLVM_WORKAROUND)"
           EXCLUDED_SOURCE_FILE_NAMES:
             - "$(inherited)"
             - "DebugAvatar*.png"
@@ -191,7 +189,7 @@ targets:
         SWIFT_STRICT_CONCURRENCY: complete
       configs:
         Release:
-          OTHER_SWIFT_FLAGS: "$(inherited) -Xfrontend -disable-llvm-optzns"
+          OTHER_SWIFT_FLAGS: "$(inherited) $(SWIFTMINER_LLVM_WORKAROUND)"
 
   SwiftMinerServiceTool:
     type: tool
@@ -202,6 +200,8 @@ targets:
     dependencies:
       - target: SwiftMinerCore
       - target: SwiftMinerService
+      - package: AsyncAlgorithms
+        product: AsyncAlgorithms
     settings:
       base:
         PRODUCT_NAME: SwiftMinerServiceTool
@@ -234,7 +234,7 @@ targets:
         BUNDLE_LOADER: $(TEST_HOST)
       configs:
         Release:
-          OTHER_SWIFT_FLAGS: "$(inherited) -Xfrontend -disable-llvm-optzns"
+          OTHER_SWIFT_FLAGS: "$(inherited) $(SWIFTMINER_LLVM_WORKAROUND)"
 
   SparklePublisher:
     type: tool

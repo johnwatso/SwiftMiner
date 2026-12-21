@@ -91,7 +91,6 @@
 		492E4508C0782BDFF7E7086E /* SettingsSupportingTypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9F957F048CC5621019DC58A /* SettingsSupportingTypes.swift */; };
 		494012A62954424F389F2844 /* AboutMetadataTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 849FAA0B3EF0FF79097EC216 /* AboutMetadataTests.swift */; };
 		49DF3EDEAD997B383228A000 /* GeneralSettingsPanes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 877DE35C94E3759F2ECAB592 /* GeneralSettingsPanes.swift */; };
-		4A788F3CFBE7424D7D383FA0 /* swiftbot-icon-light.png in Resources */ = {isa = PBXBuildFile; fileRef = C23F3380ABFCEE7E97359874 /* swiftbot-icon-light.png */; };
 		4B9141E0CDCC633A3A3D17DF /* SafariUpdateSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 265256371E7BB23EA12D5EC0 /* SafariUpdateSession.swift */; };
 		4BB12589A14D6DDFB46F4E66 /* MiningDataCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95DCFE43856C1C17938E1624 /* MiningDataCoordinator.swift */; };
 		4C33749FA0089E238AAACCF0 /* MarketingDashboardFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39229503F2645FA72401C529 /* MarketingDashboardFixture.swift */; };
@@ -118,10 +117,12 @@
 		5C73106DFFF460DF8CDB6B44 /* SwiftMinerCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 758AF13E9334C95906C1A325 /* SwiftMinerCore.swift */; };
 		5C9C015AB5D0821028185BC8 /* GlobalStatusBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 785FE7DC18CBE689F3317BFD /* GlobalStatusBar.swift */; };
 		5CAB6B6719145827104E700E /* MinerStateConsistencyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E59E184954577C2546E1721B /* MinerStateConsistencyTests.swift */; };
+		5D62B1B6A6FEF15867644C69 /* swiftbot-icon-light.png in Resources */ = {isa = PBXBuildFile; fileRef = 16A66B18487E52701725B040 /* swiftbot-icon-light.png */; };
 		5D719D19813209223BA476F9 /* Progress.swift in Sources */ = {isa = PBXBuildFile; fileRef = E226CD7402250468FFD4C2DF /* Progress.swift */; };
 		5E24FA6A3B012506EA7BB9AF /* SwiftConcurrencyOptimizerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B27CB9282D018C2B4E422406 /* SwiftConcurrencyOptimizerTests.swift */; };
 		5E7731FD92259B617609675C /* popup.html in Resources */ = {isa = PBXBuildFile; fileRef = 69A05685AB6FD2FAAD2107A5 /* popup.html */; };
 		5FCB29AB39702C89A1B9369F /* DiscordMarkOfficial.svg in Resources */ = {isa = PBXBuildFile; fileRef = 7C7DCDFEAD0FB5F4149126DB /* DiscordMarkOfficial.svg */; };
+		61C6EB1EE20468A11B59230E /* AppIntents.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F0E31A0069A6303E581C6D77 /* AppIntents.framework */; };
 		62A524215C8C9A485E51D8DC /* popup.css in Resources */ = {isa = PBXBuildFile; fileRef = E9CAC7E3094D84D226B5273B /* popup.css */; };
 		6424EAD9D7AFB467C6DD9DAB /* TwitchCompatibilityContractTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 743B0576F7DEE62A8930F633 /* TwitchCompatibilityContractTests.swift */; };
 		65515309E9B509F56C5FC4F8 /* AppearanceStylePicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACAD463A2950FF09AAA40BCB /* AppearanceStylePicker.swift */; };
@@ -138,7 +139,6 @@
 		69EC6D3D5E2DCA9EFBFA98E6 /* CampaignViewDataCacheTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CBE5136CD4548E8A446F3BF7 /* CampaignViewDataCacheTests.swift */; };
 		6B0B2191E7BE04136DD14985 /* MinerSupervisor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5B111F33F9BAEDF35E4BD16 /* MinerSupervisor.swift */; };
 		6B9B9D439587D9FDA426CD17 /* LegacySteamArtworkCleanup.swift in Sources */ = {isa = PBXBuildFile; fileRef = C72CB08835BE78B9F1EEE2DB /* LegacySteamArtworkCleanup.swift */; };
-		6D168F642E6D6B381318E0CE /* swiftbot-icon-dark.png in Resources */ = {isa = PBXBuildFile; fileRef = 4071B3F356974902B0B6CF44 /* swiftbot-icon-dark.png */; };
 		6E1BBF00F847568E32788958 /* OperatorSessionRenewalCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8427EF0E6F978B1E0CC98CD0 /* OperatorSessionRenewalCoordinator.swift */; };
 		6E3286C5962EC2ED6F8168EE /* MinerEngine+ChannelSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70331D88C14DE8680BE6EAE1 /* MinerEngine+ChannelSelection.swift */; };
 		6F494EFA30223D164B1DDC6C /* OverviewView+CampaignFeed.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9976A6F86FB129C6EA87D6CC /* OverviewView+CampaignFeed.swift */; };
@@ -236,6 +236,7 @@
 		B0FF381B3EB1A23C9FC62455 /* AboutWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 014E9103BF9C76AFE838F3A3 /* AboutWindow.swift */; };
 		B119C62B1833183E1EBDBB68 /* BoxArtResolutionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4435A45FA7AE10B8E9CA2F04 /* BoxArtResolutionTests.swift */; };
 		B16F074B9745C37F55F481B7 /* PubSubClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C67349DAA237D14A6C21D75 /* PubSubClient.swift */; };
+		B1F246EE866D5E50A30DB406 /* AsyncAlgorithms in Frameworks */ = {isa = PBXBuildFile; productRef = B30088A062576CD51564C468 /* AsyncAlgorithms */; };
 		B1F3DF5BB38FF41AC1825B54 /* RemoteBrowserSessionBundleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A6F54D0791742D8EE05F47D /* RemoteBrowserSessionBundleTests.swift */; };
 		B24995BC566B56EBF75CAE16 /* Settings+WebDashboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEAE41FAFC2755451A89172E /* Settings+WebDashboard.swift */; };
 		B5073D6F750D1504525FC42D /* MinerAttention.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0528E48497586BD35DE82149 /* MinerAttention.swift */; };
@@ -301,6 +302,7 @@
 		DA8BE7D6A688A1DAC5134D7E /* InventoryBenefitPreservationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59CFDCF743F4E429D038B035 /* InventoryBenefitPreservationTests.swift */; };
 		DAC7FA7B5C4D11DC4DC7327B /* SettingsBackupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2FAAA719F7BE0489949753A /* SettingsBackupTests.swift */; };
 		DC1317DA23FDBB175488AD1D /* MinerPresentedState.swift in Sources */ = {isa = PBXBuildFile; fileRef = A319936A0EDBABFEC9667ED0 /* MinerPresentedState.swift */; };
+		DC843229C1076B76471973D2 /* swiftbot-icon-dark.png in Resources */ = {isa = PBXBuildFile; fileRef = F02FF33DA22A20515CC9BD56 /* swiftbot-icon-dark.png */; };
 		DD4BEB71DFE7F4289A2EE792 /* DiscordAPIRoutesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9801029B6FF0AE01627EE293 /* DiscordAPIRoutesTests.swift */; };
 		DF835D2347542373D6FC51ED /* MinerOrderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15023E474693397C14135649 /* MinerOrderTests.swift */; };
 		E073C8BD3BBE3D5320421FC2 /* TwitchCompatibilityRecovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 368CD1F54C243641154FAD3E /* TwitchCompatibilityRecovery.swift */; };
@@ -439,6 +441,7 @@
 		15023E474693397C14135649 /* MinerOrderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MinerOrderTests.swift; sourceTree = "<group>"; };
 		150DA97EC15BAA3B90DB54A4 /* ChannelLivenessCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChannelLivenessCache.swift; sourceTree = "<group>"; };
 		165ABC94EC037719B5DE0C7E /* WebDashboardAssets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebDashboardAssets.swift; sourceTree = "<group>"; };
+		16A66B18487E52701725B040 /* swiftbot-icon-light.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "swiftbot-icon-light.png"; sourceTree = "<group>"; };
 		17054AC963AE815169890A76 /* RuntimeClock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RuntimeClock.swift; sourceTree = "<group>"; };
 		1737640DE8A51D496C5EFFF0 /* swiftminer-icon.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "swiftminer-icon.png"; sourceTree = "<group>"; };
 		19C66F8182D8FB572197B2EC /* SparkleConfigTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SparkleConfigTests.swift; sourceTree = "<group>"; };
@@ -500,7 +503,6 @@
 		3E87C19EE96031768AE0DBE4 /* Settings+GamePreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Settings+GamePreferences.swift"; sourceTree = "<group>"; };
 		3F13B7957C5A807B4A39DFE8 /* WebDashboardRoutingScript.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebDashboardRoutingScript.swift; sourceTree = "<group>"; };
 		401204D63B3DD71670C4C32A /* IdleSignOfLifeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IdleSignOfLifeTests.swift; sourceTree = "<group>"; };
-		4071B3F356974902B0B6CF44 /* swiftbot-icon-dark.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "swiftbot-icon-dark.png"; sourceTree = "<group>"; };
 		40FBB48E5544E325179C696C /* EarningLedgerStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EarningLedgerStoreTests.swift; sourceTree = "<group>"; };
 		41472EDA22183F56029E12DB /* WarningSuppressionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WarningSuppressionTests.swift; sourceTree = "<group>"; };
 		41D6E3EDBE9FEE60A15BCD57 /* GameAggregateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameAggregateTests.swift; sourceTree = "<group>"; };
@@ -662,7 +664,6 @@
 		BD8985A46BE58B3140B0E681 /* MinerAttentionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MinerAttentionTests.swift; sourceTree = "<group>"; };
 		C02547A88A4BAB2F7A7DABA7 /* TwitchBoxArt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TwitchBoxArt.swift; sourceTree = "<group>"; };
 		C0867B1993E51420263F10E5 /* ApplicationsFolderInstaller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationsFolderInstaller.swift; sourceTree = "<group>"; };
-		C23F3380ABFCEE7E97359874 /* swiftbot-icon-light.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "swiftbot-icon-light.png"; sourceTree = "<group>"; };
 		C2B4D16DB9BC1EB556FF491F /* SwiftMinerRuntime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwiftMinerRuntime.swift; sourceTree = "<group>"; };
 		C4ABAC3151CCAA6E2AF5C27C /* OverviewView+MinerActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "OverviewView+MinerActivity.swift"; sourceTree = "<group>"; };
 		C67E7250E0A8C61154B61CBB /* CampaignViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CampaignViews.swift; sourceTree = "<group>"; };
@@ -719,6 +720,7 @@
 		EF24AA4B5A85233BB489BCB9 /* UnattendedIncidentNotificationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnattendedIncidentNotificationService.swift; sourceTree = "<group>"; };
 		EF94C5B6274D4250D2A5F940 /* SwiftMinerDMEventService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwiftMinerDMEventService.swift; sourceTree = "<group>"; };
 		F01C7FACEB7BCCB9E95430C4 /* SwiftMinerCoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwiftMinerCoreTests.swift; sourceTree = "<group>"; };
+		F02FF33DA22A20515CC9BD56 /* swiftbot-icon-dark.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "swiftbot-icon-dark.png"; sourceTree = "<group>"; };
 		F071D325BFB29DE25B89EE2D /* RateLimiter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RateLimiter.swift; sourceTree = "<group>"; };
 		F0E31A0069A6303E581C6D77 /* AppIntents.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AppIntents.framework; path = System/Library/Frameworks/AppIntents.framework; sourceTree = SDKROOT; };
 		F236D61181DC6F51C8E35FC1 /* SwiftBotTypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwiftBotTypes.swift; sourceTree = "<group>"; };
@@ -742,12 +744,21 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		01A9A1BCCFE0EC5D197A3569 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				61C6EB1EE20468A11B59230E /* AppIntents.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		3FB1E4DBA7AAAFFEA1EE76BC /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 				ABC825A2520C21C44782D27B /* libSwiftMinerCore.a in Frameworks */,
 				1EE2734B85C0BF49B0910AF0 /* libSwiftMinerService.a in Frameworks */,
+				B1F246EE866D5E50A30DB406 /* AsyncAlgorithms in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -783,18 +794,9 @@
 				D40F311B87225A09994C524D /* Sources */,
 				E901A37D9DD80204A5583082 /* Tests */,
 				5629FD78F9089165C0AA11A0 /* Tools */,
-				0CF1F5FB26F91211158FEC2D /* Website */,
 				0E2CBEFF49E0F0910514CB89 /* Frameworks */,
 				7F37B3D6C20D03892E162D2D /* Products */,
 			);
-			sourceTree = "<group>";
-		};
-		0CF1F5FB26F91211158FEC2D /* Website */ = {
-			isa = PBXGroup;
-			children = (
-				CA4FB1D413643E88127F5BA7 /* public */,
-			);
-			path = Website;
 			sourceTree = "<group>";
 		};
 		0E2CBEFF49E0F0910514CB89 /* Frameworks */ = {
@@ -888,14 +890,6 @@
 				F56A7F75C670ED0909786059 /* Utils */,
 			);
 			path = SwiftMinerCore;
-			sourceTree = "<group>";
-		};
-		66D9B6409C296F40F1A9D101 /* assets */ = {
-			isa = PBXGroup;
-			children = (
-				EAB7C909338F7369A595E6DC /* landing */,
-			);
-			path = assets;
 			sourceTree = "<group>";
 		};
 		7F37B3D6C20D03892E162D2D /* Products */ = {
@@ -1134,14 +1128,6 @@
 			path = SwiftMinerService;
 			sourceTree = "<group>";
 		};
-		CA4FB1D413643E88127F5BA7 /* public */ = {
-			isa = PBXGroup;
-			children = (
-				66D9B6409C296F40F1A9D101 /* assets */,
-			);
-			path = public;
-			sourceTree = "<group>";
-		};
 		D40F311B87225A09994C524D /* Sources */ = {
 			isa = PBXGroup;
 			children = (
@@ -1157,6 +1143,8 @@
 			isa = PBXGroup;
 			children = (
 				7C7DCDFEAD0FB5F4149126DB /* DiscordMarkOfficial.svg */,
+				F02FF33DA22A20515CC9BD56 /* swiftbot-icon-dark.png */,
+				16A66B18487E52701725B040 /* swiftbot-icon-light.png */,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -1262,15 +1250,6 @@
 				F85448D61FDBFDD3A97520B4 /* WebNotificationRoutesTests.swift */,
 			);
 			path = Tests;
-			sourceTree = "<group>";
-		};
-		EAB7C909338F7369A595E6DC /* landing */ = {
-			isa = PBXGroup;
-			children = (
-				4071B3F356974902B0B6CF44 /* swiftbot-icon-dark.png */,
-				C23F3380ABFCEE7E97359874 /* swiftbot-icon-light.png */,
-			);
-			path = landing;
 			sourceTree = "<group>";
 		};
 		F09DE97B2999B05AC6EE96C1 /* SwiftMinerSafariExtension */ = {
@@ -1420,6 +1399,7 @@
 			);
 			name = SwiftMinerServiceTool;
 			packageProductDependencies = (
+				B30088A062576CD51564C468 /* AsyncAlgorithms */,
 			);
 			productName = SwiftMinerServiceTool;
 			productReference = 3ABC7C3BDCE6B1CE8756DA5A /* SwiftMinerServiceTool */;
@@ -1431,6 +1411,7 @@
 			buildPhases = (
 				C466E9EFB51587024E92D980 /* Sources */,
 				04EF1DAB522C723ECFD42A93 /* Resources */,
+				01A9A1BCCFE0EC5D197A3569 /* Frameworks */,
 			);
 			buildRules = (
 			);
@@ -1521,8 +1502,8 @@
 				5636165D5B221BDF695FD882 /* SwiftMiner.icon in Resources */,
 				2DF37CB689E6F904871F381B /* loading-gem.webp in Resources */,
 				08B14772AB522FFF80BFE0F6 /* loading-pickaxe.webp in Resources */,
-				6D168F642E6D6B381318E0CE /* swiftbot-icon-dark.png in Resources */,
-				4A788F3CFBE7424D7D383FA0 /* swiftbot-icon-light.png in Resources */,
+				DC843229C1076B76471973D2 /* swiftbot-icon-dark.png in Resources */,
+				5D62B1B6A6FEF15867644C69 /* swiftbot-icon-light.png in Resources */,
 				9095EC6A0117EEC54E815CAD /* web-logo-dark.png in Resources */,
 				AAA2F4F27D6418383B8B9681 /* web-logo-light.png in Resources */,
 			);
@@ -1976,7 +1957,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				OTHER_SWIFT_FLAGS = "$(inherited) -Xfrontend -disable-llvm-optzns";
+				OTHER_SWIFT_FLAGS = "$(inherited) $(SWIFTMINER_LLVM_WORKAROUND)";
 				PRODUCT_BUNDLE_IDENTIFIER = com.swiftminer.service;
 				PRODUCT_NAME = SwiftMinerService;
 				SDKROOT = macosx;
@@ -2013,7 +1994,7 @@
 				CODE_SIGN_ENTITLEMENTS = Sources/SwiftMinerSafariExtension/SwiftMinerSafariExtension.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 2026121909;
+				CURRENT_PROJECT_VERSION = 2026122118;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				INFOPLIST_FILE = Sources/SwiftMinerSafariExtension/Info.plist;
@@ -2045,7 +2026,7 @@
 				CODE_SIGN_ENTITLEMENTS = Sources/SwiftMiner/SwiftMinerRelease.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 2026121909;
+				CURRENT_PROJECT_VERSION = 2026122118;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				EXCLUDED_SOURCE_FILE_NAMES = (
@@ -2065,7 +2046,7 @@
 					"$(inherited)",
 					"-ObjC",
 				);
-				OTHER_SWIFT_FLAGS = "$(inherited) -Xfrontend -disable-llvm-optzns";
+				OTHER_SWIFT_FLAGS = "$(inherited) $(SWIFTMINER_LLVM_WORKAROUND)";
 				PRODUCT_BUNDLE_IDENTIFIER = com.swiftminer.app;
 				PRODUCT_NAME = SwiftMiner;
 				REGISTER_APP_GROUPS = YES;
@@ -2103,7 +2084,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				OTHER_SWIFT_FLAGS = "$(inherited) -Xfrontend -disable-llvm-optzns";
+				OTHER_SWIFT_FLAGS = "$(inherited) $(SWIFTMINER_LLVM_WORKAROUND)";
 				PRODUCT_BUNDLE_IDENTIFIER = com.swiftminer.SwiftMinerCore;
 				SDKROOT = macosx;
 				SKIP_INSTALL = YES;
@@ -2164,6 +2145,7 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = macosx;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFTMINER_LLVM_WORKAROUND = "-Xfrontend -disable-llvm-optzns";
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				SWIFT_VERSION = 5.0;
@@ -2177,7 +2159,7 @@
 				CODE_SIGN_ENTITLEMENTS = Sources/SwiftMinerSafariExtension/SwiftMinerSafariExtensionDebug.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 2026121909;
+				CURRENT_PROJECT_VERSION = 2026122118;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				INFOPLIST_FILE = Sources/SwiftMinerSafariExtension/Info.plist;
@@ -2248,7 +2230,7 @@
 				CODE_SIGN_ENTITLEMENTS = Sources/SwiftMiner/SwiftMiner.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 2026121909;
+				CURRENT_PROJECT_VERSION = 2026122118;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				INFOPLIST_FILE = Sources/SwiftMiner/Info.plist;
@@ -2288,7 +2270,7 @@
 					"@loader_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				OTHER_SWIFT_FLAGS = "$(inherited) -Xfrontend -disable-llvm-optzns";
+				OTHER_SWIFT_FLAGS = "$(inherited) $(SWIFTMINER_LLVM_WORKAROUND)";
 				PRODUCT_BUNDLE_IDENTIFIER = com.swiftminer.SwiftMinerCoreTests;
 				SDKROOT = macosx;
 				SWIFT_STRICT_CONCURRENCY = complete;
@@ -2390,6 +2372,7 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = macosx;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFTMINER_LLVM_WORKAROUND = "-Xfrontend -disable-llvm-optzns";
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 5.0;
@@ -2517,6 +2500,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 96BBB520152AB65916A7AB9A /* XCRemoteSwiftPackageReference "Sparkle" */;
 			productName = Sparkle;
+		};
+		B30088A062576CD51564C468 /* AsyncAlgorithms */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 18951E513366641D34AE8CD5 /* XCRemoteSwiftPackageReference "swift-async-algorithms" */;
+			productName = AsyncAlgorithms;
 		};
 		D556FD2F54AFA29EBC58E523 /* AsyncAlgorithms */ = {
 			isa = XCSwiftPackageProductDependency;
