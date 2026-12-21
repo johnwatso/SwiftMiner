@@ -663,21 +663,27 @@ extension TwitchAPIClient {
     /// Called on every campaign every refresh — cache hit or miss — and again before a
     /// network response is cached, so a degraded answer is repaired rather than pinned for
     /// the four-hour `campaignDetailsCacheTTL`.
-    func reconcilingCampaign(_ campaign: Campaign, cacheKey: String? = nil) -> Campaign {
+    func reconcilingCampaign(
+        _ campaign: Campaign, cacheKey: String? = nil, rememberChanges: Bool = true
+    ) -> Campaign {
         let linkStateKey = cacheKey ?? Self.cacheKey("campaign-details", userLogin, campaign.id)
         let rememberedLink = campaignLinkStateByKey[linkStateKey]
             .flatMap { $0.expiresAt > Date() ? $0.isAccountConnected : nil }
 
+        // Older caches can contain untyped subscription tiers from TV discovery.
+        // Never resurrect those when repairing incomplete watch definitions.
+        let known = lastKnownCampaignDrops[campaign.id]?.drops
         let result = CampaignRefreshPolicy.reconcile(
             fetched: campaign,
             remembered: RememberedCampaignFacts(
-                drops: lastKnownCampaignDrops[campaign.id]?.drops,
+                drops: canReadDropsDashboard ? known : known?.filter { !$0.isSubscriptionRequired },
                 channels: lastKnownApprovedChannels[campaign.id],
                 isAccountConnected: rememberedLink,
                 allowIsEnabled: lastKnownCampaignDrops[campaign.id]?.allowIsEnabled
             )
         )
 
+        guard rememberChanges else { return result.campaign }
         if result.describesRepair {
             let gates = result.repaired.map(\.rawValue).joined(separator: ", ")
             Logger.api.info(

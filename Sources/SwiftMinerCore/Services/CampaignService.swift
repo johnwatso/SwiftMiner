@@ -85,8 +85,11 @@ extension TwitchAPIClient {
     /// Both the UI and the miner use the same account-specific definitions. Keep
     /// the entire reconciliation pass on this actor so no other refresh can
     /// change the remembered facts between campaigns in the same snapshot.
-    func reconcileDiscoveredCampaigns(dashboard: [Campaign], discovered: [Campaign]) -> [Campaign] {
+    func reconcileDiscoveredCampaigns(
+        dashboard: [Campaign], discovered: [Campaign], forDisplay: Bool = false
+    ) -> [Campaign] {
         let inventoryDefinesDrops = !canReadDropsDashboard
+        var inventoryDefinitions = Set<String>()
         var campaigns = dashboard
         if !discovered.isEmpty {
             // Preserve the original first-match and append order even when Twitch
@@ -96,6 +99,9 @@ extension TwitchAPIClient {
                 indices[campaign.id] = index
             }
             for campaign in discovered {
+                if inventoryDefinesDrops, !campaign.drops.isEmpty {
+                    inventoryDefinitions.insert(campaign.id)
+                }
                 guard let index = indices[campaign.id] else {
                     Logger.campaigns.info("Discovered campaign from inventory: \(campaign.name)")
                     indices[campaign.id] = campaigns.count
@@ -116,6 +122,28 @@ extension TwitchAPIClient {
             }
         }
         // Inventory-only campaigns can also lose definitions on a later refresh.
-        return campaigns.map { reconcilingCampaign($0) }
+        guard inventoryDefinesDrops else { return campaigns.map { reconcilingCampaign($0) } }
+
+        return campaigns.enumerated().map { index, campaign in
+            let hasInventory = inventoryDefinitions.contains(campaign.id)
+            var source = campaign
+            // During an inventory outage, keep the last typed watch tiers. A channel
+            // response cannot tell an in-game item from a badge or an emote.
+            if !hasInventory, campaign.isTimeActive,
+               let known = lastKnownCampaignDrops[campaign.id]?.drops.filter({ !$0.isSubscriptionRequired }),
+               !known.isEmpty {
+                source.drops = known
+            }
+            var result = reconcilingCampaign(source, rememberChanges: hasInventory && !forDisplay)
+            // Inventory omits paid tiers. Restore them only in the feed copy so a
+            // second refresh cannot change which campaigns the miner may select.
+            if forDisplay, index < dashboard.count {
+                var ids = Set(result.drops.map(\.id))
+                for drop in dashboard[index].drops where drop.isSubscriptionRequired && ids.insert(drop.id).inserted {
+                    result.drops.append(drop)
+                }
+            }
+            return result
+        }
     }
 }

@@ -163,7 +163,8 @@ public actor CampaignDataService {
             guard generation == cacheGeneration else { return }
             let fresh = await apiClient.reconcileDiscoveredCampaigns(
                 dashboard: dashboardCampaigns,
-                discovered: inventory?.discoveredCampaigns ?? []
+                discovered: inventory?.discoveredCampaigns ?? [],
+                forDisplay: true
             )
             guard generation == cacheGeneration else { return }
 

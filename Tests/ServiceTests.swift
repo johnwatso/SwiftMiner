@@ -2579,17 +2579,74 @@ final class LiveChannelCampaignMergeTests: XCTestCase {
              reward: Reward(id: "b-\(id)", type: type, name: id, description: ""), requiredSubs: subs)
     }
 
+    private func tvClient() -> TwitchAPIClient {
+        let auth = TwitchAuthService(clientId: TwitchClientIDs.tv, tokenStore: TestTokenStore())
+        return TwitchAPIClient(authService: auth, clientId: TwitchClientIDs.tv, persistsCampaignCaches: false)
+    }
+
+    private var channelCampaign: Campaign {
+        campaign(drops: [
+            drop("warlord", minutes: 0, subs: 1, type: .inGame),
+            drop("wardog", minutes: 30, type: .inGame)
+        ])
+    }
+
+    private var inventoryCampaign: Campaign {
+        campaign(drops: [drop("wardog", minutes: 30, type: .badge)])
+    }
+
+    @MainActor
+    func testColdTVFeedKeepsPaidTierAndUsesInventoryWatchType() async throws {
+        let client = tvClient()
+        let fresh = await client.reconcileDiscoveredCampaigns(
+            dashboard: [channelCampaign], discovered: [inventoryCampaign], forDisplay: true
+        )
+        let snapshot = InventorySnapshot(
+            accountId: "tv", benefitIDs: [], progress: [], discoveredCampaigns: [inventoryCampaign], lastUpdated: Date()
+        )
+        let feed = CampaignMergeEngine.merge(fresh: fresh, cached: [], inventory: snapshot)
+        let view = try XCTUnwrap(CampaignMapper.map(campaigns: feed, inventory: snapshot).first)
+        XCTAssertEqual(view.totalDrops, 2)
+        XCTAssertEqual(view.drops.first { $0.id == "warlord" }?.requiredSubs, 1)
+        XCTAssertEqual(view.drops.first { $0.id == "wardog" }?.rewardType, .badge)
+        let remembered = await client.lastKnownCampaignDrops
+        XCTAssertTrue(remembered.isEmpty)
+    }
+
+    @MainActor
+    func testTVFeedAndInventoryOutagesDoNotChangeMinerBadgeFilter() async throws {
+        let client = tvClient()
+        _ = await client.reconcileDiscoveredCampaigns(
+            dashboard: [channelCampaign], discovered: [], forDisplay: true
+        )
+        let remembered = await client.lastKnownCampaignDrops
+        XCTAssertTrue(remembered.isEmpty)
+
+        // Simulate an older cache populated from an untyped channel before the upgrade.
+        _ = await client.reconcilingCampaign(channelCampaign)
+        for inventory in [[inventoryCampaign], []] {
+            let mining = await client.reconcileDiscoveredCampaigns(
+                dashboard: [channelCampaign], discovered: inventory
+            )
+            let result = try XCTUnwrap(mining.first)
+            XCTAssertEqual(result.drops.map(\.id), ["wardog"])
+            XCTAssertTrue(result.hasOnlyBadgesOrEmotes)
+
+            let display = await client.reconcileDiscoveredCampaigns(
+                dashboard: [channelCampaign], discovered: inventory, forDisplay: true
+            )
+            XCTAssertEqual(display.first?.subscriptionRequiredDrops.map(\.id), ["warlord"])
+            XCTAssertEqual(display.first?.drops.first { $0.id == "wardog" }?.reward?.type, .badge)
+        }
+    }
+
     /// WARDOGS: the channel lists a subscription reward and the 30-minute drop, both read as
     /// in-game; inventory knows the watch drop is a badge. Inventory's list must win, so the
     /// badge filter applies.
     func testInventoryDropsReplaceChannelDropsForLiveChannelAccounts() {
-        let fromChannel = campaign(drops: [
-            drop("warlord", minutes: 0, subs: 1, type: .inGame),
-            drop("wardog", minutes: 30, type: .inGame)
-        ])
-        let fromInventory = campaign(drops: [drop("wardog", minutes: 30, type: .badge)])
-
-        let merged = CampaignService.mergeDashboardCampaign(fromChannel, withInventory: fromInventory, inventoryDefinesDrops: true)
+        let merged = CampaignService.mergeDashboardCampaign(
+            channelCampaign, withInventory: inventoryCampaign, inventoryDefinesDrops: true
+        )
 
         XCTAssertEqual(merged.drops.map(\.id), ["wardog"])
         XCTAssertTrue(merged.hasOnlyBadgesOrEmotes)
