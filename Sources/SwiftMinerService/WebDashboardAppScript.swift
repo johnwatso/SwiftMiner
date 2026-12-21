@@ -1834,11 +1834,16 @@ extension WebDashboardAssets {
     }
 
     // The bare dashboard opens a miner. The explicit #/ route is the fleet.
-    // A missing deep link must never silently open another account.
+    // A missing explicit miner ID must never silently open another account.
     function renderHostRoute() {
       const explicit = (ROUTE.name === 'miner' || ROUTE.name === 'drops') && ROUTE.id;
-      const selected = explicit ? OPERATOR_MINERS.find(m => minerId(m) === ROUTE.id)
+      let selected = explicit ? OPERATOR_MINERS.find(m => minerId(m) === ROUTE.id)
         : ROUTE.name === 'requests' || (ROUTE.name === 'home' && location.hash) ? null : defaultMiner();
+      // Campaign links have no account ID. Keep the usual miner for shared or expired campaigns.
+      if (selected && ROUTE.name === 'campaign' && ROUTE.id) {
+        const hasCampaign = m => m.campaigns?.some(c => c.campaignId === ROUTE.id);
+        if (!hasCampaign(selected)) selected = OPERATOR_MINERS.find(hasCampaign) || selected;
+      }
       if (selected) render(selected);
       else renderOverview(OPERATOR_MINERS);
     }

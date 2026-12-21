@@ -2394,7 +2394,10 @@ final class WebDashboardSecurityTests: XCTestCase {
         let start = try XCTUnwrap(script.range(of: "function defaultMiner()"))
         let end = try XCTUnwrap(script.range(of: "function openMinerPage("))
         context.evaluateScript("""
-        let OPERATOR_MINERS = [{id:'idle',kind:'idle'}, {id:'live',kind:'mining'}];
+        let OPERATOR_MINERS = [
+            {id:'idle',kind:'idle',campaigns:[{campaignId:'paid-13'}, {campaignId:'shared'}]},
+            {id:'live',kind:'mining',campaigns:[{campaignId:'shared'}]}
+        ];
         let OPERATOR_STATE = {}, ROUTE, page, location = {hash:''};
         function minerId(p) { return p.id; }
         function getStatusConfig(p) { return p; }
@@ -2403,9 +2406,14 @@ final class WebDashboardSecurityTests: XCTestCase {
         function visit(name, id) { ROUTE = {name,id}; renderHostRoute(); return page; }
         """)
         context.evaluateScript(String(script[start.lowerBound..<end.lowerBound]))
+        XCTAssertEqual(context.evaluateScript("visit('campaign', 'paid-13')")?.toString(), "idle")
+        XCTAssertEqual(context.evaluateScript("visit('campaign', 'shared')")?.toString(), "live")
+        XCTAssertEqual(context.evaluateScript("visit('campaign', 'expired')")?.toString(), "live")
         XCTAssertEqual(context.evaluateScript("visit('home')")?.toString(), "live")
         XCTAssertEqual(context.evaluateScript("visit('drops', 'idle')")?.toString(), "idle")
         XCTAssertEqual(context.evaluateScript("OPERATOR_STATE.selectedMinerId='idle'; visit('home')")?.toString(), "idle")
+        XCTAssertEqual(context.evaluateScript("visit('campaign', 'shared')")?.toString(), "idle")
+        XCTAssertEqual(context.evaluateScript("visit('campaign', 'expired')")?.toString(), "idle")
         XCTAssertEqual(context.evaluateScript("visit('miner', 'removed')")?.toString(), "fleet")
         XCTAssertEqual(context.evaluateScript("location.hash='#/'; visit('home')")?.toString(), "fleet")
         XCTAssertEqual(context.evaluateScript("visit('requests')")?.toString(), "fleet")
