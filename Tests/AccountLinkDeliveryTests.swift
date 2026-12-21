@@ -125,7 +125,10 @@ final class AccountLinkDeliveryTests: XCTestCase {
         let miner = makeMiner(campaigns: [campaign(claimed: true)])
         let item = PendingItem(kind: .accountLink(issue(awaitingDelivery: true)), isMuted: false)
 
-        let request = item.dmRequest(miner: miner, priorityGames: [])
+        let portal = SwiftMinerPortalLink(base: "https://example.test")
+        let request = item.dmRequest(miner: miner, priorityGames: [], portal: portal)
+        XCTAssertEqual(request.portalDestination, "miner")
+        XCTAssertEqual(request.portalURL, portal?.miner(accountId: miner.accountId))
 
         XCTAssertEqual(request.messageType, .prioritisedGameNeedsLinking)
         XCTAssertEqual(request.issueKind, SwiftBotIssueKind.accountLinkDeliveryPending.rawValue)

@@ -2341,6 +2341,20 @@ final class WebDashboardSecurityTests: XCTestCase {
         XCTAssertTrue(context.evaluateScript("notice.includes('unavailable')")?.toBool() == true)
     }
 
+    func testAuditLinkWarningDoesNotCoverConnectWithEmptyCampaignList() throws {
+        let context = try XCTUnwrap(JSContext())
+        context.evaluateScript(WebDashboardAssets.routingJS)
+        context.evaluateScript("""
+            let PROJ = { campaigns: [] }, campaignsModalFocusId = null, campaignsModalOpen = false;
+            function needsOnboarding() { return false; }
+            function render() { applyRoute(); }
+            ROUTE = parseRouteHash('#/campaigns');
+            applyRoute();
+            """)
+        XCTAssertNil(context.exception)
+        XCTAssertFalse(try XCTUnwrap(context.evaluateScript("campaignsModalOpen")?.toBool()))
+    }
+
     func testAttentionFilterUsesTheSameConditionAsFleetLabels() throws {
         let context = try XCTUnwrap(JSContext())
         let script = WebDashboardAssets.appJS

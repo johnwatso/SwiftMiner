@@ -1680,7 +1680,7 @@ struct IntegrationsSettingsView: View {
     static func debugPortalDestination(for type: SwiftBotDMMessageType) -> SwiftBotPortalDestination {
         switch type {
         case .reauth: return .accountConnection
-        case .prioritisedGameNeedsLinking: return .campaigns
+        case .prioritisedGameNeedsLinking: return .miner
         case .accountActionRequired, .campaignDetected: return .campaign
         case .campaignCompleted, .dropClaimed: return .drops
         case .welcomeBack: return .miner

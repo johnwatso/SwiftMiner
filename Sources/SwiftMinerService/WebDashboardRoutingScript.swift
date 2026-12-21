@@ -79,6 +79,12 @@ extension WebDashboardAssets {
       if (key === lastAppliedRouteKey) return;
       if (PROJ && !needsOnboarding(PROJ) && (ROUTE.name === 'campaigns' || ROUTE.name === 'campaign')) {
         const id = ROUTE.id;
+        // Older link warnings used #/campaigns. Keep Connect visible when
+        // there are no browsable rows instead of opening an empty dialog.
+        if (!id && !(PROJ.campaigns || []).some(c => !c.requiresSubscription)) {
+          lastAppliedRouteKey = key;
+          return;
+        }
         const match = (PROJ.campaigns || []).find(c => c.campaignId === id);
         const visible = id && routeTarget(ROUTE);
         lastAppliedRouteKey = key;

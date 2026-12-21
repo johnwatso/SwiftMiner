@@ -25,7 +25,7 @@ final class DMPreviewPayloadTests: XCTestCase {
     func testPreviewDestinationsMatchTheProductionSendSites() {
         let expected: [SwiftBotDMMessageType: SwiftBotPortalDestination] = [
             .reauth: .accountConnection,
-            .prioritisedGameNeedsLinking: .campaigns,
+            .prioritisedGameNeedsLinking: .miner,
             .accountActionRequired: .campaign,
             .campaignDetected: .campaign,
             .campaignCompleted: .drops,

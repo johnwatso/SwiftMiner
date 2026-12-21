@@ -163,8 +163,8 @@ public actor SwiftMinerDMEventService {
             minerDisplayName: minerDisplayName,
             affectedGameId: gameId,
             eventId: "linkWarning:\(key):\(bucket(for: linkWarningCooldown))",
-            portalURL: portal?.campaigns,
-            portalDestination: portal.map { _ in SwiftBotPortalDestination.campaigns.rawValue },
+            portalURL: accountId.flatMap { portal?.miner(accountId: $0) } ?? portal?.dashboard,
+            portalDestination: portal.map { _ in SwiftBotPortalDestination.miner.rawValue },
             issueKind: issueKind.rawValue,
             helpURL: SwiftMinerHelpLink.url(for: issueKind)
         )

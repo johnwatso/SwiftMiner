@@ -597,8 +597,8 @@ struct MinerDiscordSection: View {
             minerDisplayName: miner.displayName,
             affectedGameId: campaign.game.id,
             eventId: "manualLinkReminder:\(UUID().uuidString)",
-            portalURL: portal?.campaigns,
-            portalDestination: portal.map { _ in SwiftBotPortalDestination.campaigns.rawValue },
+            portalURL: portal?.miner(accountId: miner.accountId) ?? portal?.dashboard,
+            portalDestination: portal.map { _ in SwiftBotPortalDestination.miner.rawValue },
             issueKind: issueKind.rawValue,
             helpURL: SwiftMinerHelpLink.url(for: issueKind)
         )

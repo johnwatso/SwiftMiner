@@ -150,7 +150,8 @@ final class SwiftMinerDMEventServiceTests: XCTestCase {
         XCTAssertEqual(byType[.reauth]?.portalDestination, "account_connection")
         XCTAssertEqual(byType[.reauth]?.issueKind, "connection_expired")
 
-        XCTAssertEqual(byType[.prioritisedGameNeedsLinking]?.portalURL, "\(Self.portalBase)/app#/campaigns")
+        XCTAssertEqual(byType[.prioritisedGameNeedsLinking]?.portalURL, "\(Self.portalBase)/app#/miner/account%2D1")
+        XCTAssertEqual(byType[.prioritisedGameNeedsLinking]?.portalDestination, "miner")
         XCTAssertEqual(byType[.prioritisedGameNeedsLinking]?.issueKind, "account_link_required")
 
         XCTAssertEqual(byType[.campaignDetected]?.portalURL, "\(Self.portalBase)/app#/campaign/camp%2D1")

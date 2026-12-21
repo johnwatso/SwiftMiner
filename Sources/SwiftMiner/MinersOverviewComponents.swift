@@ -782,8 +782,8 @@ struct PendingItem: Identifiable, Equatable {
                 accountId: issue.accountId,
                 minerDisplayName: issue.minerName,
                 affectedGameId: issue.gameId,
-                portalURL: portal?.campaigns,
-                portalDestination: portal.map { _ in SwiftBotPortalDestination.campaigns.rawValue },
+                portalURL: portal?.miner(accountId: issue.accountId) ?? portal?.dashboard,
+                portalDestination: portal.map { _ in SwiftBotPortalDestination.miner.rawValue },
                 issueKind: issue.linkIssueKind.rawValue,
                 helpURL: SwiftMinerHelpLink.url(for: issue.linkIssueKind)
             )

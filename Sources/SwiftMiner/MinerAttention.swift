@@ -264,8 +264,8 @@ struct MinerAttentionIssue: Equatable {
                 accountId: miner.accountId,
                 minerDisplayName: miner.displayName,
                 affectedGameId: gameId,
-                portalURL: portal?.campaigns,
-                portalDestination: portal.map { _ in SwiftBotPortalDestination.campaigns.rawValue },
+                portalURL: portal?.miner(accountId: miner.accountId) ?? portal?.dashboard,
+                portalDestination: portal.map { _ in SwiftBotPortalDestination.miner.rawValue },
                 issueKind: linkIssueKind.rawValue,
                 helpURL: SwiftMinerHelpLink.url(for: linkIssueKind)
             )
