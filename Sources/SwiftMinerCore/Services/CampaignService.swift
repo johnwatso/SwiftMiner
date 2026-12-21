@@ -89,7 +89,7 @@ extension TwitchAPIClient {
         dashboard: [Campaign], discovered: [Campaign], forDisplay: Bool = false
     ) -> [Campaign] {
         let inventoryDefinesDrops = !canReadDropsDashboard
-        var inventoryDefinitions = Set<String>()
+        var inventoryDefinitions = Set<Int>()
         var campaigns = dashboard
         if !discovered.isEmpty {
             // Preserve the original first-match and append order even when Twitch
@@ -100,7 +100,7 @@ extension TwitchAPIClient {
             }
             for campaign in discovered {
                 if inventoryDefinesDrops, !campaign.drops.isEmpty {
-                    inventoryDefinitions.insert(campaign.id)
+                    inventoryDefinitions.insert(indices[campaign.id] ?? campaigns.count)
                 }
                 guard let index = indices[campaign.id] else {
                     Logger.campaigns.info("Discovered campaign from inventory: \(campaign.name)")
@@ -125,14 +125,20 @@ extension TwitchAPIClient {
         guard inventoryDefinesDrops else { return campaigns.map { reconcilingCampaign($0) } }
 
         return campaigns.enumerated().map { index, campaign in
-            let hasInventory = inventoryDefinitions.contains(campaign.id)
+            let hasInventory = inventoryDefinitions.contains(index)
             var source = campaign
-            // During an inventory outage, keep the last typed watch tiers. A channel
-            // response cannot tell an in-game item from a badge or an emote.
-            if !hasInventory, campaign.isTimeActive,
-               let known = lastKnownCampaignDrops[campaign.id]?.drops.filter({ !$0.isSubscriptionRequired }),
-               !known.isEmpty {
-                source.drops = known
+            if !hasInventory {
+                // Channel rewards lack types. Reuse typed watch definitions by ID,
+                // keeping new tiers so an earlier award cannot finish the campaign.
+                // Reconciliation below also restores tiers missing from this response.
+                source.drops.removeAll(where: \.isSubscriptionRequired)
+                if campaign.isTimeActive, let known = lastKnownCampaignDrops[campaign.id]?.drops {
+                    let byID = Dictionary(
+                        known.filter { !$0.isSubscriptionRequired }.map { ($0.id, $0) },
+                        uniquingKeysWith: { first, _ in first }
+                    )
+                    source.drops = source.drops.map { byID[$0.id] ?? $0 }
+                }
             }
             var result = reconcilingCampaign(source, rememberChanges: hasInventory && !forDisplay)
             // Inventory omits paid tiers. Restore them only in the feed copy so a

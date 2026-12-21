@@ -1,4 +1,5 @@
 import XCTest
+@testable import SwiftMiner
 @testable import SwiftMinerCore
 
 @MainActor
@@ -2593,6 +2594,36 @@ final class LiveChannelCampaignMergeTests: XCTestCase {
 
     private var inventoryCampaign: Campaign {
         campaign(drops: [drop("wardog", minutes: 30, type: .badge)])
+    }
+
+    @MainActor
+    func testColdTVMiningExcludesPaidTiersWithoutInventory() async throws {
+        let client = tvClient()
+        let mining = await client.reconcileDiscoveredCampaigns(dashboard: [channelCampaign], discovered: [])
+        XCTAssertEqual(mining.first?.drops.map(\.id), ["wardog"])
+        let display = await client.reconcileDiscoveredCampaigns(
+            dashboard: [channelCampaign], discovered: [], forDisplay: true
+        )
+        XCTAssertEqual(display.first?.subscriptionRequiredDrops.map(\.id), ["warlord"])
+    }
+
+    @MainActor
+    func testReviewTVNewWatchTierAfterInventoryOmission() async throws {
+        let client = tvClient()
+        var original = drop("wardog", minutes: 30, type: .badge)
+        original.benefitIds = ["earned"]
+        let previous = inventoryCampaign.withDrops([original])
+        _ = await client.reconcileDiscoveredCampaigns(dashboard: [previous], discovered: [previous])
+        let new = channelCampaign.withDrops(channelCampaign.drops + [drop("newWatch", minutes: 90, type: .inGame)])
+        let next = await client.reconcileDiscoveredCampaigns(dashboard: [new], discovered: [])
+        let snapshot = InventorySnapshot(accountId: "tv", benefitIDs: ["earned"], progress: [], discoveredCampaigns: [], lastUpdated: Date())
+        let merged = DropsService.mergeInventory(snapshot, into: next)
+        let drops = try XCTUnwrap(merged.first).drops
+        XCTAssertEqual(drops.map(\.id), ["wardog", "newWatch"])
+        XCTAssertEqual(drops.first?.reward?.type, .badge)
+        XCTAssertEqual(drops.first?.isClaimed, true)
+        XCTAssertEqual(drops.last?.isClaimed, false)
+        XCTAssertTrue(MinerManager.completedCampaigns(in: merged).isEmpty, "Reported a completed campaign despite a new, unclaimed watch tier")
     }
 
     @MainActor
