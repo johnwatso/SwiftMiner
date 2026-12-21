@@ -107,7 +107,7 @@ enum DropsCampaignFilterRules {
         isPrioritised: Bool = false,
         now: Date
     ) -> Set<DropFilter> {
-        let curated = campaign.relevance != .irrelevant
+        let curated = campaign.relevance != .irrelevant || campaign.isCreatorDrop
         if campaign.isExpired(now: now) { return curated ? [.ended] : [] }
 
         var result: Set<DropFilter> = isPrioritised ? [.prioritised] : []
@@ -126,6 +126,19 @@ enum DropsCampaignFilterRules {
             : !accounts.isEmpty && accounts.allSatisfy { $0.miningStatus == .claimed }
         if completed {
             result.insert(.completed)
+            return result
+        }
+
+        // Creator badges arrive with no game account link. Only a real Twitch
+        // sign-in problem needs setup, including on pre-upgrade snapshots.
+        if campaign.isCreatorDrop {
+            if accounts.contains(where: { $0.miningStatus == .needsAuth }) { result.insert(.needsSetup) }
+            let available = accounts.filter { $0.miningStatus != .needsAuth }
+            if !available.isEmpty && available.allSatisfy({ $0.miningStatus == .claimed || $0.miningStatus == .claimedUnlinked }) {
+                result.insert(.completed)
+            } else if accounts.isEmpty || !available.isEmpty {
+                result.insert(.active)
+            }
             return result
         }
 

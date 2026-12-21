@@ -87,15 +87,19 @@ struct DropsListView: View {
                             emptyFilterState
                         } else {
                             ForEach(context.visibleGroupedCampaigns) { group in
-                                GameCampaignDeckCard(
-                                    group: group,
-                                    selectedAccountId: selectedMinerAccountId,
-                                    stackMinerDetails: stackMinerDetails,
-                                    activityProvider: { campaign in
-                                        context.activityByCampaignId[campaign.id] ?? activity(for: campaign)
-                                    }
-                                )
-                                .transition(.opacity.combined(with: .scale(scale: 0.985)))
+                                if group.id == CampaignViewData.creatorGroupID {
+                                    CreatorDropsCard(group: group, selectedAccountID: selectedMinerAccountId)
+                                } else {
+                                    GameCampaignDeckCard(
+                                        group: group,
+                                        selectedAccountId: selectedMinerAccountId,
+                                        stackMinerDetails: stackMinerDetails,
+                                        activityProvider: { campaign in
+                                            context.activityByCampaignId[campaign.id] ?? activity(for: campaign)
+                                        }
+                                    )
+                                    .transition(.opacity.combined(with: .scale(scale: 0.985)))
+                                }
                             }
 
                             if context.groupedCampaigns.count > visibleGroupLimit {
@@ -358,7 +362,11 @@ struct DropsListView: View {
     private func matchesSearch(_ campaign: CampaignViewData) -> Bool {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return true }
-        let haystack = ([campaign.gameName, campaign.campaignName] + campaign.drops.map(\.name))
+        var terms = [campaign.gameName, campaign.campaignName]
+        if campaign.isCreatorDrop {
+            terms += [CampaignViewData.creatorGroupTitle, campaign.creator?.displayName ?? "", campaign.creator?.login ?? ""]
+        }
+        let haystack = (terms + campaign.drops.map(\.name))
             .joined(separator: " ")
         return haystack.localizedCaseInsensitiveContains(query)
     }
@@ -366,10 +374,11 @@ struct DropsListView: View {
     // Group only the campaigns that passed the filters. A group's display
     // state (such as Needs Setup) must never veto a Prioritised match.
     static func groupedCampaigns(from renderedCampaigns: [CampaignViewData], now: Date) -> [GameAggregate] {
-        let activeCampaigns = renderedCampaigns.filter { !$0.isExpired(now: now) }
-        let endedCampaigns = renderedCampaigns.filter { $0.isExpired(now: now) }
+        // Keep all matching creator events under one disclosure, even with Ended selected.
+        let grouped = renderedCampaigns.filter { !$0.isExpired(now: now) || $0.isCreatorDrop }
+        let endedCampaigns = renderedCampaigns.filter { $0.isExpired(now: now) && !$0.isCreatorDrop }
 
-        let activeGroups = GameAggregateBuilder.buildDrops(from: activeCampaigns, now: now)
+        let activeGroups = GameAggregateBuilder.buildDrops(from: grouped, now: now)
         let endedGroups = endedCampaigns.map { endedCampaignGroup(for: $0, now: now) }
 
         return (activeGroups + endedGroups)

@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import SwiftMiner
 @testable import SwiftMinerCore
@@ -423,6 +424,86 @@ final class DropsMinerCampaignFilterTests: XCTestCase {
                 irlClaim,
                 excludedGames: [Game.specialIRLCategoryId]
             )
+        )
+    }
+
+    @MainActor
+    func testCollapsedCreatorCardMatchesActiveGameHeight() throws {
+        let navigation = NavigationModel(clientId: "test", minerManager: MinerManager(clientId: "test", tokenStore: TestTokenStore()))
+        func height(of view: some View) -> CGFloat {
+            NSHostingView(rootView: view.frame(width: 960).fixedSize(horizontal: false, vertical: true)
+                .environment(navigation)).fittingSize.height
+        }
+        for paid in [false, true] {
+            let drops = (0..<4).map { index in
+                DropViewData(
+                    id: "drop-\(index)", name: "Badge \(index)", description: nil, imageURL: nil, rewardType: .badge,
+                    requiredMinutes: 60, currentMinutes: 0, progress: 0, isClaimed: false, isClaimable: false,
+                    isEarnable: false, isSubscriptionRequired: paid && index == 0
+                )
+            }
+            func group(game: String) throws -> GameAggregate {
+                let event = CampaignViewData(
+                    id: "event", gameName: game, campaignName: "Watch Party", artworkURL: nil,
+                    progress: 0, isClaimed: false, dropsClaimed: 0, totalDrops: drops.count,
+                    startDate: now.addingTimeInterval(-600), endDate: now.addingTimeInterval(600), drops: drops
+                )
+                return try XCTUnwrap(DropsListView.groupedCampaigns(from: [event], now: now).first)
+            }
+            let game = GameCampaignDeckCard(group: try group(game: "Example"), selectedAccountId: nil) { _ in
+                CampaignActivitySnapshot(state: .ready, activeMiners: [], claimableDropCount: 0, claimedRewardCount: 0)
+            }
+            let creator = CreatorDropsCard(group: try group(game: ""), selectedAccountID: nil)
+            XCTAssertEqual(height(of: creator), height(of: game), accuracy: 1, "Subscription notice shown: \(paid)")
+        }
+    }
+
+    @MainActor
+    func testCreatorCardGroupsByChannelAcrossEventsAndKeepsUnidentifiedCreatorsSeparate() throws {
+        let first = DropCreator(id: "1", login: "one", displayName: "Same")
+        let second = DropCreator(id: "2", login: "two", displayName: "Same")
+        let events = [
+            creatorEvent("a", creator: first), creatorEvent("b", creator: first, ended: true),
+            creatorEvent("c", creator: second), creatorEvent("d"), creatorEvent("e")
+        ]
+        let game = makeCampaign(id: "ordinary", gameName: "Other", accountStates: [])
+        let groups = DropsListView.groupedCampaigns(from: events + [game], now: now)
+        XCTAssertEqual(groups.count, 2)
+        let group = try XCTUnwrap(groups.first { $0.id == CampaignViewData.creatorGroupID })
+        XCTAssertEqual(group.gameName, "Twitch Creator Drops")
+        XCTAssertEqual(group.campaigns.count, 5)
+        XCTAssertEqual(group.aggregateState, .ready)
+        let rows = CreatorDropsRow.rows(for: group.campaigns.map(\.campaign))
+        XCTAssertEqual(rows.count, 4)
+        XCTAssertEqual(rows.first { $0.creator == first }?.campaigns.count, 2)
+        XCTAssertEqual(Set(rows.filter { $0.creator == nil }.map(\.title)), ["Event d", "Event e"])
+    }
+
+    func testCreatorFiltersIgnoreGameLinksButRespectTwitchSignInAndClaims() {
+        let event = creatorEvent("active", states: [.blocked, .claimedUnlinked, .needsAuth])
+        XCTAssertEqual(DropsCampaignFilterRules.filters(for: event, selectedAccountId: "0", now: now), [.active])
+        XCTAssertEqual(DropsCampaignFilterRules.filters(for: event, selectedAccountId: "1", now: now), [.completed])
+        XCTAssertEqual(DropsCampaignFilterRules.filters(for: event, selectedAccountId: "2", now: now), [.needsSetup])
+        XCTAssertEqual(DropsCampaignFilterRules.filters(for: creatorEvent("end", ended: true), now: now), [.ended])
+        XCTAssertFalse(creatorEvent("game", game: "Actual Game").isCreatorDrop)
+        XCTAssertFalse(creatorEvent("unknown", badge: false).isCreatorDrop)
+    }
+
+    private func creatorEvent(
+        _ id: String, creator: DropCreator? = nil, ended: Bool = false, game: String = "",
+        badge: Bool = true, states: [AccountMiningStatus] = [.blocked]
+    ) -> CampaignViewData {
+        CampaignViewData(
+            id: id, gameName: game, campaignName: "Event \(id)", artworkURL: nil, progress: 0,
+            isClaimed: false, dropsClaimed: 0, totalDrops: 1, relevance: .irrelevant,
+            startDate: now.addingTimeInterval(-600), endDate: now.addingTimeInterval(ended ? -60 : 60),
+            drops: [DropViewData(
+                id: "drop-\(id)", name: "", description: nil, imageURL: nil, rewardType: badge ? .badge : .inGame,
+                requiredMinutes: 60, currentMinutes: 0, progress: 0, isClaimed: false, isClaimable: false, isEarnable: false
+            )],
+            accountStates: states.enumerated().map { index, state in
+                AccountState(accountId: String(index), username: "Miner", initials: "M", miningStatus: state)
+            }, creator: creator
         )
     }
 

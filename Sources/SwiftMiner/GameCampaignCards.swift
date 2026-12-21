@@ -251,27 +251,24 @@ struct GameCampaignDeckCard: View {
     }
 
     private func campaignDetails(_ drops: [DropViewData], accounts: [AccountState]) -> some View {
-        HStack(spacing: 16) {
-            GameArtworkCard(url: group.artworkURL, width: 92)
-            VStack(alignment: .leading, spacing: 10) {
-                titleBlock(count: drops.count, compact: false)
-                if group.campaigns.contains(where: { $0.campaign.hasSubscriptionRequiredRewards }) {
-                    Label("Paid subscription required for marked rewards", systemImage: "creditcard.fill")
-                        .font(.caption)
-                        .foregroundStyle(.pink)
-                }
-                if drops.isEmpty {
-                    Text("No rewards available").font(.caption).foregroundStyle(.secondary)
-                } else {
-                    rewardShelf(drops, accounts: accounts, style: drops.count <= 2 ? .named : .standard)
-                }
+        DropsCampaignHeader(
+            hasSubscriptionRewards: group.campaigns.contains { $0.campaign.hasSubscriptionRequiredRewards }
+        ) {
+            CampaignCardArtwork(url: group.artworkURL)
+        } title: {
+            titleBlock(count: drops.count, compact: false)
+        } rewards: {
+            if drops.isEmpty {
+                Text("No rewards available").font(.caption).foregroundStyle(.secondary)
+            } else {
+                rewardShelf(drops, accounts: accounts, style: drops.count <= 2 ? .named : .standard)
             }
         }
     }
 
     private func completedCard(_ miners: DropsMinerSummary, drops: [DropViewData]) -> some View {
         HStack(spacing: 16) {
-            GameArtworkCard(url: group.artworkURL, width: 48)
+            CampaignCardArtwork(url: group.artworkURL).dropsArtworkFrame(width: 48)
             VStack(alignment: .leading, spacing: 7) {
                 titleBlock(count: drops.count, compact: true)
                 if stackMinerDetails && !drops.isEmpty {
@@ -438,21 +435,11 @@ private struct DropsMinerRow: View {
     @ViewBuilder private var value: some View {
         if let progress {
             let active = appearance.usesTintedSurfaces && account.miningStatus == .mining
-            HStack(spacing: 6) {
-                let width: CGFloat = singleColumn ? 82 : 60
-                Capsule().fill(.primary.opacity(0.12))
-                    .frame(width: width, height: 4)
-                    .overlay(alignment: .leading) {
-                        Capsule()
-                            .fill(active ? appearance.progressFill : AnyShapeStyle(status.tint))
-                            .frame(width: width * progress)
-                    }
-                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: progress)
-                Text("\(Int(progress * 100))%")
-                    .monospacedDigit()
-                    .fontWeight(.semibold)
-                    .foregroundStyle(active ? appearance.accent : status.tint)
-            }
+            Text("\(status.name) · \(Int(progress * 100))%")
+                .monospacedDigit()
+                .fontWeight(.medium)
+                .foregroundStyle(active ? appearance.accent : status.tint)
+                .fixedSize(horizontal: true, vertical: false)
         } else {
             Text(status.name)
                 .foregroundStyle(account.miningStatus == .claimed ? Color.secondary : status.tint)
@@ -460,12 +447,32 @@ private struct DropsMinerRow: View {
     }
 }
 
-private struct GameArtworkCard: View {
-    let url: URL?
-    let width: CGFloat
+/// Active games and creator events share the same artwork, title and reward geometry.
+struct DropsCampaignHeader<Artwork: View, Title: View, Rewards: View>: View {
+    let hasSubscriptionRewards: Bool
+    @ViewBuilder let artwork: Artwork
+    @ViewBuilder let title: Title
+    @ViewBuilder let rewards: Rewards
 
     var body: some View {
-        CampaignCardArtwork(url: url)
+        HStack(spacing: 16) {
+            artwork.dropsArtworkFrame(width: 92)
+            VStack(alignment: .leading, spacing: 10) {
+                title
+                if hasSubscriptionRewards {
+                    Label("Paid subscription required for marked rewards", systemImage: "creditcard.fill")
+                        .font(.caption)
+                        .foregroundStyle(.pink)
+                }
+                rewards
+            }
+        }
+    }
+}
+
+private extension View {
+    func dropsArtworkFrame(width: CGFloat) -> some View {
+        self
             .frame(width: width, height: width * 4 / 3)
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay {
@@ -484,7 +491,7 @@ struct BeautifulRewardCard: View {
     @State private var loadedArtwork: LoadedCampaignArtwork?
 
     enum Style {
-        case named, standard, thumbnail
+        case named, standard, creator, thumbnail
     }
 
     let style: Style
@@ -493,7 +500,7 @@ struct BeautifulRewardCard: View {
     private var wellSize: CGFloat {
         switch style {
         case .named: return 60
-        case .standard: return compactSpacing ? 52 : 56
+        case .standard, .creator: return compactSpacing ? 52 : 56
         case .thumbnail: return 36
         }
     }
@@ -531,7 +538,7 @@ struct BeautifulRewardCard: View {
                         durationLabel
                     }
                 }
-            case .standard:
+            case .standard, .creator:
                 VStack(spacing: 4) {
                     rewardWell
                     durationLabel
@@ -604,7 +611,7 @@ struct BeautifulRewardCard: View {
     private var statusBadge: some View {
         if drop.isClaimed {
             badge("checkmark", color: .green, glyphSize: 9)
-        } else if drop.isSubscriptionRequired {
+        } else if drop.isSubscriptionRequired && style != .creator {
             badge("creditcard.fill", color: .pink, glyphSize: 8)
         } else if drop.isClaimable {
             badge("sparkles", color: .orange, glyphSize: 9)
@@ -625,14 +632,16 @@ struct BeautifulRewardCard: View {
     /// Sits under the well rather than over the art, so nothing covers a reward.
     private var durationLabel: some View {
         let needsSubscription = drop.isSubscriptionRequired && !drop.isClaimed
+        let subscriptions = drop.requiredSubs ?? 0
+        let subLabel = subscriptions > 1 ? "\(subscriptions) subs" : "Sub"
         return HStack(spacing: 4) {
             if needsSubscription || style == .named {
-                Image(systemName: needsSubscription ? "creditcard.fill" : "timer")
+                Image(systemName: drop.isSubscriptionRequired ? "creditcard.fill" : "timer")
             }
-            Text(needsSubscription ? "Sub" : Self.duration(minutes: drop.requiredMinutes))
+            Text(drop.isSubscriptionRequired ? subLabel : Self.duration(minutes: drop.requiredMinutes))
         }
         .font(.system(size: 10.5, weight: .medium, design: .rounded))
-        .foregroundStyle(needsSubscription ? Color.pink : .secondary)
+        .foregroundStyle(needsSubscription ? (style == .creator ? Color.primary : Color.pink) : .secondary)
         .lineLimit(1)
         .minimumScaleFactor(0.85)
     }
@@ -647,14 +656,16 @@ struct BeautifulRewardCard: View {
     /// Only the reward's name and description are worth surfacing on hover, so this is
     /// a tooltip rather than a popover covering the cards around it.
     private var helpText: String {
-        var lines = ["\(drop.name) — \(statusTitle)"]
+        var lines = [drop.name.isEmpty ? statusTitle : "\(drop.name) — \(statusTitle)"]
         if !claimantNames.isEmpty {
             lines.append(claimantHelpText)
         }
         if let description = drop.description, !description.isEmpty {
             lines.append(description)
         }
-        lines.append("Requires \(drop.requiredMinutes) min")
+        if drop.requiredMinutes > 0 {
+            lines.append("Requires \(drop.requiredMinutes) min")
+        }
         return lines.joined(separator: "\n")
     }
 

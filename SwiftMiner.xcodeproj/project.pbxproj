@@ -23,6 +23,7 @@
 		072759399B5125E50C265A22 /* IntegrationsSettingsPanes.swift in Sources */ = {isa = PBXBuildFile; fileRef = F50CF1B1050F2BDF27036807 /* IntegrationsSettingsPanes.swift */; };
 		08B14772AB522FFF80BFE0F6 /* loading-pickaxe.webp in Resources */ = {isa = PBXBuildFile; fileRef = 845B974B71E755A9A590B3CD /* loading-pickaxe.webp */; };
 		0B2E0AC6FE0D7B1B112DFD02 /* AdminLinkingService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9559DA840299AFF90133587 /* AdminLinkingService.swift */; };
+		0C689DBA84A56AA5547AD6EF /* CreatorDropsCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76F19B4392F92120515B9C17 /* CreatorDropsCard.swift */; };
 		0D995C679C6A69A7987358F5 /* AvatarColorPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC1C3BBE23D89A6B89C33602 /* AvatarColorPalette.swift */; };
 		0DA97EF00308C1F2837F3394 /* LogExporterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 637C207EE3AF4206DA9F2C8F /* LogExporterTests.swift */; };
 		0F4C7F2D087B2AFAEBDBE260 /* PrimaryStateResolverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD5023EC681D53196C9F4350 /* PrimaryStateResolverTests.swift */; };
@@ -568,6 +569,7 @@
 		7559E3ABB6B9BA9EDAFCA012 /* NavigationProjectionStateProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavigationProjectionStateProvider.swift; sourceTree = "<group>"; };
 		758AF13E9334C95906C1A325 /* SwiftMinerCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwiftMinerCore.swift; sourceTree = "<group>"; };
 		761F9A6E040E9D6034DFEC8C /* DebugAvatarPixelPandaDiscord.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = DebugAvatarPixelPandaDiscord.png; sourceTree = "<group>"; };
+		76F19B4392F92120515B9C17 /* CreatorDropsCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CreatorDropsCard.swift; sourceTree = "<group>"; };
 		785FE7DC18CBE689F3317BFD /* GlobalStatusBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalStatusBar.swift; sourceTree = "<group>"; };
 		7927ABF8F37989EBDD6D2F55 /* TwitchBrowserIntegrityIssuer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TwitchBrowserIntegrityIssuer.swift; sourceTree = "<group>"; };
 		7A5BB01DA1C922DCEF69AD69 /* MinerManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MinerManager.swift; sourceTree = "<group>"; };
@@ -938,6 +940,7 @@
 				C67E7250E0A8C61154B61CBB /* CampaignViews.swift */,
 				A5838C1AEB6D4797976C6C65 /* ContentView.swift */,
 				87DA7758FAC012A62B587018 /* CrashSentinel.swift */,
+				76F19B4392F92120515B9C17 /* CreatorDropsCard.swift */,
 				31B9D0BF6E195096BE8D2550 /* DiskCacheBudget.swift */,
 				1F950E8C5A6FB7A2598984E0 /* DropFilter.swift */,
 				6E08A9966225179B652AC9C8 /* DropsMinerCampaignFilter.swift */,
@@ -1709,6 +1712,7 @@
 				802FA8EC02560A28823938FA /* CampaignViews.swift in Sources */,
 				CFEDF8BC7550B1E1AF61C70D /* ContentView.swift in Sources */,
 				5B26594BEDC158A0769682AB /* CrashSentinel.swift in Sources */,
+				0C689DBA84A56AA5547AD6EF /* CreatorDropsCard.swift in Sources */,
 				87C85D9A4E99D53113552020 /* DiskCacheBudget.swift in Sources */,
 				F4F5E8141E096FB456EEA30A /* DropFilter.swift in Sources */,
 				473E3173DC609890A19F09A2 /* DropsMinerCampaignFilter.swift in Sources */,

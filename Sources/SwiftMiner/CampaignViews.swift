@@ -243,10 +243,6 @@ struct DropRowView: View {
                     DropStateBadge(drop: drop)
                 }
 
-                ProgressView(value: drop.progress, total: 1.0)
-                    .progressViewStyle(.linear)
-                    .tint(progressTint)
-
                 HStack(spacing: 8) {
                     Text(drop.isSubscriptionRequired && !drop.isClaimed ? "Paid Twitch sub required" : "\(drop.currentMinutes) / \(drop.requiredMinutes) min")
                         .font(.system(.caption, design: .rounded).weight(.bold))
@@ -336,13 +332,6 @@ struct DropRowView: View {
         case .emote: return "face.smiling.fill"
         case .inGame: return "gift.fill"
         }
-    }
-
-    private var progressTint: Color {
-        if drop.isClaimed { return .green }
-        if drop.isClaimable { return .orange }
-        if drop.isEarnable { return .blue }
-        return .secondary
     }
 }
 
