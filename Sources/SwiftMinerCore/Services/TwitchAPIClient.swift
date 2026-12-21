@@ -515,8 +515,8 @@ public actor TwitchAPIClient {
             "variables": ["id": userId],
         ])
 
-        let data = try await performMeasuredRequest(request, operationName: "PublicProfileImage")
-        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+        let result = try await performMeasuredRequest(request, operationName: "PublicProfileImage")
+        guard let json = try result.decoded.get() as? [String: Any],
               let payload = json["data"] as? [String: Any],
               let user = payload["user"] as? [String: Any],
               let value = user["profileImageURL"] as? String,
@@ -996,8 +996,8 @@ public actor TwitchAPIClient {
             }
             """
         ])
-        let data = try await performMeasuredRequest(request, operationName: operation)
-        let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        let result = try await performMeasuredRequest(request, operationName: operation)
+        let json = try result.decoded.get() as? [String: Any]
         guard (json?["errors"] as? [Any])?.isEmpty != false,
               let response = json?["data"] as? [String: Any],
               let search = response["searchFor"] as? [String: Any],
@@ -1428,7 +1428,10 @@ public actor TwitchAPIClient {
 
     // MARK: - Private Helper Methods
 
+    /// Kept inside the API actor. Transport error checks and response contracts
+    /// can inspect the same decoded body without sending Any across actors.
     private struct RequestResult {
+        let decoded: Result<Any, Error>
         let data: Data
         let retryCount: Int
         let coordinationWaitSeconds: TimeInterval
@@ -1516,7 +1519,8 @@ public actor TwitchAPIClient {
                     var persistedQueryMissing = false
                     var integrityRejected = false
                     var retryableGraphQLError: String?
-                    if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                    let decoded = Result { try JSONSerialization.jsonObject(with: data) }
+                    if let json = try? decoded.get() as? [String: Any],
                        let errors = json["errors"] as? [[String: Any]] {
                         // One reply can carry an error per failed field; a Twitch outage
                         // produced hundreds of identical lines a second. Log each distinct
@@ -1607,7 +1611,7 @@ public actor TwitchAPIClient {
 
                     exhaustedPersistedQueries[operationName] = nil
                     return RequestResult(
-                        data: data,
+                        decoded: decoded, data: data,
                         retryCount: attempt - 1,
                         coordinationWaitSeconds: coordinationWaitSeconds
                     )
@@ -1672,7 +1676,7 @@ public actor TwitchAPIClient {
         _ request: URLRequest,
         operationName: String,
         rateLimitWaitSeconds: TimeInterval = 0
-    ) async throws -> Data {
+    ) async throws -> RequestResult {
         let startedAt = Date()
         do {
             let result = try await makeRequestWithRetry(request, operationName: operationName)
@@ -1683,7 +1687,7 @@ public actor TwitchAPIClient {
                 retryCount: result.retryCount,
                 rateLimitWaitSeconds: rateLimitWaitSeconds + result.coordinationWaitSeconds
             )
-            return result.data
+            return result
         } catch {
             await PerformanceDiagnostics.shared.recordRequest(
                 operation: operationName,
@@ -1719,7 +1723,7 @@ public actor TwitchAPIClient {
 
         let operationName = Self.restOperationName(method: method, url: url)
         do {
-            return try await performMeasuredRequest(request, operationName: operationName)
+            return try await performMeasuredRequest(request, operationName: operationName).data
         } catch TwitchMinerError.tokenExpired where allowRefreshRetry {
             await PerformanceDiagnostics.shared.recordTokenRefresh(operation: operationName)
             await traceGQLDebug { "[TwitchAPIClient] \(operationName): token expired, forcing refresh and retrying once" }
@@ -1739,8 +1743,7 @@ public actor TwitchAPIClient {
     /// Detects `PersistedQueryNotFound` and surfaces it as a clear error.
     func makeGraphQLRequest(
         request: GraphQLRequest,
-        allowRefreshRetry: Bool = true,
-        allowHashFallback: Bool = true
+        allowRefreshRetry: Bool = true
     ) async throws -> Data {
         let operationName = request.operationName
         let query = GQLQuery(rawValue: operationName)
@@ -1807,11 +1810,12 @@ public actor TwitchAPIClient {
         urlRequest.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
 
         do {
-            let data = try await performMeasuredRequest(
+            let result = try await performMeasuredRequest(
                 urlRequest,
                 operationName: operationName,
                 rateLimitWaitSeconds: 0
             )
+            let data = result.data
             if let query {
                 // Judge the body before trusting the hash. `accept` used to fire on transport
                 // success alone, which cannot distinguish a usable document from a different
@@ -1819,7 +1823,7 @@ public actor TwitchAPIClient {
                 // catch that handles a retired persisted query: the hash is retired and the
                 // bundled document retried, so a bad discovery costs one request, not a day.
                 if request.sha256Hash != query.bundledHash,
-                   !query.responseSatisfiesContract(data) {
+                   !query.responseSatisfiesContract(json: try? result.decoded.get() as? [String: Any]) {
                     // A reply that says Twitch's backend failed proves nothing about the
                     // hash. Retiring a working discovered hash over an outage is the same
                     // mistake as asking the user for a compatibility update over one.
@@ -1839,7 +1843,7 @@ public actor TwitchAPIClient {
             }
             return data
         } catch let error as TwitchMinerError
-            where allowHashFallback && error.isTwitchAPICompatibilityIssue {
+            where error.isTwitchAPICompatibilityIssue {
             guard let query else { throw error }
             // The extension may observe a newer candidate while this request is in
             // flight. Judge the hash that was actually sent; never discard the newer
@@ -1898,8 +1902,7 @@ public actor TwitchAPIClient {
             )
             return try await makeGraphQLRequest(
                 request: fallback,
-                allowRefreshRetry: allowRefreshRetry,
-                allowHashFallback: false
+                allowRefreshRetry: allowRefreshRetry
             )
         } catch TwitchMinerError.tokenExpired where allowRefreshRetry {
             await PerformanceDiagnostics.shared.recordTokenRefresh(operation: operationName)
@@ -1907,8 +1910,7 @@ public actor TwitchAPIClient {
             _ = try await refreshAccessTokenAfterExpiry()
             return try await makeGraphQLRequest(
                 request: request,
-                allowRefreshRetry: false,
-                allowHashFallback: allowHashFallback
+                allowRefreshRetry: false
             )
         } catch TwitchMinerError.tokenExpired {
             throw Self.rejectedSavedSessionError(operation: operationName)
@@ -1941,7 +1943,7 @@ public actor TwitchAPIClient {
             )
         }
         let exhaustedAt = exhaustedPersistedQueries[query.rawValue]
-        let data = try await makeRawGraphQLRequest(
+        let result = try await rawGraphQLResponse(
             body: [
                 "operationName": query.rawValue,
                 "query": document,
@@ -1956,7 +1958,8 @@ public actor TwitchAPIClient {
         if let exhaustedAt {
             exhaustedPersistedQueries[query.rawValue] = exhaustedAt
         }
-        guard query.responseSatisfiesContract(data) else {
+        let data = result.data
+        guard query.responseSatisfiesContract(json: try? result.decoded.get() as? [String: Any]) else {
             if let failure = reportedServerFailure(query, in: data) { throw failure }
             let messages = GQLQuery.serverFailureMessages(in: data)
             throw TwitchMinerError.twitchAPICompatibility(
@@ -1974,6 +1977,14 @@ public actor TwitchAPIClient {
         operationName: String,
         allowRefreshRetry: Bool = true
     ) async throws -> Data {
+        try await rawGraphQLResponse(body: body, operationName: operationName, allowRefreshRetry: allowRefreshRetry).data
+    }
+
+    private func rawGraphQLResponse(
+        body: [String: Any],
+        operationName: String,
+        allowRefreshRetry: Bool = true
+    ) async throws -> RequestResult {
         await traceGQL(operationName)
 
         guard let requestURL = URL(string: gqlUrl) else {
@@ -2008,7 +2019,7 @@ public actor TwitchAPIClient {
             await PerformanceDiagnostics.shared.recordTokenRefresh(operation: operationName)
             await traceGQLDebug { "[TwitchAPIClient] \(operationName): token expired, forcing refresh and retrying once" }
             _ = try await refreshAccessTokenAfterExpiry()
-            return try await makeRawGraphQLRequest(
+            return try await rawGraphQLResponse(
                 body: body,
                 operationName: operationName,
                 allowRefreshRetry: false

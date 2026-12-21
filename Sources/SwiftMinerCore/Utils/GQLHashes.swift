@@ -310,11 +310,14 @@ public enum GQLQuery: String, CaseIterable, Codable, Identifiable, Sendable {
     /// Whether a response body carries what this operation is parsed for.
     /// Vacuously true for an operation with no contract.
     public func responseSatisfiesContract(_ body: Data) -> Bool {
+        guard !responseContracts.isEmpty else { return true }
+        return responseSatisfiesContract(json: try? JSONSerialization.jsonObject(with: body) as? [String: Any])
+    }
+
+    func responseSatisfiesContract(json: [String: Any]?) -> Bool {
         let contracts = responseContracts
         guard !contracts.isEmpty else { return true }
-        guard let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else {
-            return false
-        }
+        guard let json else { return false }
         return contracts.contains { path in
             var node: Any? = json
             for key in path {

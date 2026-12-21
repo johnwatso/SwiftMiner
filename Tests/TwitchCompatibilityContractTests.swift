@@ -329,6 +329,21 @@ final class TwitchOwnDocumentRequestTests: XCTestCase {
         }
     }
 
+    func testRetiredOverrideThenRetiredBundleStillUsesTheDocument() async throws {
+        let store = TwitchQueryHashStore(defaults: UserDefaults(suiteName: suiteName)!)
+        let runtimeHash = String(repeating: "b", count: 64)
+        XCTAssertTrue(store.submitCandidate(runtimeHash, for: .inventory))
+        store.accept(runtimeHash, for: .inventory)
+        XCTAssertEqual(store.override(for: .inventory), runtimeHash)
+        installTwitch(answeringDocumentWith: """
+        {"data":{"currentUser":{"id":"1","inventory":{"gameEventDrops":[],"dropCampaignsInProgress":[]}}}}
+        """)
+        let client = await client()
+        _ = try await client.fetchInventory()
+        XCTAssertNil(store.override(for: .inventory))
+        XCTAssertEqual(counter.snapshot().documents.count, 1)
+    }
+
     func testARetiredInventoryHashFallsBackToSwiftMinersOwnDocument() async throws {
         installTwitch(answeringDocumentWith: """
         {"data":{"currentUser":{"id":"1","inventory":{"gameEventDrops":[],"dropCampaignsInProgress":[
