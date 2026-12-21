@@ -1,5 +1,6 @@
 import Foundation
 import SwiftMinerCore
+import SwiftMinerService
 
 // Export and import of the settings backup file.
 //
@@ -36,9 +37,9 @@ extension Settings {
             ignoredWarningsData: ignoredWarningsData,
             twitchClientId: includeSecrets ? twitchClientId : "",
             swiftBotEnabled: swiftBotEnabled,
-            swiftBotEndpoint: swiftBotEndpoint,
-            swiftBotWebhookURL: swiftBotWebhookURL,
-            swiftMinerAPIEndpoint: swiftMinerAPIEndpoint,
+            swiftBotEndpoint: includeSecrets ? swiftBotEndpoint : Self.backupOrigin(swiftBotEndpoint) ?? "",
+            swiftBotWebhookURL: includeSecrets ? swiftBotWebhookURL : "",
+            swiftMinerAPIEndpoint: includeSecrets ? swiftMinerAPIEndpoint : Self.backupOrigin(swiftMinerAPIEndpoint) ?? "",
             swiftBotHmacSecret: includeSecrets ? swiftBotHmacSecret : "",
             swiftMinerAPIKey: includeSecrets ? swiftMinerAPIKey : "",
             dmCampaignCompletedEnabled: dmCampaignCompletedEnabled,
@@ -53,7 +54,23 @@ extension Settings {
             gamePreferencesData: gamePreferencesData,
             miningStrategy: miningStrategy.rawValue,
             statusDockVisibility: statusDockVisibility.rawValue,
-            minerOrderData: minerOrderData
+            minerOrderData: minerOrderData,
+            showLogConsole: showLogConsole,
+            gameFailoverStreamersData: gameFailoverStreamersData,
+            accountPriorityGamesData: accountPriorityGamesData,
+            accountIncludesGlobalPriorityGamesData: accountIncludesGlobalPriorityGamesData,
+            accountPrioritySourcesData: accountPrioritySourcesData,
+            accountExcludedGamesData: accountExcludedGamesData,
+            notificationPreferencesData: notificationPreferencesData,
+            linkWarningSuppressionsData: linkWarningSuppressionsData,
+            temporaryIgnoredWarningsData: temporaryIgnoredWarningsData,
+            autoUpdateInstallPolicy: autoUpdateInstallPolicy.rawValue,
+            autoUpdateInstallHour: autoUpdateInstallHour,
+            webDashboardBaseURL: Self.backupOrigin(webDashboardBaseURL, allowBareHost: true),
+            webDashboardSubdomain: Self.backupSubdomain(webDashboardSubdomain),
+            webDashboardLocalEnabled: webDashboardLocalEnabled,
+            webDashboardTwitchOAuthEnabled: webDashboardTwitchOAuthEnabled,
+            webDashboardDiscordOAuthEnabled: webDashboardDiscordOAuthEnabled
         )
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
@@ -61,10 +78,13 @@ extension Settings {
         return try encoder.encode(backup)
     }
 
-    public func importBackupData(_ data: Data) throws {
+    /// Only a caller explicitly restoring a trusted secrets export may import
+    /// credentials. The ordinary settings file picker never opts in.
+    public func importBackupData(_ data: Data, includeSecrets: Bool = false) throws {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         let backup = try decoder.decode(SettingsBackup.self, from: data)
+        try validateAccountPreferences(backup)
 
         autoClaimEnabled = backup.autoClaimEnabled
         autoClaimPointsEnabled = backup.autoClaimPointsEnabled
@@ -92,13 +112,7 @@ extension Settings {
         preferredQuality = Settings.StreamQuality(rawValue: backup.preferredQuality) ?? .auto
         showClaimNotifications = backup.showClaimNotifications
         ignoredWarningsData = backup.ignoredWarningsData
-        if !backup.twitchClientId.isEmpty { twitchClientId = backup.twitchClientId }
-        swiftBotEnabled = backup.swiftBotEnabled
-        swiftBotEndpoint = backup.swiftBotEndpoint
-        swiftBotWebhookURL = backup.swiftBotWebhookURL
-        swiftMinerAPIEndpoint = backup.swiftMinerAPIEndpoint
-        if !backup.swiftBotHmacSecret.isEmpty { swiftBotHmacSecret = backup.swiftBotHmacSecret }
-        if !backup.swiftMinerAPIKey.isEmpty { swiftMinerAPIKey = backup.swiftMinerAPIKey }
+        restoreIntegrations(backup, includeSecrets: includeSecrets)
         dmCampaignCompletedEnabled = backup.dmCampaignCompletedEnabled
         dmConnectionExpiredEnabled = backup.dmConnectionExpiredEnabled
         dmWelcomeBackEnabled = backup.dmWelcomeBackEnabled
@@ -120,6 +134,108 @@ extension Settings {
         // different accounts is harmless — unknown ids never match, and every
         // miner the order does not mention keeps its place at the end.
         minerOrderData = backup.minerOrderData ?? "[]"
+        if let value = backup.showLogConsole { showLogConsole = value }
+        if let value = backup.gameFailoverStreamersData { gameFailoverStreamersData = value }
+        if let value = backup.accountPriorityGamesData { accountPriorityGamesData = value }
+        if let value = backup.accountIncludesGlobalPriorityGamesData { accountIncludesGlobalPriorityGamesData = value }
+        if let value = backup.accountPrioritySourcesData { accountPrioritySourcesData = value }
+        if let value = backup.accountExcludedGamesData { accountExcludedGamesData = value }
+        if let value = backup.notificationPreferencesData { notificationPreferencesData = value }
+        if let value = backup.linkWarningSuppressionsData { linkWarningSuppressionsData = value }
+        if let value = backup.temporaryIgnoredWarningsData { temporaryIgnoredWarningsData = value }
+        if let raw = backup.autoUpdateInstallPolicy, let policy = AutoUpdateInstallPolicy(rawValue: raw) {
+            autoUpdateInstallPolicy = policy
+        }
+        if let hour = backup.autoUpdateInstallHour, (0...23).contains(hour) {
+            autoUpdateInstallHour = hour
+        }
+    }
+
+    // These values are nested JSON strings for compatibility with the defaults
+    // store. Decode them before the first mutation so a corrupt map cannot
+    // silently reset a miner's exclusions or notification choices.
+    private func validateAccountPreferences(_ backup: SettingsBackup) throws {
+        let decoder = JSONDecoder()
+        func validate<T: Decodable>(_ value: String?, as type: T.Type) throws {
+            if let value { _ = try decoder.decode(type, from: Data(value.utf8)) }
+        }
+        try validate(backup.gameFailoverStreamersData, as: [GameFailoverStreamer].self)
+        try validate(backup.accountPriorityGamesData, as: [String: [String]].self)
+        try validate(backup.accountIncludesGlobalPriorityGamesData, as: [String: Bool].self)
+        try validate(backup.accountPrioritySourcesData, as: [String: AccountPrioritySource].self)
+        try validate(backup.accountExcludedGamesData, as: [String: [String]].self)
+        try validate(backup.notificationPreferencesData, as: [String: MinerNotificationPreferences].self)
+        try validate(backup.temporaryIgnoredWarningsData, as: [String: Date].self)
+        decoder.dateDecodingStrategy = .iso8601
+        try validate(backup.linkWarningSuppressionsData, as: [String: [LinkWarningSuppression]].self)
+    }
+
+    private func restoreIntegrations(_ backup: SettingsBackup, includeSecrets: Bool) {
+        // A file must not enable a public dashboard or redirect an existing
+        // installation's OAuth callbacks, webhooks or signed requests. A locked
+        // Keychain counts as configured. Activation remains a local decision.
+        // SwiftBot uses the dashboard origin for DM links even while it is off.
+        if !swiftBotEnabled, swiftBotWebhookURL.isEmpty,
+           !webDashboardEnabled, webDashboardTwitchClientID.isEmpty,
+           webDashboardLocalPasswordHash.isEmpty, webDashboardSwiftBotHostname.isEmpty,
+           SecretStore.isMissing(.webDashboardTwitchClientSecret, legacyDefaults: Self.appStorageStore) {
+            if let raw = backup.webDashboardBaseURL, let origin = Self.backupOrigin(raw, allowBareHost: true),
+               origin.isEmpty || Self.normalizedWebDashboardURL(from: origin) != nil {
+                webDashboardBaseURL = origin
+            }
+            if let raw = backup.webDashboardSubdomain, let name = Self.backupSubdomain(raw) {
+                webDashboardSubdomain = name
+            }
+            if backup.webDashboardLocalEnabled == false { webDashboardLocalEnabled = false }
+            if backup.webDashboardTwitchOAuthEnabled == false { webDashboardTwitchOAuthEnabled = false }
+            if backup.webDashboardDiscordOAuthEnabled == false { webDashboardDiscordOAuthEnabled = false }
+        }
+
+        if includeSecrets {
+            if !backup.twitchClientId.isEmpty { twitchClientId = backup.twitchClientId }
+            if !backup.swiftBotHmacSecret.isEmpty { swiftBotHmacSecret = backup.swiftBotHmacSecret }
+            if !backup.swiftMinerAPIKey.isEmpty { swiftMinerAPIKey = backup.swiftMinerAPIKey }
+            if !backup.swiftBotWebhookURL.isEmpty { swiftBotWebhookURL = backup.swiftBotWebhookURL }
+            swiftBotEndpoint = backup.swiftBotEndpoint
+            swiftMinerAPIEndpoint = backup.swiftMinerAPIEndpoint
+            swiftBotEnabled = backup.swiftBotEnabled
+        } else if !swiftBotEnabled, !webDashboardEnabled, swiftBotWebhookURL.isEmpty,
+                  SecretStore.isMissing(.swiftBotHmacSecret, legacyDefaults: Self.appStorageStore),
+                  SecretStore.isMissing(.swiftMinerAPIKey, legacyDefaults: Self.appStorageStore) {
+            if let origin = Self.localPairingOrigin(backup.swiftBotEndpoint) {
+                swiftBotEndpoint = origin
+            }
+            if let origin = Self.localPairingOrigin(backup.swiftMinerAPIEndpoint) {
+                swiftMinerAPIEndpoint = origin
+            }
+        }
+    }
+
+    // Bearer tokens may appear in URL paths, userinfo, queries or fragments.
+    // Keep only complete origin-only settings and never copy a webhook URL.
+    private static func backupOrigin(_ raw: String, allowBareHost: Bool = false) -> String? {
+        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if value.isEmpty { return "" }
+        let address = allowBareHost && !value.contains("://") ? "https://" + value : value
+        guard let url = URLComponents(string: address),
+              let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
+              let host = url.host, !host.isEmpty,
+              url.user == nil, url.password == nil, url.query == nil, url.fragment == nil,
+              url.path.isEmpty || url.path == "/" else { return nil }
+        return value
+    }
+
+    // Mirror RestSwiftBotConnectionService's loopback requirement. In
+    // particular a future pairing must not inherit a remote webhook host.
+    private static func localPairingOrigin(_ raw: String) -> String? {
+        guard let origin = backupOrigin(raw), let host = URL(string: origin)?.host(),
+              host == "localhost" || host == "127.0.0.1" else { return nil }
+        return origin
+    }
+
+    private static func backupSubdomain(_ value: String) -> String? {
+        guard value.isEmpty || value.wholeMatch(of: /[A-Za-z0-9-]{1,63}/) != nil else { return nil }
+        return value
     }
 
     func normalizedMinute(_ minute: Int) -> Int {

@@ -77,6 +77,23 @@ public struct SettingsBackup: Codable, Sendable {
     /// Optional: backups written before miners could be arranged have no value,
     /// and import as no arrangement at all.
     public let minerOrderData: String?
+    /// Absent on earlier exports. Keep the installed values when restoring those files.
+    public let showLogConsole: Bool?
+    public let gameFailoverStreamersData: String?
+    public let accountPriorityGamesData: String?
+    public let accountIncludesGlobalPriorityGamesData: String?
+    public let accountPrioritySourcesData: String?
+    public let accountExcludedGamesData: String?
+    public let notificationPreferencesData: String?
+    public let linkWarningSuppressionsData: String?
+    public let temporaryIgnoredWarningsData: String?
+    public let autoUpdateInstallPolicy: String?
+    public let autoUpdateInstallHour: Int?
+    public let webDashboardBaseURL: String?
+    public let webDashboardSubdomain: String?
+    public let webDashboardLocalEnabled: Bool?
+    public let webDashboardTwitchOAuthEnabled: Bool?
+    public let webDashboardDiscordOAuthEnabled: Bool?
 
     public init(
         schemaVersion: Int = 1,
@@ -124,7 +141,23 @@ public struct SettingsBackup: Codable, Sendable {
         gamePreferencesData: String,
         miningStrategy: String,
         statusDockVisibility: String? = nil,
-        minerOrderData: String? = nil
+        minerOrderData: String? = nil,
+        showLogConsole: Bool? = nil,
+        gameFailoverStreamersData: String? = nil,
+        accountPriorityGamesData: String? = nil,
+        accountIncludesGlobalPriorityGamesData: String? = nil,
+        accountPrioritySourcesData: String? = nil,
+        accountExcludedGamesData: String? = nil,
+        notificationPreferencesData: String? = nil,
+        linkWarningSuppressionsData: String? = nil,
+        temporaryIgnoredWarningsData: String? = nil,
+        autoUpdateInstallPolicy: String? = nil,
+        autoUpdateInstallHour: Int? = nil,
+        webDashboardBaseURL: String? = nil,
+        webDashboardSubdomain: String? = nil,
+        webDashboardLocalEnabled: Bool? = nil,
+        webDashboardTwitchOAuthEnabled: Bool? = nil,
+        webDashboardDiscordOAuthEnabled: Bool? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.exportedAt = exportedAt
@@ -172,6 +205,22 @@ public struct SettingsBackup: Codable, Sendable {
         self.miningStrategy = miningStrategy
         self.statusDockVisibility = statusDockVisibility
         self.minerOrderData = minerOrderData
+        self.showLogConsole = showLogConsole
+        self.gameFailoverStreamersData = gameFailoverStreamersData
+        self.accountPriorityGamesData = accountPriorityGamesData
+        self.accountIncludesGlobalPriorityGamesData = accountIncludesGlobalPriorityGamesData
+        self.accountPrioritySourcesData = accountPrioritySourcesData
+        self.accountExcludedGamesData = accountExcludedGamesData
+        self.notificationPreferencesData = notificationPreferencesData
+        self.linkWarningSuppressionsData = linkWarningSuppressionsData
+        self.temporaryIgnoredWarningsData = temporaryIgnoredWarningsData
+        self.autoUpdateInstallPolicy = autoUpdateInstallPolicy
+        self.autoUpdateInstallHour = autoUpdateInstallHour
+        self.webDashboardBaseURL = webDashboardBaseURL
+        self.webDashboardSubdomain = webDashboardSubdomain
+        self.webDashboardLocalEnabled = webDashboardLocalEnabled
+        self.webDashboardTwitchOAuthEnabled = webDashboardTwitchOAuthEnabled
+        self.webDashboardDiscordOAuthEnabled = webDashboardDiscordOAuthEnabled
     }
 }
 

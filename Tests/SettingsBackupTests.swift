@@ -100,6 +100,180 @@ final class SettingsBackupTests: XCTestCase {
         XCTAssertEqual(settings.swiftBotEndpoint, "http://127.0.0.1:9000")
     }
 
+    func testRestoresAccountRulesWarningsAndInstallSchedule() throws {
+        let expiry = Date(timeIntervalSinceReferenceDate: 5_000_000_000)
+        settings.gameFailoverStreamers = [GameFailoverStreamer(gameId: "1", gameName: "Game", streamerLogin: "player")]
+        settings.accountPriorityGames = ["a": ["Game"]]
+        settings.accountIncludesGlobalPriorityGames = ["b": false]
+        settings.accountPrioritySources = ["a": .personal]
+        settings.accountExcludedGames = ["a": ["Skip"]]
+        settings.notificationPreferencesData = #"{"a":{}}"#
+        settings.linkWarningSuppressionsData = #"{"a":[]}"#
+        settings.setTemporaryIgnoreWarning(until: expiry, accountId: "a", type: .accountLink)
+        settings.autoUpdateInstallPolicy = .scheduled
+        settings.autoUpdateInstallHour = 9
+        settings.showLogConsole = false
+        let data = try settings.exportBackupData()
+
+        settings.resetToDefaults()
+        XCTAssertTrue(settings.accountExcludedGames.isEmpty)
+        XCTAssertEqual(settings.notificationPreferencesData, "{}")
+        XCTAssertEqual(settings.linkWarningSuppressionsData, "{}")
+        XCTAssertTrue(settings.activeIgnoredWarnings.isEmpty)
+        XCTAssertEqual(settings.autoUpdateInstallPolicy, .whenIdle)
+        XCTAssertEqual(settings.autoUpdateInstallHour, 3)
+
+        try settings.importBackupData(data)
+        XCTAssertEqual(settings.gameFailoverStreamers.first?.streamerLogin, "player")
+        XCTAssertEqual(settings.accountPriorityGames, ["a": ["Game"]])
+        XCTAssertEqual(settings.accountIncludesGlobalPriorityGames, ["b": false])
+        XCTAssertEqual(settings.accountPrioritySources, ["a": .personal])
+        XCTAssertEqual(settings.accountExcludedGames, ["a": ["Skip"]])
+        XCTAssertEqual(settings.notificationPreferencesData, #"{"a":{}}"#)
+        XCTAssertEqual(settings.linkWarningSuppressionsData, #"{"a":[]}"#)
+        XCTAssertEqual(settings.temporaryWarningExpiry(accountId: "a", type: .accountLink), expiry)
+        XCTAssertEqual(settings.autoUpdateInstallPolicy, .scheduled)
+        XCTAssertEqual(settings.autoUpdateInstallHour, 9)
+        XCTAssertFalse(settings.showLogConsole)
+    }
+
+    func testResetClearsDashboardAndRestoresPreferencesWithoutPublishingIt() throws {
+        settings.startMinimized = true
+        settings.selectedEventFilters = [.scan]
+        settings.webDashboardEnabled = true
+        settings.webDashboardBaseURL = "https://dashboard.example.com"
+        settings.webDashboardSubdomain = "dashboard"
+        settings.webDashboardLocalEnabled = false
+        settings.webDashboardTwitchOAuthEnabled = false
+        settings.webDashboardDiscordOAuthEnabled = false
+        settings.webDashboardTwitchClientID = "fixture"
+        settings.webDashboardTwitchClientSecret = "fixture"
+        settings.webDashboardAnnounced = true
+        settings.webDashboardSwiftBotHostname = "bot.example.com"
+        let data = try settings.exportBackupData()
+
+        settings.resetToDefaults()
+        XCTAssertFalse(settings.startMinimized)
+        XCTAssertTrue(settings.selectedEventFilters.contains(.mining))
+        XCTAssertFalse(settings.webDashboardEnabled)
+        XCTAssertEqual(settings.webDashboardBaseURL, "")
+        XCTAssertEqual(settings.webDashboardSubdomain, "swiftminer")
+        XCTAssertEqual(settings.webDashboardTwitchClientID, "")
+        XCTAssertEqual(settings.webDashboardTwitchClientSecret, "")
+        XCTAssertFalse(settings.webDashboardAnnounced)
+        XCTAssertEqual(settings.webDashboardSwiftBotHostname, "")
+
+        try settings.importBackupData(data)
+        XCTAssertTrue(settings.startMinimized)
+        XCTAssertEqual(settings.selectedEventFilters, [.scan])
+        XCTAssertFalse(settings.webDashboardEnabled)
+        XCTAssertEqual(settings.webDashboardBaseURL, "https://dashboard.example.com")
+        XCTAssertEqual(settings.webDashboardSubdomain, "dashboard")
+        XCTAssertFalse(settings.webDashboardLocalEnabled)
+        XCTAssertFalse(settings.webDashboardTwitchOAuthEnabled)
+        XCTAssertFalse(settings.webDashboardDiscordOAuthEnabled)
+    }
+
+    func testOrdinaryBackupOmitsCredentialsAndSensitiveURLs() throws {
+        settings.twitchClientId = "private-fixture"
+        settings.swiftBotHmacSecret = "private-fixture"
+        settings.swiftMinerAPIKey = "private-fixture"
+        settings.swiftBotWebhookURL = "https://example.com/webhooks/private-fixture"
+        settings.swiftBotEndpoint = "https://user:private-fixture@example.com"
+        settings.swiftMinerAPIEndpoint = "https://example.com?token=private-fixture"
+        settings.webDashboardBaseURL = "https://example.com/#private-fixture"
+        settings.webDashboardLocalUsername = "private-fixture"
+        settings.webDashboardLocalPasswordHash = "private-fixture"
+        settings.webDashboardTwitchClientID = "private-fixture"
+        settings.webDashboardTwitchClientSecret = "private-fixture"
+        try settings.saveWebDashboardLocalPassword("private-fixture", username: settings.webDashboardLocalUsername)
+        let data = try settings.exportBackupData()
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("private-fixture"))
+    }
+
+    func testImportCannotRedirectPairedServicesOrEnableDisabledProviders() throws {
+        settings.swiftBotEndpoint = "https://other.example.com"
+        settings.webDashboardBaseURL = "https://other.example.com"
+        let data = try settings.exportBackupData()
+        settings.swiftBotEndpoint = "https://local.example.com"
+        settings.swiftBotWebhookURL = "https://local.example.com/hook"
+        settings.swiftBotHmacSecret = "existing"
+        settings.webDashboardBaseURL = "https://local.example.com"
+        settings.webDashboardEnabled = true
+        settings.webDashboardDiscordOAuthEnabled = false
+
+        try settings.importBackupData(data)
+        XCTAssertEqual(settings.swiftBotEndpoint, "https://local.example.com")
+        XCTAssertEqual(settings.swiftBotWebhookURL, "https://local.example.com/hook")
+        XCTAssertEqual(settings.swiftBotHmacSecret, "existing")
+        XCTAssertEqual(settings.webDashboardBaseURL, "https://local.example.com")
+        XCTAssertFalse(settings.webDashboardDiscordOAuthEnabled)
+    }
+
+    func testOrdinaryImportIgnoresCredentialFieldsAndExternalPairingAddresses() throws {
+        settings.swiftBotEnabled = true
+        settings.swiftBotEndpoint = "https://other.example.com"
+        settings.swiftMinerAPIEndpoint = "https://other.example.com"
+        settings.swiftBotWebhookURL = "https://other.example.com/webhook"
+        settings.swiftBotHmacSecret = "private-fixture"
+        settings.swiftMinerAPIKey = "private-fixture"
+        settings.twitchClientId = "private-fixture"
+        let data = try settings.exportBackupData(includeSecrets: true)
+        settings.resetToDefaults()
+
+        try settings.importBackupData(data)
+        XCTAssertFalse(settings.swiftBotEnabled)
+        XCTAssertEqual(settings.swiftBotEndpoint, "")
+        XCTAssertEqual(settings.swiftMinerAPIEndpoint, "http://127.0.0.1:8080")
+        XCTAssertEqual(settings.swiftBotWebhookURL, "")
+        XCTAssertEqual(settings.swiftBotHmacSecret, "")
+        XCTAssertEqual(settings.swiftMinerAPIKey, "")
+        XCTAssertEqual(settings.twitchClientId, "")
+    }
+
+    func testLockedPairingIsNotRedirectedDuringImport() throws {
+        settings.swiftBotEndpoint = "http://localhost:9000"
+        let data = try settings.exportBackupData()
+        settings.swiftBotEndpoint = "http://localhost:8000"
+        settings.swiftBotHmacSecret = "existing"
+        SecretStore.setUnreadableForTesting(.swiftBotHmacSecret, true)
+        defer { SecretStore.setUnreadableForTesting(.swiftBotHmacSecret, false) }
+        try settings.importBackupData(data)
+        XCTAssertEqual(settings.swiftBotEndpoint, "http://localhost:8000")
+    }
+
+    func testImportDoesNotRedirectSwiftBotPortalLinksWhenDashboardIsDisabled() throws {
+        settings.webDashboardBaseURL = "https://other.example.com"
+        let data = try settings.exportBackupData()
+        settings.webDashboardBaseURL = "https://portal.example.com"
+        settings.swiftBotEnabled = true
+        try settings.importBackupData(data)
+        XCTAssertEqual(settings.webDashboardBaseURL, "https://portal.example.com")
+    }
+
+    func testMalformedAccountSettingsRejectImportBeforeChangingPreferences() throws {
+        let data = try settings.exportBackupData()
+        var payload = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        payload["accountExcludedGamesData"] = #"{"a":true}"#
+        settings.accountExcludedGames = ["a": ["Skip"]]
+        settings.autoClaimEnabled = false
+        XCTAssertThrowsError(try settings.importBackupData(JSONSerialization.data(withJSONObject: payload)))
+        XCTAssertEqual(settings.accountExcludedGames, ["a": ["Skip"]])
+        XCTAssertFalse(settings.autoClaimEnabled)
+    }
+
+    func testLegacyImportLeavesOmittedAccountSettingsAlone() throws {
+        let data = try settings.exportBackupData()
+        var payload = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        payload.removeValue(forKey: "accountExcludedGamesData")
+        payload["autoUpdateInstallHour"] = 80
+        settings.accountExcludedGames = ["a": ["Skip"]]
+        settings.autoUpdateInstallHour = 10
+        try settings.importBackupData(JSONSerialization.data(withJSONObject: payload))
+        XCTAssertEqual(settings.accountExcludedGames, ["a": ["Skip"]])
+        XCTAssertEqual(settings.autoUpdateInstallHour, 10)
+    }
+
     func testAppearanceChoicesPersistAndInvalidValuesUseDefaults() {
         settings.appearanceStyle = .atomicPurple
 

@@ -138,10 +138,17 @@ public final class Settings {
             // Keep the previous stored value, including any pending migration.
             Logger.storage.error("Could not save \(key.rawValue) to the Keychain")
             if !SwiftMinerRuntime.isRunningTests {
-                let alert = NSAlert()
-                alert.messageText = "Couldn’t save your credential"
-                alert.informativeText = "Check access to your login Keychain and try again. Your change was not saved."
-                alert.runModal()
+                // Finish the observable mutation before presenting any UI.
+                Task { @MainActor in
+                    let alert = NSAlert()
+                    alert.messageText = "Couldn’t save your credential"
+                    alert.informativeText = "Check access to your login Keychain and try again. Your change was not saved."
+                    if let window = NSApp.keyWindow {
+                        alert.beginSheetModal(for: window, completionHandler: nil)
+                    } else {
+                        alert.runModal()
+                    }
+                }
             }
             return false
         }
@@ -547,11 +554,13 @@ public final class Settings {
         }
     }
 
+    private static let defaultEventFiltersData = "[\"audit\",\"drops\",\"errors\",\"heartbeats\",\"mining\",\"system\",\"updates\",\"warnings\"]"
+
     /// JSON-encoded array of EventFilter for the Events view.
     var selectedEventFiltersData: String {
         get {
             access(keyPath: \.selectedEventFiltersData)
-            return Self.read("selectedEventFiltersData", default: "[\"audit\",\"drops\",\"errors\",\"heartbeats\",\"mining\",\"system\",\"updates\",\"warnings\"]")
+            return Self.read("selectedEventFiltersData", default: Self.defaultEventFiltersData)
         }
         set {
             withMutation(keyPath: \.selectedEventFiltersData) {
@@ -753,8 +762,8 @@ public final class Settings {
     }
 
     /// JSON-encoded temporary warning suppressions keyed by
-    /// "accountId:gameId:warningType", with ISO-8601 expiry dates.
-    private var temporaryIgnoredWarningsData: String {
+    /// "accountId:gameId:warningType", with JSONEncoder expiry dates.
+    var temporaryIgnoredWarningsData: String {
         get {
             access(keyPath: \.temporaryIgnoredWarningsData)
             return Self.read("temporaryIgnoredWarningsData", default: "{}")
@@ -1395,6 +1404,7 @@ public final class Settings {
         appPresenceMode = .dockOnly
         appearanceStyle = .standard
         autoStartOnLaunch = false
+        startMinimized = false
         enableBadgesEmotes = false
         mineIRLCampaigns = false
         avoidDuplicateStreams = true
@@ -1413,6 +1423,14 @@ public final class Settings {
         swiftMinerAPIEndpoint = "http://127.0.0.1:8080"
         swiftBotHmacSecret = ""
         swiftMinerAPIKey = ""
+        webDashboardEnabled = false
+        webDashboardBaseURL = ""
+        webDashboardSubdomain = "swiftminer"
+        webDashboardAnnounced = false
+        webDashboardSwiftBotHostname = ""
+        webDashboardTwitchClientID = ""
+        webDashboardTwitchClientSecret = ""
+        ruruStatusExposure = .off
         webDashboardLocalEnabled = true
         webDashboardTwitchOAuthEnabled = true
         webDashboardDiscordOAuthEnabled = true
@@ -1429,11 +1447,20 @@ public final class Settings {
         quietHoursEnabled = false
         quietHoursStartMinute = 22 * 60
         quietHoursEndMinute = 7 * 60
+        autoUpdateInstallPolicy = .whenIdle
+        autoUpdateInstallHour = 3
+        priorityGamesString = ""
+        excludedGamesString = ""
         gamePreferencesData = "[]"
         gameFailoverStreamersData = "[]"
         accountPriorityGamesData = "{}"
         accountIncludesGlobalPriorityGamesData = "{}"
         accountPrioritySourcesData = "{}"
+        accountExcludedGamesData = "{}"
+        notificationPreferencesData = "{}"
+        linkWarningSuppressionsData = "{}"
+        temporaryIgnoredWarningsData = "{}"
+        selectedEventFiltersData = Self.defaultEventFiltersData
         selectedDropsFiltersData = "[\"active\"]"
         miningStrategy = .mineAll
         minerAvatarSource = .automatic
