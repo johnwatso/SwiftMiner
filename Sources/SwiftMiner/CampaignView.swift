@@ -246,7 +246,11 @@ struct DropsListView: View {
             excludedGames: Settings.shared.excludedGames,
             matchesFoldedNames: false
         )
-        let customizedCampaigns = availableCampaigns.map { applyingCustomArtwork(to: $0, games: games) }
+        // Badge and emote mining off: those campaigns are never mined, so they leave the list.
+        let includesBadgesAndEmotes = settings.enableBadgesEmotes
+        let customizedCampaigns = availableCampaigns
+            .filter { includesBadgesAndEmotes || !$0.hasOnlyBadgeOrEmoteRewards }
+            .map { applyingCustomArtwork(to: $0, games: games) }
         let activityByCampaignId = activitySnapshots(
             for: customizedCampaigns,
             activeMinerCandidates: activeMinerCandidates,

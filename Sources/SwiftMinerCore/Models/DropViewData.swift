@@ -118,6 +118,15 @@ public struct DropViewData: Codable, Sendable, Identifiable, Equatable {
         imageURL?.host == "static-cdn.jtvnw.net" && imageURL?.path.hasPrefix("/badges/") == true
     }
 
+    /// Live-channel discovery can omit the reward type, so Twitch badge artwork on an
+    /// untyped reward counts as a badge too.
+    var isBadgeOrEmoteReward: Bool {
+        switch rewardType {
+        case .badge, .emote: return true
+        case .inGame: return isExplicitlyInGame != true && hasBadgeArtwork
+        }
+    }
+
     /// Prefer a known type over the channel default in either account order.
     /// Conflicting explicit types must not promote a non-badge into Creator Drops.
     private var rewardTypePriority: Int {
