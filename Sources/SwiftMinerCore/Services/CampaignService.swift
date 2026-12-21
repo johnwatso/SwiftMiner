@@ -124,6 +124,16 @@ extension TwitchAPIClient {
         // Inventory-only campaigns can also lose definitions on a later refresh.
         guard inventoryDefinesDrops else { return campaigns.map { reconcilingCampaign($0) } }
 
+        // TV clients bypass the dashboard detail fetch that normally loads
+        // and flushes the per-account campaign cache.
+        loadPersistedCampaignCachesIfNeeded()
+        defer {
+            if !forDisplay {
+                pruneRememberedCampaignFacts()
+                persistCampaignCachesIfNeeded()
+            }
+        }
+
         return campaigns.enumerated().map { index, campaign in
             let hasInventory = inventoryDefinitions.contains(index)
             var source = campaign
@@ -140,7 +150,10 @@ extension TwitchAPIClient {
                     source.drops = source.drops.map { byID[$0.id] ?? $0 }
                 }
             }
-            var result = reconcilingCampaign(source, rememberChanges: hasInventory && !forDisplay)
+            // The shared catalogue can report a restriction change even if
+            // inventory has no watch definitions for this account.
+            let update: CampaignFactUpdate = forDisplay ? .none : (hasInventory ? .all : .restrictionsOnly)
+            var result = reconcilingCampaign(source, update: update)
             // Inventory omits paid tiers. Restore them only in the feed copy so a
             // second refresh cannot change which campaigns the miner may select.
             if forDisplay, index < dashboard.count {

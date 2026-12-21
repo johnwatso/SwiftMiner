@@ -651,6 +651,12 @@ extension TwitchAPIClient {
             : campaign.withAccountConnected(linked)
     }
 
+    enum CampaignFactUpdate {
+        case all
+        case restrictionsOnly
+        case none
+    }
+
     /// Reconciles a freshly fetched campaign against everything this client already knows
     /// about it, then records the result as the new baseline.
     ///
@@ -664,7 +670,7 @@ extension TwitchAPIClient {
     /// network response is cached, so a degraded answer is repaired rather than pinned for
     /// the four-hour `campaignDetailsCacheTTL`.
     func reconcilingCampaign(
-        _ campaign: Campaign, cacheKey: String? = nil, rememberChanges: Bool = true
+        _ campaign: Campaign, cacheKey: String? = nil, update: CampaignFactUpdate = .all
     ) -> Campaign {
         let linkStateKey = cacheKey ?? Self.cacheKey("campaign-details", userLogin, campaign.id)
         let rememberedLink = campaignLinkStateByKey[linkStateKey]
@@ -683,7 +689,7 @@ extension TwitchAPIClient {
             )
         )
 
-        guard rememberChanges else { return result.campaign }
+        guard update != .none else { return result.campaign }
         if result.describesRepair {
             let gates = result.repaired.map(\.rawValue).joined(separator: ", ")
             Logger.api.info(
@@ -692,14 +698,14 @@ extension TwitchAPIClient {
             recordCampaignRepair(campaignId: campaign.id, gates: result.repaired)
         }
 
-        remember(result.campaign)
+        remember(result.campaign, includeDrops: update == .all)
         return result.campaign
     }
 
     /// Stores the parts of a campaign worth defending on a later refresh. Only better
     /// answers are recorded — an empty list never overwrites a list we already have, which
     /// is what makes the remembered copy a floor rather than a mirror of the last response.
-    private func remember(_ campaign: Campaign) {
+    private func remember(_ campaign: Campaign, includeDrops: Bool) {
         if !campaign.channels.isEmpty {
             // A list we did not have before is exactly what a future launch needs, so make
             // sure the cycle writes it out rather than relying on some other change to.
@@ -719,9 +725,9 @@ extension TwitchAPIClient {
         }
 
         let rememberedAllow = lastKnownCampaignDrops[campaign.id]?.allowIsEnabled
-        let drops = campaign.drops.isEmpty
-            ? lastKnownCampaignDrops[campaign.id]?.drops ?? []
-            : campaign.drops
+        let drops = includeDrops && !campaign.drops.isEmpty
+            ? campaign.drops
+            : lastKnownCampaignDrops[campaign.id]?.drops ?? []
         let allowIsEnabled = campaign.allowIsEnabled ?? rememberedAllow
 
         guard !drops.isEmpty || allowIsEnabled != nil else { return }
@@ -803,6 +809,7 @@ extension TwitchAPIClient {
         return zip(lhs, rhs).allSatisfy { a, b in
             a.id == b.id
                 && a.name == b.name
+                && a.reward?.type == b.reward?.type
                 && a.requiredMinutes == b.requiredMinutes
                 && a.benefitIds == b.benefitIds
                 && a.preconditionDrops == b.preconditionDrops

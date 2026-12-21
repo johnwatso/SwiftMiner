@@ -2627,6 +2627,64 @@ final class LiveChannelCampaignMergeTests: XCTestCase {
     }
 
     @MainActor
+    func testReviewTVRestrictionSurvivesLossOfSharedCatalogue() async throws {
+        let client = tvClient()
+        let approved = Channel(id: "42", login: "streamer", displayName: "Streamer")
+        let restricted = channelCampaign.withAllowIsEnabled(true).withChannels([approved])
+        let first = await client.reconcileDiscoveredCampaigns(dashboard: [restricted], discovered: [])
+        XCTAssertEqual(first.first?.channels.map(\.id), ["42"])
+        let remembered = await client.lastKnownCampaignDrops["wardogs"]
+        XCTAssertEqual(remembered?.drops, [])
+        let next = await client.reconcileDiscoveredCampaigns(dashboard: [channelCampaign], discovered: [])
+        XCTAssertEqual(next.first?.allowIsEnabled, true)
+        XCTAssertEqual(next.first?.channels.map(\.id), ["42"])
+    }
+
+    @MainActor
+    func testReviewTVNoInventoryCanClearRestrictions() async throws {
+        let client = tvClient()
+        let approved = Channel(id: "42", login: "streamer", displayName: "Streamer")
+        let restricted = channelCampaign.withAllowIsEnabled(true).withChannels([approved])
+        _ = await client.reconcileDiscoveredCampaigns(dashboard: [restricted], discovered: [inventoryCampaign])
+        let open = await client.reconcileDiscoveredCampaigns(dashboard: [channelCampaign.withAllowIsEnabled(false)], discovered: [])
+        XCTAssertEqual(open.first?.allowIsEnabled, false)
+        let next = await client.reconcileDiscoveredCampaigns(dashboard: [channelCampaign], discovered: [])
+        XCTAssertEqual(next.first?.allowIsEnabled, false)
+        XCTAssertEqual(next.first?.channels.map(\.id), [])
+        XCTAssertEqual(next.first?.drops.map(\.id), ["wardog"])
+        XCTAssertEqual(next.first?.drops.first?.reward?.type, .badge)
+    }
+
+    @MainActor
+    func testTVRestrictionsPersistAcrossRelaunchWithoutInventory() async {
+        let login = "tv-restrictions-\(UUID().uuidString)"
+        defer { CampaignDetailsDiskCache.clear(userLogin: login) }
+        func relaunchedClient() async -> TwitchAPIClient {
+            let auth = TwitchAuthService(clientId: TwitchClientIDs.tv, tokenStore: TestTokenStore())
+            let client = TwitchAPIClient(authService: auth, clientId: TwitchClientIDs.tv)
+            await client.setUserLogin(login)
+            return client
+        }
+
+        let first = await relaunchedClient()
+        let approved = Channel(id: "42", login: "streamer", displayName: "Streamer")
+        let restricted = channelCampaign.withAllowIsEnabled(true).withChannels([approved])
+        _ = await first.reconcileDiscoveredCampaigns(dashboard: [restricted], discovered: [])
+
+        let second = await relaunchedClient()
+        let restored = await second.reconcileDiscoveredCampaigns(dashboard: [channelCampaign], discovered: [])
+        XCTAssertEqual(restored.first?.channels.map(\.id), ["42"])
+        _ = await second.reconcileDiscoveredCampaigns(
+            dashboard: [channelCampaign.withAllowIsEnabled(false)], discovered: []
+        )
+
+        let third = await relaunchedClient()
+        let open = await third.reconcileDiscoveredCampaigns(dashboard: [channelCampaign], discovered: [])
+        XCTAssertEqual(open.first?.allowIsEnabled, false)
+        XCTAssertEqual(open.first?.channels, [])
+    }
+
+    @MainActor
     func testColdTVFeedKeepsPaidTierAndUsesInventoryWatchType() async throws {
         let client = tvClient()
         let fresh = await client.reconcileDiscoveredCampaigns(
