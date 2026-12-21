@@ -153,6 +153,23 @@ extension MinerEngine {
         self.onLogMessage = handler
     }
 
+    /// Drops every outward callback, so a discarded engine stops reporting and releases whatever
+    /// its handlers captured. Call after `stop()`, which still reports the worker stopping.
+    func clearCallbacks() {
+        onStatusChange = nil
+        onCampaignUpdate = nil
+        onProgressUpdate = nil
+        onEarnedProgress = nil
+        onDropClaimed = nil
+        onError = nil
+        onLogMessage = nil
+        onOperationalEvent = nil
+        onLinkWarning = nil
+        onStreamOverrideChange = nil
+        onGameChannelAvailability = nil
+        channelAssignmentReservationProvider = nil
+    }
+
     /// Enable/disable debug trace mode.
     /// When enabled, `[GraphQL]`, `[PubSub]`, `[Spade]`, `[Claim]` lines
     /// are forwarded to the same `onLogMessage` callback.

@@ -14,40 +14,59 @@ extension MinerManager {
         }
     }
     
+    /// Whether `engine` still drives `minerId`. Each callback hops to the main actor in its own
+    /// task, so one fired just before its engine was discarded or replaced can run afterwards;
+    /// it must not write the old engine's state over the miner or re-register it with the
+    /// supervisor. Checked again after every await, since removal can land during one.
+    func isCurrentEngine(_ engine: MinerEngine?, for minerId: String) -> Bool {
+        guard let engine else { return false }
+        return engines[minerId] === engine
+    }
+
+    /// Campaigns whose drops are all claimed. A campaign with no drops is not complete: it is a
+    /// shell whose drops have not loaded, and reporting it sent a completion DM on every refresh.
+    static func completedCampaigns(in campaigns: [Campaign]) -> [Campaign] {
+        campaigns.filter { !$0.drops.isEmpty && $0.drops.allSatisfy(\.isClaimed) }
+    }
+
+    // Every handler captures the engine weakly: the engine stores these closures, so a strong
+    // capture kept each discarded engine alive for the life of the app.
     func setupEngineCallbacks(engine: MinerEngine, minerId: String) async {
-        await engine.setChannelAssignmentReservationProvider { [weak self] campaignId, rankedChannelIds, viableChannelCount in
-            guard let self else { return rankedChannelIds.first }
+        await engine.setChannelAssignmentReservationProvider { [weak self, weak engine] campaignId, rankedChannelIds, viableChannelCount in
+            guard let self, let engine else { return nil }
+            guard await self.isCurrentEngine(engine, for: minerId) else { return rankedChannelIds.first }
             return await self.reserveChannel(
                 campaignId: campaignId,
                 for: minerId,
                 rankedChannelIds: rankedChannelIds,
-                viableChannelCount: viableChannelCount
+                viableChannelCount: viableChannelCount, source: engine
             )
         }
 
-        await engine.setStreamOverrideChangeHandler { [weak self] login in
-            Task { @MainActor [weak self] in
-                guard let self,
+        await engine.setStreamOverrideChangeHandler { [weak self, weak engine] login in
+            Task { @MainActor [weak self, weak engine] in
+                guard let self, self.isCurrentEngine(engine, for: minerId),
                       let index = self.miners.firstIndex(where: { $0.id == minerId }) else { return }
                 self.miners[index].streamOverrideLogin = ManagedMiner.normalizedStreamOverrideLogin(login)
                 self.onMinersChanged?()
             }
         }
 
-        await engine.setGameChannelAvailabilityHandler { [weak self] availability in
-            Task { @MainActor [weak self] in
-                guard let self,
+        await engine.setGameChannelAvailabilityHandler { [weak self, weak engine] availability in
+            Task { @MainActor [weak self, weak engine] in
+                guard let self, self.isCurrentEngine(engine, for: minerId),
                       let index = self.miners.firstIndex(where: { $0.id == minerId }) else { return }
                 self.miners[index].gameChannelAvailability[availability.gameKey] = availability
                 self.onMinersChanged?()
             }
         }
 
-        await engine.setStatusChangeHandler { [weak self] status in
-            Task { @MainActor [weak self] in
-                guard let self = self else { return }
+        await engine.setStatusChangeHandler { [weak self, weak engine] status in
+            Task { @MainActor [weak self, weak engine] in
+                guard let self, let engine, self.isCurrentEngine(engine, for: minerId) else { return }
                 let minerStatus = self.mapSessionStatus(status)
                 await self.supervisor.recordStateUpdate(minerId: minerId)
+                guard self.isCurrentEngine(engine, for: minerId) else { return }
 
                 // Detect welcome-back: miner recovered from error to active
                 if let miner = self.getMiner(id: minerId),
@@ -59,9 +78,11 @@ extension MinerManager {
                 // If status changed to watching or back to idle, update campaign info too
                 let currentId = await engine.currentCampaignId
                 let clearsNeedsAuth = minerStatus != .authenticating && minerStatus != .error
+                guard self.isCurrentEngine(engine, for: minerId) else { return }
                 if clearsNeedsAuth, let miner = self.getMiner(id: minerId) {
                     await self.dataCoordinator.updateAccountNeedsAuth(accountId: miner.accountId, needsAuth: false)
                 }
+                guard self.isCurrentEngine(engine, for: minerId) else { return }
                 self.updateMinerStatus(
                     minerId: minerId,
                     status: minerStatus,
@@ -69,6 +90,7 @@ extension MinerManager {
                     needsAuth: clearsNeedsAuth ? false : nil
                 )
                 await self.applySupervisorSnapshot(for: minerId)
+                guard self.isCurrentEngine(engine, for: minerId) else { return }
                 self.recordCurrentHealthState(minerID: minerId)
             }
         }
@@ -78,21 +100,22 @@ extension MinerManager {
         // `onProgressUpdate` are a snapshot of in-flight progress, not a counter, so they
         // fall when a drop is claimed or a campaign leaves the set and jump when one with
         // existing progress joins it.
-        await engine.setEarnedProgressHandler { [weak self] minutes in
-            Task { @MainActor [weak self] in
-                guard let self, minutes > 0 else { return }
+        await engine.setEarnedProgressHandler { [weak self, weak engine] minutes in
+            Task { @MainActor [weak self, weak engine] in
+                guard let self, minutes > 0, self.isCurrentEngine(engine, for: minerId) else { return }
                 self.recordHealth(.miningProgressObserved(minerID: minerId, at: Date()))
                 await self.supervisor.recordDropProgress(minerId: minerId)
+                guard self.isCurrentEngine(engine, for: minerId) else { return }
                 await self.applySupervisorSnapshot(for: minerId)
                 if let accountId = self.getMiner(id: minerId)?.accountId {
                     await self.earningLedgerStore?.recordEarned(accountID: accountId, minutes: minutes)
                 }
             }
         }
-        
-        await engine.setCampaignUpdateHandler { [weak self] campaigns in
-            Task { @MainActor [weak self] in
-                guard let self = self else { return }
+
+        await engine.setCampaignUpdateHandler { [weak self, weak engine] campaigns in
+            Task { @MainActor [weak self, weak engine] in
+                guard let self, let engine, self.isCurrentEngine(engine, for: minerId) else { return }
                 await self.supervisor.recordCampaignRefresh(minerId: minerId)
 
                 // Get all campaigns and current ID from engine
@@ -101,6 +124,7 @@ extension MinerManager {
                 let canEmitNewCampaigns = self.initializedCampaignSnapshots.contains(minerId)
                 let all = await engine.allCampaigns
                 let currentId = await engine.currentCampaignId
+                guard self.isCurrentEngine(engine, for: minerId) else { return }
 
                 if canEmitNewCampaigns {
                     for campaign in all where campaign.isTimeActive && !previousCampaignIds.contains(campaign.id) {
@@ -109,8 +133,9 @@ extension MinerManager {
                 }
                 self.initializedCampaignSnapshots.insert(minerId)
 
-                // Detect newly completed campaigns
-                for campaign in all where campaign.drops.allSatisfy({ $0.isClaimed }) {
+                // Every refresh reports each complete campaign; the DM service retries failed
+                // sends and de-duplicates the ones that went through.
+                for campaign in Self.completedCampaigns(in: all) {
                     self.onCampaignCompletedEvent?(minerId, campaign)
                 }
 
@@ -129,15 +154,16 @@ extension MinerManager {
 
                 if currentId != nil {
                     await self.getMiner(id: minerId)?.stateStore?.refresh()
+                    guard self.isCurrentEngine(engine, for: minerId) else { return }
                     self.onMinersChanged?()
                 }
                 await self.applySupervisorSnapshot(for: minerId)
             }
         }
 
-        await engine.setOperationalEventHandler { [weak self] event in
-            Task { @MainActor [weak self] in
-                guard let self = self else { return }
+        await engine.setOperationalEventHandler { [weak self, weak engine] event in
+            Task { @MainActor [weak self, weak engine] in
+                guard let self, self.isCurrentEngine(engine, for: minerId) else { return }
                 switch event {
                 case .workerStarted(let taskID):
                     await self.supervisor.recordWorkerStart(minerId: minerId, taskID: taskID)
@@ -145,6 +171,7 @@ extension MinerManager {
                     await self.supervisor.recordWorkerStop(minerId: minerId)
                 case .successfulPoll, .inventoryRefresh:
                     await self.supervisor.recordSuccessfulPoll(minerId: minerId)
+                    guard self.isCurrentEngine(engine, for: minerId) else { return }
                     self.recordHealth(.twitchResponseSucceeded(minerID: minerId, at: Date()))
                 case .campaignRefresh:
                     await self.supervisor.recordCampaignRefresh(minerId: minerId)
@@ -203,14 +230,16 @@ extension MinerManager {
                     let cause = Self.mapIssueCategoryToStallCause(category)
                     await self.supervisor.recordIssue(minerId: minerId, cause: cause, detail: detail)
                 }
+                guard self.isCurrentEngine(engine, for: minerId) else { return }
                 await self.applySupervisorSnapshot(for: minerId)
             }
         }
-        
-        await engine.setDropClaimedHandler { [weak self] drop in
-            Task { @MainActor [weak self] in
-                guard let self = self else { return }
+
+        await engine.setDropClaimedHandler { [weak self, weak engine] drop in
+            Task { @MainActor [weak self, weak engine] in
+                guard let self, self.isCurrentEngine(engine, for: minerId) else { return }
                 await self.supervisor.recordEvent(minerId: minerId)
+                guard self.isCurrentEngine(engine, for: minerId) else { return }
                 self.resetDailyClaimsIfNeeded()
                 self.claimedTodayIds.insert(drop.id)
                 self.incrementDropsClaimed(minerId: minerId)
@@ -218,28 +247,31 @@ extension MinerManager {
                     await self.earningLedgerStore?.recordEarned(accountID: accountId, claims: 1)
                 }
 
+                guard self.isCurrentEngine(engine, for: minerId) else { return }
                 // Find campaign name for the DM event
                 let campaignName = self.getMiner(id: minerId)?.allCampaigns.first(where: {
                     $0.drops.contains(where: { $0.id == drop.id })
                 })?.name
                 self.onDropClaimedEvent?(minerId, drop, campaignName)
 
+                guard self.isCurrentEngine(engine, for: minerId) else { return }
                 await self.applySupervisorSnapshot(for: minerId)
             }
         }
-        
-        await engine.setLogMessageHandler { [weak self] message in
-            Task { @MainActor [weak self] in
-                guard let self = self else { return }
+
+        await engine.setLogMessageHandler { [weak self, weak engine] message in
+            Task { @MainActor [weak self, weak engine] in
+                guard let self, self.isCurrentEngine(engine, for: minerId) else { return }
                 await self.supervisor.recordEvent(minerId: minerId)
+                guard self.isCurrentEngine(engine, for: minerId) else { return }
                 self.onLogMessage?(minerId, message)
                 await self.applySupervisorSnapshot(for: minerId)
             }
         }
 
-        await engine.setErrorHandler { [weak self] error in
-            Task { @MainActor [weak self] in
-                guard let self = self,
+        await engine.setErrorHandler { [weak self, weak engine] error in
+            Task { @MainActor [weak self, weak engine] in
+                guard let self, self.isCurrentEngine(engine, for: minerId),
                       let miner = self.getMiner(id: minerId) else { return }
 
                 let (category, detail) = MinerEngine.classifyIssue(error)
@@ -248,12 +280,15 @@ extension MinerManager {
                     cause: Self.mapIssueCategoryToStallCause(category),
                     detail: detail
                 )
+                guard self.isCurrentEngine(engine, for: minerId) else { return }
                 await self.supervisor.recordWorkerStop(minerId: minerId, failed: true)
+                guard self.isCurrentEngine(engine, for: minerId) else { return }
                 let needsAuth = Self.requiresManualReauth(for: error)
                 if needsAuth {
                     self.onAuthRequiredEvent?(minerId)
                 }
                 await self.dataCoordinator.updateAccountNeedsAuth(accountId: miner.accountId, needsAuth: needsAuth)
+                guard self.isCurrentEngine(engine, for: minerId) else { return }
                 self.updateMinerStatus(
                     minerId: minerId,
                     status: .error,
@@ -264,9 +299,9 @@ extension MinerManager {
             }
         }
 
-        await engine.setLinkWarningHandler { [weak self] gameName in
-            Task { @MainActor [weak self] in
-                guard let self = self else { return }
+        await engine.setLinkWarningHandler { [weak self, weak engine] gameName in
+            Task { @MainActor [weak self, weak engine] in
+                guard let self, self.isCurrentEngine(engine, for: minerId) else { return }
                 self.onLinkWarningEvent?(minerId, gameName)
             }
         }
@@ -344,7 +379,8 @@ extension MinerManager {
         campaignId: String,
         for minerId: String,
         rankedChannelIds: [String],
-        viableChannelCount: Int
+        viableChannelCount: Int,
+        source: MinerEngine? = nil
     ) async -> String? {
         guard avoidDuplicateStreams, viableChannelCount > 4 else { return rankedChannelIds.first }
 
@@ -357,6 +393,7 @@ extension MinerManager {
             }
         }
 
+        if let source, !isCurrentEngine(source, for: minerId) { return nil }
         // --- No suspension points from here to the write below. ---
         let now = Date()
         channelReservations = channelReservations.filter { $0.value.expiresAt > now }
@@ -884,8 +921,9 @@ extension MinerManager {
     }
 
     /// Waits for the operations already queued at the time of the call. Used by deterministic
-    /// persistence tests; production callers keep health storage fire-and-forget.
-    func waitForPendingHealthStorageOperations() async {
+    /// persistence tests and by quit, which must not cut off the final snapshot; other callers
+    /// keep health storage fire-and-forget.
+    public func waitForPendingHealthStorageOperations() async {
         await healthStorageTask?.value
     }
 

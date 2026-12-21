@@ -1069,7 +1069,15 @@ public final class MinerManager {
 
     private func discardMiner(_ miner: ManagedMiner) async {
         let minerId = miner.id
-        engines.removeValue(forKey: minerId)
+        // Removed from `engines` first so any callback hop still queued for this engine fails
+        // its identity check, then its callbacks are dropped. The caller has already stopped
+        // it, and `stop()` reports through those callbacks, so the order matters.
+        let engine = engines.removeValue(forKey: minerId)
+        engineSetupTasks.removeValue(forKey: minerId)?.cancel()
+        initializedCampaignSnapshots.remove(minerId)
+        lastWatchSampleAt.removeValue(forKey: minerId)
+        channelReservations.removeValue(forKey: minerId)
+        await engine?.clearCallbacks()
         let removedAccountId = miner.accountId
         currentExcludedGamesByAccount.removeValue(forKey: removedAccountId)
         lastOperationalPresentationAt.removeValue(forKey: minerId)

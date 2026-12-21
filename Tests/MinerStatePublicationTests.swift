@@ -1,3 +1,4 @@
+import os
 import XCTest
 @testable import SwiftMinerCore
 
@@ -519,4 +520,190 @@ final class MinerAccountLifecycleTests: XCTestCase {
         let priorities = await engine.priorityGames
         XCTAssertEqual(priorities, [])
     }
+}
+
+private extension MinerEngine {
+    func setCampaignsForTesting(_ campaigns: [Campaign]) { allCampaigns = campaigns }
+}
+
+/// An engine's callbacks outlive the miner they were wired for unless the manager lets go of
+/// them: they used to capture the engine strongly, so every removed account leaked its engine,
+/// and a callback queued just before removal still rewrote the miner's state afterwards.
+@MainActor
+final class MinerEngineLifecycleTests: XCTestCase {
+    private func account(_ id: String) -> Account {
+        Account(id: id, username: "user-" + id, accessToken: "test", refreshToken: "grant",
+                tokenExpiry: Date().addingTimeInterval(3600), scopes: [])
+    }
+
+    private func campaign(_ id: String, drops: [Drop]) -> Campaign {
+        Campaign(
+            id: id, name: "Campaign " + id, game: Game(id: "game", name: "Game"),
+            startDate: Date().addingTimeInterval(-3600), endDate: Date().addingTimeInterval(3600),
+            drops: drops
+        )
+    }
+
+    private func claimedDrop(_ id: String) -> Drop {
+        var drop = Drop(id: id, name: "Pack", requiredMinutes: 60)
+        drop.isClaimed = true
+        return drop
+    }
+
+    private func offlineSession() -> URLSession {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockURLProtocol.self]
+        MockURLProtocol.requestHandler = { _ in throw URLError(.notConnectedToInternet) }
+        let session = URLSession(configuration: config)
+        addTeardownBlock {
+            MockURLProtocol.requestHandler = nil
+            MockURLProtocol.lastRequest = nil
+            session.invalidateAndCancel()
+        }
+        return session
+    }
+
+    private func waitUntil(
+        _ description: String,
+        timeout: TimeInterval = 2,
+        _ condition: () -> Bool
+    ) async throws {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition() {
+            guard Date() < deadline else { return XCTFail("Timed out waiting for \(description)") }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+    }
+
+    func testUnreadableStoreDoesNotDemandReauthentication() async throws {
+        let store = TestTokenStore()
+        await store.failLoads(with: CocoaError(.fileReadNoPermission))
+        let engine = MinerEngine(clientId: "test", tokenStore: store)
+        do {
+            try await engine.start()
+            XCTFail("Missing storage access must abort startup")
+        } catch let error as TwitchMinerError {
+            guard case .keychainError = error else { return XCTFail("Unexpected failure: \(error)") }
+            XCTAssertFalse(MinerEngine.requiresManualReauthentication(error))
+        }
+        let active = await engine.isActive
+        XCTAssertFalse(active)
+    }
+
+    func testRemovingAnAccountReleasesItsEngine() async throws {
+        let store = TestTokenStore()
+        let manager = MinerManager(clientId: "test", tokenStore: store)
+        let saved = account("released-\(UUID().uuidString)")
+        try await store.save(account: saved)
+        let id = try manager.addAccount(saved)
+        weak var released: MinerEngine?
+        do { released = try XCTUnwrap(manager.getEngine(minerId: id)) }
+        manager.onAccountRemoved = { _ in }
+
+        let removed = await manager.removeAccount(minerId: id, revocationSession: offlineSession())
+        await manager.dataCoordinator.drainPendingCoordination()
+
+        XCTAssertTrue(removed)
+        XCTAssertNil(manager.getEngine(minerId: id))
+        try await waitUntil("the removed engine to be released") { released == nil }
+    }
+
+    func testRemovingAnAccountClearsItsEngineCallbacks() async throws {
+        let store = TestTokenStore()
+        let manager = MinerManager(clientId: "test", tokenStore: store)
+        let saved = account("cleared-\(UUID().uuidString)")
+        try await store.save(account: saved)
+        let id = try manager.addAccount(saved)
+        let engine = try XCTUnwrap(manager.getEngine(minerId: id))
+        manager.onAccountRemoved = { _ in }
+
+        let removed = await manager.removeAccount(minerId: id, revocationSession: offlineSession())
+
+        XCTAssertTrue(removed)
+        let status = await engine.onStatusChange
+        let campaigns = await engine.onCampaignUpdate
+        let operational = await engine.onOperationalEvent
+        let log = await engine.onLogMessage
+        let reservation = await engine.channelAssignmentReservationProvider
+        XCTAssertNil(status)
+        XCTAssertNil(campaigns)
+        XCTAssertNil(operational)
+        XCTAssertNil(log)
+        XCTAssertNil(reservation)
+    }
+
+    /// The callback fires while its engine is current, but its main-actor hop only runs
+    /// after a replacement engine has taken the miner over.
+    func testDelayedCallbacksFromAReplacedEngineAreDropped() async throws {
+        let manager = MinerManager(clientId: "test", tokenStore: InMemoryTokenStore())
+        manager.miners = [.init(id: "miner", accountId: "account", username: "tester", status: .idle)]
+        let stale = MinerEngine(clientId: "test")
+        let current = MinerEngine(clientId: "test")
+        await stale.setCampaignsForTesting([campaign("stale", drops: [claimedDrop("stale-drop")])])
+        manager.engines["miner"] = stale
+        await manager.setupEngineCallbacks(engine: stale, minerId: "miner")
+        let completions = CompletionRecorder()
+        manager.onCampaignCompletedEvent = { _, campaign in completions.record(campaign.id) }
+        let staleStatusHandler = await stale.onStatusChange
+        let staleCampaignHandler = await stale.onCampaignUpdate
+        let staleStatus = try XCTUnwrap(staleStatusHandler)
+        let staleCampaigns = try XCTUnwrap(staleCampaignHandler)
+
+        staleStatus(.error)
+        staleCampaigns([])
+        manager.engines["miner"] = current
+        await manager.setupEngineCallbacks(engine: current, minerId: "miner")
+        let currentStatusHandler = await current.onStatusChange
+        let currentStatus = try XCTUnwrap(currentStatusHandler)
+        currentStatus(.watching)
+
+        try await waitUntil("the current engine's status") { manager.miners[0].status == .watching }
+        for _ in 0..<50 { await Task.yield() }
+        XCTAssertEqual(manager.miners[0].status, .watching)
+        XCTAssertTrue(manager.miners[0].allCampaigns.isEmpty)
+        XCTAssertEqual(completions.ids, [])
+    }
+
+    func testOnlyCampaignsWithDropsCanBeComplete() {
+        let empty = campaign("empty", drops: [])
+        let partial = campaign("partial", drops: [claimedDrop("a"), Drop(id: "b", name: "Pack", requiredMinutes: 60)])
+        let complete = campaign("complete", drops: [claimedDrop("c"), claimedDrop("d")])
+
+        let completed = MinerManager.completedCampaigns(in: [empty, partial, complete])
+
+        XCTAssertEqual(completed.map(\.id), ["complete"])
+    }
+
+    /// Drop-less shells read as "all claimed" and sent a completion DM on every refresh. A
+    /// genuinely complete campaign still reports on the first snapshot and on later refreshes:
+    /// the DM service retries failed sends and de-duplicates the successful ones itself.
+    func testCampaignRefreshReportsCompletionOnlyForCampaignsWithDrops() async throws {
+        let manager = MinerManager(clientId: "test", tokenStore: InMemoryTokenStore())
+        manager.miners = [.init(id: "miner", accountId: "account", username: "tester", status: .idle)]
+        let engine = MinerEngine(clientId: "test")
+        await engine.setCampaignsForTesting([
+            campaign("empty", drops: []),
+            campaign("complete", drops: [claimedDrop("drop")])
+        ])
+        manager.engines["miner"] = engine
+        await manager.setupEngineCallbacks(engine: engine, minerId: "miner")
+        let completions = CompletionRecorder()
+        manager.onCampaignCompletedEvent = { _, campaign in completions.record(campaign.id) }
+        let updateHandler = await engine.onCampaignUpdate
+        let update = try XCTUnwrap(updateHandler)
+
+        update([])
+        try await waitUntil("the first snapshot") { manager.miners[0].allCampaigns.count == 2 }
+        update([])
+        try await waitUntil("the second snapshot") { completions.ids.count >= 2 }
+        for _ in 0..<50 { await Task.yield() }
+
+        XCTAssertEqual(completions.ids, ["complete", "complete"])
+    }
+}
+
+private final class CompletionRecorder: Sendable {
+    private let recorded = OSAllocatedUnfairLock(initialState: [String]())
+    var ids: [String] { recorded.withLock { $0 } }
+    func record(_ id: String) { recorded.withLock { $0.append(id) } }
 }

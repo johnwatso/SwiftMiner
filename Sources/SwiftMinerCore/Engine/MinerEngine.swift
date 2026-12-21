@@ -939,7 +939,16 @@ public actor MinerEngine {
         // Load even if the token appears expired — refreshTokenIfNeeded() will
         // transparently refresh it when getAccessToken() is called below.
         if currentAccount == nil {
-            let saved = try? await authService.loadSavedAccount()
+            let saved: Account?
+            do {
+                saved = try await authService.loadSavedAccount()
+            } catch {
+                try checkStartup(workerTaskID)
+                isRunning = false
+                stopEventConsumer()
+                if error is CancellationError { throw error }
+                throw TwitchMinerError.keychainError("Could not read the saved account. Check access to the credential store.")
+            }
             try checkStartup(workerTaskID)
             currentAccount = saved
         }
