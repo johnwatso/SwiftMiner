@@ -75,7 +75,8 @@ public enum CampaignService {
             channels: dashboard.channels.isEmpty ? inventory.channels : dashboard.channels,
             isAccountConnected: dashboard.isAccountConnected || inventory.isAccountConnected,
             allowIsEnabled: dashboard.allowIsEnabled ?? inventory.allowIsEnabled,
-            isPrioritised: dashboard.isPrioritised
+            isPrioritised: dashboard.isPrioritised,
+            creator: dashboard.creator ?? inventory.creator
         )
     }
 }

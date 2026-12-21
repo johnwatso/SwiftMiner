@@ -297,6 +297,21 @@ public struct Drop: Codable, Sendable, Identifiable, Equatable {
 
 // MARK: - Campaign
 
+/// The broadcaster that offered a Creator Drop. Separate from game allow-lists.
+public struct DropCreator: Codable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let login: String
+    public let displayName: String
+    public let avatarURL: URL?
+
+    public init(id: String, login: String, displayName: String, avatarURL: URL? = nil) {
+        self.id = id
+        self.login = login
+        self.displayName = displayName.isEmpty ? login : displayName
+        self.avatarURL = avatarURL
+    }
+}
+
 /// A Twitch drops campaign containing one or more timed drops
 public struct Campaign: Codable, Sendable, Identifiable, Equatable {
     public let id: String
@@ -306,6 +321,7 @@ public struct Campaign: Codable, Sendable, Identifiable, Equatable {
     public let startDate: Date
     public let endDate: Date
     public var drops: [Drop]
+    public internal(set) var creator: DropCreator?
     /// ACL whitelist — empty means any channel streaming this game qualifies
     public let channels: [Channel]
     /// Whether the user's game account is connected for this campaign
@@ -329,7 +345,8 @@ public struct Campaign: Codable, Sendable, Identifiable, Equatable {
         channels: [Channel] = [],
         isAccountConnected: Bool = false,
         allowIsEnabled: Bool? = nil,
-        isPrioritised: Bool = false
+        isPrioritised: Bool = false,
+        creator: DropCreator? = nil
     ) {
         self.id = id
         self.name = name
@@ -342,6 +359,7 @@ public struct Campaign: Codable, Sendable, Identifiable, Equatable {
         self.isAccountConnected = isAccountConnected
         self.allowIsEnabled = allowIsEnabled
         self.isPrioritised = isPrioritised
+        self.creator = creator
     }
 
     // MARK: - Truth Layer: Mining Status
@@ -470,7 +488,8 @@ public struct Campaign: Codable, Sendable, Identifiable, Equatable {
             channels: channels,
             isAccountConnected: isAccountConnected,
             allowIsEnabled: allowIsEnabled,
-            isPrioritised: isPrioritised
+            isPrioritised: isPrioritised,
+            creator: creator
         )
     }
 
@@ -488,7 +507,8 @@ public struct Campaign: Codable, Sendable, Identifiable, Equatable {
             channels: channels,
             isAccountConnected: isAccountConnected,
             allowIsEnabled: allowIsEnabled,
-            isPrioritised: isPrioritised
+            isPrioritised: isPrioritised,
+            creator: creator
         )
     }
 
@@ -506,7 +526,8 @@ public struct Campaign: Codable, Sendable, Identifiable, Equatable {
             channels: channels,
             isAccountConnected: isAccountConnected,
             allowIsEnabled: allowIsEnabled,
-            isPrioritised: isPrioritised
+            isPrioritised: isPrioritised,
+            creator: creator
         )
     }
 
@@ -524,7 +545,8 @@ public struct Campaign: Codable, Sendable, Identifiable, Equatable {
             channels: channels,
             isAccountConnected: isAccountConnected,
             allowIsEnabled: allowIsEnabled,
-            isPrioritised: isPrioritised
+            isPrioritised: isPrioritised,
+            creator: creator
         )
     }
 
@@ -694,6 +716,7 @@ extension Campaign {
             && status == other.status
             && startDate == other.startDate
             && endDate == other.endDate
+            && creator == other.creator
             && channels == other.channels
             && isAccountConnected == other.isAccountConnected
             && allowIsEnabled == other.allowIsEnabled

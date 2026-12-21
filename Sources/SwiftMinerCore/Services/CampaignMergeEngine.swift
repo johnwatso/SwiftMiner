@@ -40,10 +40,12 @@ public enum CampaignMergeEngine {
             guard let cachedCampaign = cachedByID[freshCampaign.id] else {
                 return freshCampaign
             }
-            return preserveCachedDropsIfNeeded(
-                forEndedCampaign: freshCampaign,
-                cached: cachedCampaign
-            )
+            var campaign = preserveCachedDropsIfNeeded(forEndedCampaign: freshCampaign, cached: cachedCampaign)
+            // Inventory may take over from live-channel discovery after the creator goes offline.
+            if campaign.creator == nil && campaign.game.id.isEmpty && campaign.game.name.isEmpty {
+                campaign.creator = cachedCampaign.creator
+            }
+            return campaign
         }
         
         // Preserve campaigns NOT in the fresh response if they meet preservation rules.
@@ -100,19 +102,7 @@ public enum CampaignMergeEngine {
         }
 
         Logger.campaigns.info("Preserving \(cached.drops.count) cached reward(s) for ended campaign: \(fresh.name)")
-        return Campaign(
-            id: fresh.id,
-            name: fresh.name,
-            game: fresh.game,
-            status: fresh.status,
-            startDate: fresh.startDate,
-            endDate: fresh.endDate,
-            drops: cached.drops,
-            channels: fresh.channels,
-            isAccountConnected: fresh.isAccountConnected,
-            allowIsEnabled: fresh.allowIsEnabled,
-            isPrioritised: fresh.isPrioritised
-        )
+        return fresh.withDrops(cached.drops)
     }
     
     /// Determines if a campaign missing from the fresh API response should be preserved.

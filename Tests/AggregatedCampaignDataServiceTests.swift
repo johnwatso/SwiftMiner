@@ -77,6 +77,42 @@ final class AggregatedCampaignDataServiceTests: XCTestCase {
         XCTAssertTrue(merged.showsInActiveTab)
     }
 
+    func testCreatorAndSubscriptionCountSurviveMergedMinerProgress() async throws {
+        let first = UUID().uuidString
+        let second = UUID().uuidString
+        accountIds = [first, second]
+        let creator = DropCreator(id: "42", login: "streamer", displayName: "Streamer")
+        let service = AggregatedCampaignDataService()
+        for account in accountIds {
+            let campaign = Campaign(
+                id: "event", name: "Anniversary", game: Game(id: "", name: ""),
+                startDate: Date().addingTimeInterval(-600), endDate: Date().addingTimeInterval(3600),
+                drops: [
+                    Drop(id: "gift", name: "Gift", requiredMinutes: 0, requiredSubs: 5),
+                    Drop(id: "watch", name: "Watch", requiredMinutes: 60, benefitID: "watch-benefit")
+                ],
+                creator: account == first ? creator : nil
+            )
+            CampaignDiskCache.save(campaigns: [campaign], accountId: account)
+            InventoryDiskCache.save(InventorySnapshot(
+                accountId: account, benefitIDs: account == first ? ["watch-benefit"] : [], progress: []
+            ))
+            await service.registerAccount(accountId: account, username: "Miner", service: await makeCampaignDataService(accountId: account))
+        }
+        let events = await service.allCampaigns()
+        let event = try XCTUnwrap(events.first)
+        XCTAssertEqual(event.creator, creator)
+        let gift = try XCTUnwrap(event.drops.first { $0.id == "gift" })
+        XCTAssertEqual(gift.projected(forAccountID: second).requiredSubs, 5)
+        let watch = try XCTUnwrap(event.drops.first { $0.id == "watch" })
+        XCTAssertTrue(watch.projected(forAccountID: first).isClaimed)
+        XCTAssertFalse(watch.projected(forAccountID: second).isClaimed)
+        let aggregates = await service.getAllCampaigns()
+        let stored = try XCTUnwrap(aggregates.first?.storeCampaign)
+        XCTAssertEqual(stored.creator, creator)
+        XCTAssertEqual(stored.drops.first { $0.id == "gift" }?.requiredSubs, 5)
+    }
+
     func testStoreProjectionKeepsGameIDWhenAnotherAccountHasRicherArtwork() async throws {
         accountIds = [UUID().uuidString, UUID().uuidString]
         let service = AggregatedCampaignDataService()

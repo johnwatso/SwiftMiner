@@ -845,7 +845,8 @@ extension TwitchAPIClient {
             channels: details.channels,
             isAccountConnected: details.isAccountConnected || basic.isAccountConnected,
             allowIsEnabled: details.allowIsEnabled ?? basic.allowIsEnabled,
-            isPrioritised: basic.isPrioritised
+            isPrioritised: basic.isPrioritised,
+            creator: details.creator ?? basic.creator
         )
     }
 
@@ -1162,6 +1163,7 @@ extension TwitchAPIClient {
     ) async throws -> (campaigns: [Campaign], channelCount: Int, failedRequestCount: Int) {
         var channelIds: [String] = []
         var unresolvedChannelLogins: [String: String] = [:]
+        var broadcasters: [String: DropCreator] = [:]
         var seenChannels = Set<String>()
         var coveredGames = Set<String>()
         var answeredRequests = 0
@@ -1207,6 +1209,9 @@ extension TwitchAPIClient {
                 for channel in channels.prefix(Self.maxDiscoveryChannelsPerPrioritisedGame)
                     where seenChannels.insert(channel.id).inserted {
                     channelIds.append(channel.id)
+                    broadcasters[channel.id] = DropCreator(
+                        id: channel.id, login: channel.login, displayName: channel.displayName, avatarURL: channel.profileImageUrl
+                    )
                     if channel.id == channel.login {
                         unresolvedChannelLogins[channel.id] = channel.login
                     }
@@ -1225,6 +1230,7 @@ extension TwitchAPIClient {
                     where !coveredGames.contains(Self.normalizedLookupKey(entry.gameName))
                         && seenChannels.insert(entry.channelId).inserted {
                     channelIds.append(entry.channelId)
+                    broadcasters[entry.channelId] = entry.broadcaster
                 }
             } catch {
                 failedRequestCount += 1
@@ -1234,7 +1240,8 @@ extension TwitchAPIClient {
 
         let channelResult = try await fetchCampaignsForDiscovery(
             channelIds: channelIds,
-            unresolvedChannelLogins: unresolvedChannelLogins
+            unresolvedChannelLogins: unresolvedChannelLogins,
+            broadcasters: broadcasters
         )
 
         // Nothing answered at all: surface the failure so the caller retries rather than
@@ -1256,7 +1263,8 @@ extension TwitchAPIClient {
     /// empty campaign list as a successful discovery result.
     func fetchCampaignsForDiscovery(
         channelIds: [String],
-        unresolvedChannelLogins: [String: String] = [:]
+        unresolvedChannelLogins: [String: String] = [:],
+        broadcasters: [String: DropCreator] = [:]
     ) async throws -> (campaigns: [Campaign], failedChannelCount: Int) {
         let queue = channelIds
         let results: [Result<[Campaign], Error>] = await withTaskGroup(
@@ -1264,41 +1272,34 @@ extension TwitchAPIClient {
         ) { group in
             var next = 0
             var collected: [Result<[Campaign], Error>] = []
-            while next < min(Self.discoveryConcurrency, queue.count) {
-                let channelId = queue[next]
-                next += 1
+            func enqueue(_ channelID: String) {
                 group.addTask {
                     do {
-                        let resolvedId: String
-                        if let login = unresolvedChannelLogins[channelId] {
-                            resolvedId = try await self.getChannel(login: login).id
-                        } else {
-                            resolvedId = channelId
+                        var broadcaster = broadcasters[channelID]
+                        if let login = unresolvedChannelLogins[channelID] {
+                            let channel = try await self.getChannel(login: login)
+                            broadcaster = DropCreator(
+                                id: channel.id, login: channel.login, displayName: channel.displayName,
+                                avatarURL: channel.profileImageUrl ?? broadcaster?.avatarURL
+                            )
                         }
-                        return .success(try await self.fetchAvailableDropCampaigns(channelId: resolvedId))
+                        return .success(try await self.fetchAvailableDropCampaigns(
+                            channelId: broadcaster?.id ?? channelID, broadcaster: broadcaster
+                        ))
                     } catch {
                         return .failure(error)
                     }
                 }
             }
+            while next < min(Self.discoveryConcurrency, queue.count) {
+                enqueue(queue[next])
+                next += 1
+            }
             while let result = await group.next() {
                 collected.append(result)
                 if next < queue.count {
-                    let channelId = queue[next]
+                    enqueue(queue[next])
                     next += 1
-                    group.addTask {
-                        do {
-                            let resolvedId: String
-                            if let login = unresolvedChannelLogins[channelId] {
-                                resolvedId = try await self.getChannel(login: login).id
-                            } else {
-                                resolvedId = channelId
-                            }
-                            return .success(try await self.fetchAvailableDropCampaigns(channelId: resolvedId))
-                        } catch {
-                            return .failure(error)
-                        }
-                    }
                 }
             }
             return collected
@@ -1402,7 +1403,12 @@ extension TwitchAPIClient {
                       let game = node["game"] as? [String: Any],
                       let gameName = (game["displayName"] as? String) ?? (game["name"] as? String),
                       seenGames.insert(Self.normalizedLookupKey(gameName)).inserted else { continue }
-                entries.append(SharedDropsDirectory.Entry(gameName: gameName, channelId: channelId))
+                let creator = DropCreator(
+                    id: channelId, login: broadcaster["login"] as? String ?? "",
+                    displayName: broadcaster["displayName"] as? String ?? "",
+                    avatarURL: (broadcaster["profileImageURL"] as? String).flatMap(URL.init(string:))
+                )
+                entries.append(SharedDropsDirectory.Entry(gameName: gameName, channelId: channelId, broadcaster: creator))
             }
 
             let hasNextPage = ((streams["pageInfo"] as? [String: Any])?["hasNextPage"] as? Bool) ?? false
@@ -1417,7 +1423,7 @@ extension TwitchAPIClient {
     /// but no campaign start date, allow-list or account-link state. The start is taken from
     /// the earliest drop; the allow-list stays empty because channel selection verifies every
     /// channel against this same query before watching it.
-    func fetchAvailableDropCampaigns(channelId: String) async throws -> [Campaign] {
+    func fetchAvailableDropCampaigns(channelId: String, broadcaster: DropCreator? = nil) async throws -> [Campaign] {
         let request = graphQLRequest(
             for: .dropsHighlightServiceAvailableDrops,
             variables: ["channelID": channelId]
@@ -1452,7 +1458,10 @@ extension TwitchAPIClient {
                 drops: parsed.drops,
                 channels: [],
                 isAccountConnected: false,
-                allowIsEnabled: nil
+                allowIsEnabled: nil,
+                creator: parsed.game.id.isEmpty && parsed.game.name.isEmpty
+                    ? broadcaster ?? DropCreator(id: channelId, login: "", displayName: "")
+                    : nil
             )
         }
     }
@@ -1745,6 +1754,7 @@ extension TwitchAPIClient {
                     id: id, 
                     login: login, 
                     displayName: displayName,
+                    profileImageUrl: (person["profileImageURL"] as? String).flatMap(URL.init(string:)),
                     isLive: true,
                     viewerCount: viewerCount,
                     gameId: streamGameId,

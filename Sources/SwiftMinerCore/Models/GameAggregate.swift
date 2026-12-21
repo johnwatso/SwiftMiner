@@ -229,7 +229,8 @@ public enum GameAggregateBuilder {
                 .sorted(by: dropsCampaignSort)
 
             let state = resolveDropsAggregateState(from: groupedCampaigns.map(\.state))
-            let gameName = resolveGameName(from: groupCampaigns)
+            let gameName = gameId == CampaignViewData.creatorGroupID
+                ? CampaignViewData.creatorGroupTitle : resolveGameName(from: groupCampaigns)
             let artworkURL = groupCampaigns.compactMap(\.artworkURL).first
 
             return GameAggregate(

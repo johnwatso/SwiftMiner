@@ -65,6 +65,7 @@ public struct DropViewData: Codable, Sendable, Identifiable, Equatable {
     public let isEarnable: Bool
     /// Whether this drop requires purchasing Twitch subscriptions.
     public let isSubscriptionRequired: Bool
+    public let requiredSubs: Int?
     /// Per-miner reward state retained by the multi-account aggregation layer.
     /// Nil means this is still an account-local or legacy projection.
     public let accountStates: [DropAccountState]?
@@ -90,6 +91,7 @@ public struct DropViewData: Codable, Sendable, Identifiable, Equatable {
         isClaimable: Bool,
         isEarnable: Bool,
         isSubscriptionRequired: Bool = false,
+        requiredSubs: Int? = nil,
         accountStates: [DropAccountState]? = nil
     ) {
         self.id = id
@@ -104,6 +106,7 @@ public struct DropViewData: Codable, Sendable, Identifiable, Equatable {
         self.isClaimable = isClaimable
         self.isEarnable = isEarnable
         self.isSubscriptionRequired = isSubscriptionRequired
+        self.requiredSubs = requiredSubs
         self.accountStates = accountStates
     }
 
@@ -122,6 +125,7 @@ public struct DropViewData: Codable, Sendable, Identifiable, Equatable {
             isClaimable: isClaimable || incoming.isClaimable,
             isEarnable: isEarnable || incoming.isEarnable,
             isSubscriptionRequired: isSubscriptionRequired || incoming.isSubscriptionRequired,
+            requiredSubs: max(requiredSubs ?? 0, incoming.requiredSubs ?? 0),
             accountStates: Self.mergeAccountStates(accountStates, incoming.accountStates)
         )
     }
@@ -144,6 +148,7 @@ public struct DropViewData: Codable, Sendable, Identifiable, Equatable {
             isClaimable: state?.isClaimable ?? false,
             isEarnable: state?.isEarnable ?? false,
             isSubscriptionRequired: isSubscriptionRequired,
+            requiredSubs: requiredSubs,
             accountStates: state.map { [$0] } ?? []
         )
     }

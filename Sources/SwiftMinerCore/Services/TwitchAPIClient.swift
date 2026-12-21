@@ -501,6 +501,10 @@ public actor TwitchAPIClient {
     /// that has since expired — instead of depending on the account's own credentials.
     /// Returns `nil` when Twitch does not know the user.
     public func getPublicProfileImageURL(userId: String) async throws -> URL? {
+        try await publicProfile(userId: userId)?.avatarURL
+    }
+
+    func publicProfile(userId: String) async throws -> DropCreator? {
         guard !userId.isEmpty, let url = URL(string: gqlUrl) else { return nil }
 
         var request = URLRequest(url: url)
@@ -511,7 +515,7 @@ public actor TwitchAPIClient {
         request.setValue(clientOrigin, forHTTPHeaderField: "Referer")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: [
-            "query": "query($id: ID!) { user(id: $id) { id profileImageURL(width: 300) } }",
+            "query": "query($id: ID!) { user(id: $id) { id login displayName profileImageURL(width: 300) } }",
             "variables": ["id": userId],
         ])
 
@@ -519,11 +523,11 @@ public actor TwitchAPIClient {
         guard let json = try result.decoded.get() as? [String: Any],
               let payload = json["data"] as? [String: Any],
               let user = payload["user"] as? [String: Any],
-              let value = user["profileImageURL"] as? String,
-              !value.isEmpty else {
-            return nil
-        }
-        return URL(string: value)
+              user["id"] as? String == userId else { return nil }
+        return DropCreator(
+            id: userId, login: user["login"] as? String ?? "", displayName: user["displayName"] as? String ?? "",
+            avatarURL: (user["profileImageURL"] as? String).flatMap { $0.isEmpty ? nil : URL(string: $0) }
+        )
     }
 
     /// Requests the current HLS media playlist and HEADs its segment URLs without
@@ -703,7 +707,8 @@ public actor TwitchAPIClient {
         return Channel(
             id: user.id,
             login: user.login,
-            displayName: user.displayName
+            displayName: user.displayName,
+            profileImageUrl: user.profileImageUrl
         )
     }
 
@@ -1185,7 +1190,8 @@ public actor TwitchAPIClient {
             // but copying it into a cross-account cache would silently make that a per-miner
             // answer served to every other miner the moment anything upstream starts setting it.
             allowIsEnabled: campaign.allowIsEnabled,
-            isPrioritised: false
+            isPrioritised: false,
+            creator: campaign.creator
         )
     }
 
@@ -1208,7 +1214,8 @@ public actor TwitchAPIClient {
             channels: metadata.channels,
             isAccountConnected: isAccountConnected,
             allowIsEnabled: metadata.allowIsEnabled ?? accountContext.allowIsEnabled,
-            isPrioritised: accountContext.isPrioritised
+            isPrioritised: accountContext.isPrioritised,
+            creator: metadata.creator ?? accountContext.creator
         )
     }
 

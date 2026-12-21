@@ -94,7 +94,7 @@ public enum CampaignMapper {
 
             return DropViewData(
                 id: drop.id,
-                name: drop.name,
+                name: drop.name.isEmpty && campaign.game.name.isEmpty ? drop.reward?.name ?? "" : drop.name,
                 description: drop.description,
                 imageURL: drop.imageURL ?? drop.reward?.imageURL,
                 rewardType: drop.reward?.type ?? .inGame,
@@ -104,7 +104,8 @@ public enum CampaignMapper {
                 isClaimed: isClaimed,
                 isClaimable: isClaimable,
                 isEarnable: isEarnable,
-                isSubscriptionRequired: drop.isSubscriptionRequired
+                isSubscriptionRequired: drop.isSubscriptionRequired,
+                requiredSubs: drop.requiredSubs
             )
         }
         
@@ -114,6 +115,15 @@ public enum CampaignMapper {
         // Required logging: CampaignName → Status → Relevance
         Logger.campaigns.debug("\(campaign.name) → \(miningStatus.rawValue) → \(relevance.rawValue)")
 
+        // An inventory-only creator event can carry its broadcaster as the
+        // single approved channel. Never infer one from a multi-channel list.
+        var creator = campaign.creator
+        if creator == nil, campaign.game.id.isEmpty, campaign.game.name.isEmpty,
+           campaign.channels.count == 1, let channel = campaign.channels.first {
+            creator = DropCreator(
+                id: channel.id, login: channel.login, displayName: channel.displayName, avatarURL: channel.profileImageUrl
+            )
+        }
         return CampaignViewData(
             id: campaign.id,
             gameId: campaign.game.id,
@@ -131,7 +141,8 @@ public enum CampaignMapper {
             relevance: relevance,
             startDate: campaign.startDate,
             endDate: campaign.endDate,
-            drops: dropViewData
+            drops: dropViewData,
+            creator: creator
         )
     }
 }

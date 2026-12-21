@@ -835,6 +835,17 @@ final class ServiceTests: XCTestCase {
         XCTAssertEqual((body["variables"] as? [String: Any])?["id"] as? String, "12345")
     }
 
+    func testCreatorProfileFillsInDirectoryDetailsByID() async throws {
+        MockURLProtocol.stubResponseData = Data("""
+        {"data":{"user":{"id":"42","login":"streamer","displayName":"Streamer","profileImageURL":"https://example.com/avatar.png"}}}
+        """.utf8)
+        let profile = try await apiClient.publicProfile(userId: "42")
+        XCTAssertEqual(profile?.login, "streamer")
+        XCTAssertEqual(profile?.displayName, "Streamer")
+        XCTAssertEqual(profile?.avatarURL?.lastPathComponent, "avatar.png")
+        XCTAssertNil(MockURLProtocol.lastRequest?.value(forHTTPHeaderField: "Authorization"))
+    }
+
     func testPublicProfileImageLookupReturnsNilForUnknownUser() async throws {
         MockURLProtocol.stubResponseData = Data(#"{"data":{"user":null}}"#.utf8)
 
@@ -2164,6 +2175,44 @@ final class ServiceTests: XCTestCase {
         XCTAssertEqual(first, ["campaign-a", "campaign-b"])
         XCTAssertEqual(second, ["campaign-a", "campaign-b"])
         XCTAssertEqual(operations.recordedValues.filter { $0 == "DropsHighlightService_AvailableDrops" }.count, 1)
+    }
+
+    func testCreatorDiscoveryRetainsChannelWithoutSettingGameRestrictions() async throws {
+        MockURLProtocol.requestHandler = { request in
+            let ok = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            if request.url?.path == "/integrity" {
+                return (ok, Data(#"{"token":"integrity-token","expiration":4102444800000}"#.utf8))
+            }
+            return (ok, Data("""
+            {"data":{"channel":{"viewerDropCampaigns":[
+              {"id":"creator","name":"Watch party","game":null,"endAt":"2099-01-01T00:00:00Z",
+               "timeBasedDrops":[{"id":"watch","name":"","requiredMinutesWatched":60,
+                 "benefitEdges":[{"benefit":{"id":"b","name":"Party","imageAssetURL":"https://static-cdn.jtvnw.net/badges/v1/party/3"}}]}]},
+              {"id":"game","name":"Winter","game":{"name":"Game","id":"2"},"endAt":"2099-01-01T00:00:00Z",
+               "timeBasedDrops":[{"id":"item","name":"Reward","requiredMinutesWatched":30}]}
+            ]}}}
+            """.utf8))
+        }
+        let profile = DropCreator(id: "42", login: "streamer", displayName: "Streamer")
+        let result = try await apiClient.fetchCampaignsForDiscovery(channelIds: ["42"], broadcasters: ["42": profile])
+        let creator = try XCTUnwrap(result.campaigns.first { $0.id == "creator" })
+        XCTAssertEqual(creator.creator, profile)
+        XCTAssertFalse(creator.hasChannelRestrictions)
+        let restored = try JSONDecoder().decode(Campaign.self, from: JSONEncoder().encode(creator))
+        let card = CampaignMapper.mapSingle(campaign: restored.withDrops(restored.drops), inventory: nil)
+        XCTAssertTrue(card.isCreatorDrop)
+        XCTAssertEqual(card.withArtworkURL(nil).creator, profile)
+        var inventoryOnly = restored
+        inventoryOnly.creator = nil
+        XCTAssertFalse(inventoryOnly.isPersistenceEquivalent(to: restored))
+        let refreshed = CampaignMergeEngine.merge(fresh: [inventoryOnly], cached: [restored], inventory: nil)
+        XCTAssertEqual(refreshed.first?.creator, profile)
+        let channel = Channel(id: "42", login: "streamer", displayName: "Streamer")
+        let inventoryCard = CampaignMapper.mapSingle(campaign: inventoryOnly.withChannels([channel]), inventory: nil)
+        XCTAssertEqual(inventoryCard.creator, profile)
+        let game = try XCTUnwrap(result.campaigns.first { $0.id == "game" })
+        XCTAssertNil(game.creator)
+        XCTAssertFalse(CampaignMapper.mapSingle(campaign: game, inventory: nil).isCreatorDrop)
     }
 
     func testCampaignDiscoveryResolvesDirectoryLoginBeforeCheckingDrops() async throws {

@@ -9,6 +9,11 @@ import Foundation
 extension MinerEngine {
     // MARK: - UI Helper APIs
 
+    /// Fill missing public channel details only when the creator row is visible.
+    public func creatorProfile(id: String) async -> DropCreator? {
+        try? await apiClient.publicProfile(userId: id)
+    }
+
     /// A live channel page whose Twitch requests can refresh channel-scoped query hashes.
     /// This is read-only presentation data: compatibility recovery must never influence
     /// which channel the engine chooses or how it watches that channel.
