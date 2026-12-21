@@ -241,7 +241,8 @@ extension TwitchAPIClient {
             lastKnownCampaignDrops[campaignId] = RememberedCampaignEntry(
                 drops: entry.drops,
                 allowIsEnabled: entry.allowIsEnabled,
-                expiresAt: entry.expiresAt
+                expiresAt: entry.expiresAt,
+                channelWatchDrops: entry.channelWatchDrops
             )
         }
 
@@ -291,7 +292,8 @@ extension TwitchAPIClient {
                 CampaignDetailsDiskCache.RememberedCampaignEntry(
                     drops: $0.drops,
                     allowIsEnabled: $0.allowIsEnabled,
-                    expiresAt: $0.expiresAt
+                    expiresAt: $0.expiresAt,
+                    channelWatchDrops: $0.channelWatchDrops
                 )
             },
             userLogin: userLogin
@@ -651,9 +653,9 @@ extension TwitchAPIClient {
             : campaign.withAccountConnected(linked)
     }
 
-    enum CampaignFactUpdate {
+    enum CampaignFactUpdate: Equatable {
         case all
-        case restrictionsOnly
+        case tv(typedIDs: Set<String>)
         case none
     }
 
@@ -678,7 +680,8 @@ extension TwitchAPIClient {
 
         // Older caches can contain untyped subscription tiers from TV discovery.
         // Never resurrect those when repairing incomplete watch definitions.
-        let known = lastKnownCampaignDrops[campaign.id]?.drops
+        let prior = lastKnownCampaignDrops[campaign.id]
+        let known = prior.map { $0.drops + ($0.channelWatchDrops ?? []) }
         let result = CampaignRefreshPolicy.reconcile(
             fetched: campaign,
             remembered: RememberedCampaignFacts(
@@ -698,14 +701,14 @@ extension TwitchAPIClient {
             recordCampaignRepair(campaignId: campaign.id, gates: result.repaired)
         }
 
-        remember(result.campaign, includeDrops: update == .all)
+        remember(result.campaign, update: update)
         return result.campaign
     }
 
     /// Stores the parts of a campaign worth defending on a later refresh. Only better
     /// answers are recorded — an empty list never overwrites a list we already have, which
     /// is what makes the remembered copy a floor rather than a mirror of the last response.
-    private func remember(_ campaign: Campaign, includeDrops: Bool) {
+    private func remember(_ campaign: Campaign, update: CampaignFactUpdate) {
         if !campaign.channels.isEmpty {
             // A list we did not have before is exactly what a future launch needs, so make
             // sure the cycle writes it out rather than relying on some other change to.
@@ -724,20 +727,26 @@ extension TwitchAPIClient {
             }
         }
 
-        let rememberedAllow = lastKnownCampaignDrops[campaign.id]?.allowIsEnabled
-        let drops = includeDrops && !campaign.drops.isEmpty
-            ? campaign.drops
-            : lastKnownCampaignDrops[campaign.id]?.drops ?? []
-        let allowIsEnabled = campaign.allowIsEnabled ?? rememberedAllow
-
-        guard !drops.isEmpty || allowIsEnabled != nil else { return }
+        let existing = lastKnownCampaignDrops[campaign.id]
+        let definitions = campaign.drops.isEmpty ? existing?.drops ?? [] : campaign.drops
+        let drops: [Drop]
+        let channelOnly: [Drop]
+        if case .tv(let typedIDs) = update {
+            drops = definitions.filter { typedIDs.contains($0.id) }
+            channelOnly = definitions.filter { !typedIDs.contains($0.id) && !$0.isSubscriptionRequired }
+        } else {
+            drops = definitions
+            channelOnly = []
+        }
+        let allowIsEnabled = campaign.allowIsEnabled ?? existing?.allowIsEnabled
+        guard !drops.isEmpty || !channelOnly.isEmpty || allowIsEnabled != nil else { return }
 
         let entry = RememberedCampaignEntry(
             drops: drops,
             allowIsEnabled: allowIsEnabled,
-            expiresAt: campaign.endDate
+            expiresAt: campaign.endDate,
+            channelWatchDrops: channelOnly.isEmpty ? nil : channelOnly
         )
-        let existing = lastKnownCampaignDrops[campaign.id]
         // Compare definitions, not whole values. `Drop: Equatable` is synthesised over
         // `progress` and `isClaimed`, which change every minute on the campaign being mined,
         // so comparing entries directly would mark the cache dirty on essentially every
@@ -746,7 +755,8 @@ extension TwitchAPIClient {
         if existing == nil
             || existing?.allowIsEnabled != entry.allowIsEnabled
             || existing?.expiresAt != entry.expiresAt
-            || !Self.haveMatchingDefinitions(existing?.drops ?? [], entry.drops) {
+            || !Self.haveMatchingDefinitions(existing?.drops ?? [], entry.drops)
+            || !Self.haveMatchingDefinitions(existing?.channelWatchDrops ?? [], channelOnly) {
             campaignCachesNeedPersisting = true
         }
         lastKnownCampaignDrops[campaign.id] = entry

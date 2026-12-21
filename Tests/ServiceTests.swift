@@ -2609,6 +2609,65 @@ final class LiveChannelCampaignMergeTests: XCTestCase {
     }
 
     @MainActor
+    func testAuditThirdRefreshKeepsNewWatchTier() async throws {
+        let client = tvClient()
+        var old = drop("wardog", minutes: 30, type: .badge)
+        old.benefitIds = ["earned"]
+        let previous = inventoryCampaign.withDrops([old])
+        var raw = drop("wardog", minutes: 30, type: .inGame)
+        raw.benefitIds = ["earned"]
+        let first = campaign(drops: [raw])
+        _ = await client.reconcileDiscoveredCampaigns(dashboard: [first], discovered: [previous])
+        let new = campaign(drops: [raw, drop("newWatch", minutes: 90, type: .inGame)])
+        let snapshot = InventorySnapshot(accountId: "tv", benefitIDs: ["earned"], progress: [], discoveredCampaigns: [], lastUpdated: Date())
+        let second = await client.reconcileDiscoveredCampaigns(dashboard: [new], discovered: [])
+        XCTAssertTrue(MinerManager.completedCampaigns(in: DropsService.mergeInventory(snapshot, into: second)).isEmpty)
+        let third = await client.reconcileDiscoveredCampaigns(dashboard: [first], discovered: [])
+        let enriched = DropsService.mergeInventory(snapshot, into: third)
+        XCTAssertEqual(enriched.first?.drops.map(\.id), ["wardog", "newWatch"])
+        XCTAssertTrue(MinerManager.completedCampaigns(in: enriched).isEmpty, "Unfinished campaign became complete")
+    }
+
+    @MainActor
+    func testPartialInventoryCanCatchUpWithANewChannelWatchTier() async throws {
+        let client = tvClient()
+        let new = channelCampaign.withDrops(channelCampaign.drops + [drop("next", minutes: 60, type: .inGame)])
+        let partial = await client.reconcileDiscoveredCampaigns(dashboard: [new], discovered: [inventoryCampaign])
+        XCTAssertEqual(partial.first?.drops.map(\.id), ["wardog", "next"])
+        let typed = inventoryCampaign.withDrops(inventoryCampaign.drops + [drop("next", minutes: 60, type: .emote)])
+        let complete = await client.reconcileDiscoveredCampaigns(dashboard: [new], discovered: [typed])
+        XCTAssertEqual(complete.first?.hasOnlyBadgesOrEmotes, true)
+        let missing = await client.reconcileDiscoveredCampaigns(dashboard: [channelCampaign], discovered: [])
+        XCTAssertEqual(missing.first?.drops.map(\.id), ["wardog", "next"])
+        XCTAssertEqual(missing.first?.hasOnlyBadgesOrEmotes, true)
+    }
+
+    @MainActor
+    func testChannelWatchTierSurvivesRelaunchUntilInventorySuppliesItsType() async throws {
+        let login = "tv-watch-\(UUID().uuidString)"
+        defer { CampaignDetailsDiskCache.clear(userLogin: login) }
+        func client() async -> TwitchAPIClient {
+            let auth = TwitchAuthService(clientId: TwitchClientIDs.tv, tokenStore: TestTokenStore())
+            let result = TwitchAPIClient(authService: auth, clientId: TwitchClientIDs.tv)
+            await result.setUserLogin(login)
+            return result
+        }
+        let first = await client()
+        _ = await first.reconcileDiscoveredCampaigns(dashboard: [channelCampaign], discovered: [])
+        let second = await client()
+        let shell = channelCampaign.withDrops([])
+        let restored = await second.reconcileDiscoveredCampaigns(dashboard: [shell], discovered: [])
+        XCTAssertEqual(restored.first?.drops.map(\.id), ["wardog"])
+        _ = await second.reconcileDiscoveredCampaigns(dashboard: [channelCampaign], discovered: [inventoryCampaign])
+        let third = await client()
+        let typed = await third.reconcileDiscoveredCampaigns(dashboard: [channelCampaign], discovered: [])
+        XCTAssertEqual(typed.first?.drops.map(\.id), ["wardog"])
+        XCTAssertEqual(typed.first?.hasOnlyBadgesOrEmotes, true)
+        let entry = await third.lastKnownCampaignDrops["wardogs"]
+        XCTAssertNil(entry?.channelWatchDrops)
+    }
+
+    @MainActor
     func testReviewTVNewWatchTierAfterInventoryOmission() async throws {
         let client = tvClient()
         var original = drop("wardog", minutes: 30, type: .badge)

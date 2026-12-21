@@ -148,22 +148,31 @@ extension TwitchAPIClient {
         return campaigns.enumerated().map { index, campaign in
             let hasInventory = inventoryDefinitions.contains(index)
             var source = campaign
-            if !hasInventory {
-                // Channel rewards lack types. Reuse typed watch definitions by ID,
-                // keeping new tiers so an earlier award cannot finish the campaign.
-                // Reconciliation below also restores tiers missing from this response.
+            // Preserve channel-only watch tiers through partial replies without
+            // mistaking them for authoritative inventory definitions. A fresh
+            // inventory row always wins for the same ID.
+            let known = lastKnownCampaignDrops[campaign.id]?.drops.filter { !$0.isSubscriptionRequired } ?? []
+            var typedIDs = Set(known.map(\.id))
+            if hasInventory {
+                typedIDs.formUnion(source.drops.map(\.id))
+                // Inventory can still be one tier behind a newly updated catalog.
+                if index < dashboard.count, campaign.isTimeActive {
+                    var seen = typedIDs
+                    for tier in dashboard[index].drops where !tier.isSubscriptionRequired && seen.insert(tier.id).inserted {
+                        source.drops.append(tier)
+                    }
+                }
+            } else {
                 source.drops.removeAll(where: \.isSubscriptionRequired)
-                if campaign.isTimeActive, let known = lastKnownCampaignDrops[campaign.id]?.drops {
+                if campaign.isTimeActive, !known.isEmpty {
                     let byID = Dictionary(
-                        known.filter { !$0.isSubscriptionRequired }.map { ($0.id, $0) },
+                        known.map { ($0.id, $0) },
                         uniquingKeysWith: { first, _ in first }
                     )
                     source.drops = source.drops.map { byID[$0.id] ?? $0 }
                 }
             }
-            // The shared catalogue can report a restriction change even if
-            // inventory has no watch definitions for this account.
-            let update: CampaignFactUpdate = forDisplay ? .none : (hasInventory ? .all : .restrictionsOnly)
+            let update: CampaignFactUpdate = forDisplay ? .none : .tv(typedIDs: typedIDs)
             var result = reconcilingCampaign(source, update: update)
             result.displayOnlySubscriptionDrops = tvSubscriptionRewards[campaign.id]?.drops
             return forDisplay ? result.forDisplay : result

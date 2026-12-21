@@ -173,6 +173,8 @@ public actor TwitchAPIClient {
         let drops: [Drop]
         let allowIsEnabled: Bool?
         let expiresAt: Date
+        /// Watch tiers seen only on a channel. Inventory can supply their types later.
+        var channelWatchDrops: [Drop]? = nil
     }
 
     private struct SlugCandidatesCacheEntry {
