@@ -1,3 +1,4 @@
+import os
 import XCTest
 @testable import SwiftMinerService
 
@@ -288,6 +289,35 @@ extension SwiftMinerDMEventServiceTests {
         XCTAssertEqual(sent, 1, "A DM when there is a Discord owner, nothing otherwise")
     }
 
+    func testFailedDeliveryAllowsRetryButSuccessSuppressesDuplicates() async {
+        let (service, connection) = await makeService(filter: nil)
+        await connection.failNext(2)
+        for _ in 0..<3 {
+            await completed(service)
+            await service.emitReauthRequired(accountId: "a", discordUserId: "d", twitchUsername: nil, priorityGames: [])
+        }
+        let requests = await connection.sentRequests
+        XCTAssertEqual(requests.filter { $0.messageType == .campaignCompleted }.count, 2)
+        XCTAssertEqual(requests.filter { $0.messageType == .reauth }.count, 2)
+    }
+
+    func testRepeatedDeliveryFailureThrottlesOnlyThatRecipient() async {
+        let connection = RecordingConnectionService()
+        let time = OSAllocatedUnfairLock(initialState: ContinuousClock.now)
+        let service = SwiftMinerDMEventService(connectionService: connection, now: { time.withLock { $0 } })
+        await connection.failNext(2)
+        for _ in 0..<10 { await completed(service) }
+        await completed(service, owner: "d2")
+        let duringOutage = await connection.sentRequests
+        XCTAssertEqual(duringOutage.count, 3)
+        time.withLock { $0 += .seconds(30) }
+        await completed(service)
+        await completed(service)
+        let afterRecovery = await connection.sentRequests
+        XCTAssertEqual(afterRecovery.count, 4)
+        XCTAssertEqual(afterRecovery.first?.eventId, afterRecovery.last?.eventId)
+    }
+
     /// Several miners usually work the same campaign. One owner's DM must not
     /// suppress another's, while one owner is still told once per campaign.
     func testDedupIsPerRecipient() async {
@@ -340,8 +370,12 @@ private actor RecordingConnectionService: SwiftBotConnectionService {
         return true
     }
 
+    private var failures = 0
+    func failNext(_ count: Int) { failures = count }
+
     func sendEventDM(to discordUserId: String, request: SwiftBotDMRequest) async -> Bool {
         sentRequests.append(request)
+        if failures > 0 { failures -= 1; return false }
         return true
     }
 }

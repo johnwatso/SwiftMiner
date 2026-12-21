@@ -124,7 +124,7 @@ public enum SwiftBotDMMessageType: String, Codable, CaseIterable, Sendable, Iden
 
 public struct SwiftBotDMRequest: Codable, Sendable, Equatable {
     public let messageType: SwiftBotDMMessageType
-    public let debug: Bool
+    public internal(set) var debug: Bool
     public let twitchUsername: String?
     public let priorityGames: [String]
     public let activationCode: String?

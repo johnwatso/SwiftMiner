@@ -213,22 +213,7 @@ public actor RestSwiftBotConnectionService: SwiftBotConnectionService {
 
     public func sendDebugDM(to discordUserId: String, request: SwiftBotDMRequest) async -> Bool {
         var debugRequest = request
-        if !debugRequest.debug {
-            debugRequest = SwiftBotDMRequest(
-                messageType: request.messageType,
-                debug: true,
-                twitchUsername: request.twitchUsername,
-                priorityGames: request.priorityGames,
-                activationCode: request.activationCode,
-                activationExpiresInMinutes: request.activationExpiresInMinutes,
-                activationURL: request.activationURL,
-                affectedGame: request.affectedGame,
-                campaignName: request.campaignName,
-                milestoneTitle: request.milestoneTitle,
-                gameArtworkURL: request.gameArtworkURL,
-                recoveryReason: request.recoveryReason
-            )
-        }
+        debugRequest.debug = true
         return await sendDM(to: discordUserId, request: debugRequest)
     }
 

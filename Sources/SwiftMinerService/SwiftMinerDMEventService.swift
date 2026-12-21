@@ -25,28 +25,24 @@ public actor SwiftMinerDMEventService {
 
     // MARK: - Dedup State (lightweight, event-side only)
 
-    /// `recipient|campaignId` we've already notified for (session-scoped).
-    /// Campaigns stay completed. Keyed per recipient, as SwiftBot dedupes on
-    /// `discordUserId|eventId`, so one owner's DM never suppresses another's.
-    private var notifiedCampaignIds: Set<String> = []
+    private enum Event: Hashable {
+        case completed(String), detected(String), reauth(String), link(String)
+        case welcome(String), action(String), alert(String)
+    }
 
-    /// `recipient|campaignId` already announced as newly detected (session-scoped).
-    private var detectedCampaignIds: Set<String> = []
+    private struct Delivery: Hashable {
+        let recipient: String
+        let event: Event
+    }
 
-    /// Account IDs → last auth-failure notification time
-    private var lastAuthFailure: [String: Date] = [:]
-
-    /// `recipient|game name (lowercased)` → last link-warning notification time
-    private var lastLinkWarning: [String: Date] = [:]
-
-    /// Account IDs → last welcome-back notification time
-    private var lastWelcomeBack: [String: Date] = [:]
-
-    /// Account IDs → last manual-attention notification time
-    private var lastAccountActionRequired: [String: Date] = [:]
-
-    /// `recipient|alert key` → last operator alert time
-    private var lastOperatorAlert: [String: Date] = [:]
+    private var inFlight: Set<Delivery> = []
+    private let now: @Sendable () -> ContinuousClock.Instant
+    private var delivered: [Delivery: ContinuousClock.Instant] = [:]
+    private struct Retry {
+        var allowedAt: ContinuousClock.Instant
+        var delay: Duration
+    }
+    private var retries: [Delivery: Retry] = [:]
 
     // MARK: - Dedup Windows
 
@@ -60,7 +56,12 @@ public actor SwiftMinerDMEventService {
 
     // MARK: - Init
 
-    public init(connectionService: any SwiftBotConnectionService, portalBase: String? = nil) {
+    public init(
+        connectionService: any SwiftBotConnectionService,
+        portalBase: String? = nil,
+        now: @escaping @Sendable () -> ContinuousClock.Instant = { .now }
+    ) {
+        self.now = now
         self.connectionService = connectionService
         self.portal = SwiftMinerPortalLink(base: portalBase)
     }
@@ -88,7 +89,6 @@ public actor SwiftMinerDMEventService {
         priorityGames: [String]
     ) async {
         guard let discordUserId = await recipient(accountId: accountId, event: .campaignClaimed, discordUserId: discordUserId) else { return }
-        guard notifiedCampaignIds.insert("\(discordUserId)|\(campaignId)").inserted else { return }
 
         let request = SwiftBotDMRequest(
             messageType: .campaignCompleted,
@@ -108,7 +108,7 @@ public actor SwiftMinerDMEventService {
         )
 
         dmEventLogger.info("Emitting campaignCompleted campaign=\(campaignName)")
-        _ = await connectionService.sendEventDM(to: discordUserId, request: request)
+        await deliver(request, to: discordUserId, event: .completed(campaignId), cooldown: nil)
     }
 
     public func emitReauthRequired(
@@ -118,7 +118,6 @@ public actor SwiftMinerDMEventService {
         priorityGames: [String]
     ) async {
         guard let discordUserId = await recipient(accountId: accountId, event: .signInRequired, discordUserId: discordUserId) else { return }
-        guard !isRecentlyNotified(key: accountId, map: &lastAuthFailure, cooldown: authFailureCooldown) else { return }
 
         let request = SwiftBotDMRequest(
             messageType: .reauth,
@@ -133,7 +132,7 @@ public actor SwiftMinerDMEventService {
         )
 
         dmEventLogger.info("Emitting reauth")
-        _ = await connectionService.sendEventDM(to: discordUserId, request: request)
+        await deliver(request, to: discordUserId, event: .reauth(accountId), cooldown: authFailureCooldown)
     }
 
     /// `awaitingDelivery` means the blocked campaigns are fully claimed, so the
@@ -149,7 +148,6 @@ public actor SwiftMinerDMEventService {
     ) async {
         guard let discordUserId = await recipient(accountId: accountId, event: .accountLinking, discordUserId: discordUserId) else { return }
         let key = gameName.lowercased()
-        guard !isRecentlyNotified(key: "\(discordUserId)|\(key)", map: &lastLinkWarning, cooldown: linkWarningCooldown) else { return }
 
         let issueKind: SwiftBotIssueKind = awaitingDelivery
             ? .accountLinkDeliveryPending
@@ -172,7 +170,7 @@ public actor SwiftMinerDMEventService {
         )
 
         dmEventLogger.info("Emitting prioritisedGameNeedsLinking game=\(gameName)")
-        _ = await connectionService.sendEventDM(to: discordUserId, request: request)
+        await deliver(request, to: discordUserId, event: .link(key), cooldown: linkWarningCooldown)
     }
 
     public func emitWelcomeBack(
@@ -182,7 +180,6 @@ public actor SwiftMinerDMEventService {
         priorityGames: [String]
     ) async {
         guard let discordUserId = await recipient(accountId: accountId, event: nil, discordUserId: discordUserId) else { return }
-        guard !isRecentlyNotified(key: accountId, map: &lastWelcomeBack, cooldown: welcomeBackCooldown) else { return }
 
         let request = SwiftBotDMRequest(
             messageType: .welcomeBack,
@@ -195,7 +192,7 @@ public actor SwiftMinerDMEventService {
         )
 
         dmEventLogger.info("Emitting welcomeBack")
-        _ = await connectionService.sendEventDM(to: discordUserId, request: request)
+        await deliver(request, to: discordUserId, event: .welcome(accountId), cooldown: welcomeBackCooldown)
     }
 
     public func emitCampaignDetected(
@@ -210,7 +207,6 @@ public actor SwiftMinerDMEventService {
         priorityGames: [String]
     ) async {
         guard let discordUserId = await recipient(accountId: accountId, event: .campaignDetected, discordUserId: discordUserId) else { return }
-        guard detectedCampaignIds.insert("\(discordUserId)|\(campaignId)").inserted else { return }
 
         let request = SwiftBotDMRequest(
             messageType: .campaignDetected,
@@ -230,7 +226,7 @@ public actor SwiftMinerDMEventService {
         )
 
         dmEventLogger.info("Emitting campaignDetected campaign=\(campaignName)")
-        _ = await connectionService.sendEventDM(to: discordUserId, request: request)
+        await deliver(request, to: discordUserId, event: .detected(campaignId), cooldown: nil)
     }
 
     public func emitAccountActionRequired(
@@ -243,7 +239,6 @@ public actor SwiftMinerDMEventService {
         campaignId: String? = nil
     ) async {
         guard let discordUserId = await recipient(accountId: accountId, event: .signInRequired, discordUserId: discordUserId) else { return }
-        guard !isRecentlyNotified(key: accountId, map: &lastAccountActionRequired, cooldown: accountActionCooldown) else { return }
 
         let request = SwiftBotDMRequest(
             messageType: .accountActionRequired,
@@ -264,7 +259,7 @@ public actor SwiftMinerDMEventService {
         )
 
         dmEventLogger.info("Emitting accountActionRequired reason=\(reason)")
-        _ = await connectionService.sendEventDM(to: discordUserId, request: request)
+        await deliver(request, to: discordUserId, event: .action(accountId), cooldown: accountActionCooldown)
     }
 
     /// Tells the host's operator about a Twitch problem that affects SwiftMiner itself
@@ -282,11 +277,6 @@ public actor SwiftMinerDMEventService {
         twitchUsername: String?
     ) async {
         guard let discordUserId = await recipient(accountId: operatorAccountId, event: nil, discordUserId: discordUserId) else { return }
-        guard !isRecentlyNotified(
-            key: "\(discordUserId)|\(key)",
-            map: &lastOperatorAlert,
-            cooldown: Self.operatorAlertCooldown
-        ) else { return }
 
         let request = SwiftBotDMRequest(
             messageType: .accountActionRequired,
@@ -303,7 +293,7 @@ public actor SwiftMinerDMEventService {
         )
 
         dmEventLogger.info("Emitting operator alert key=\(key)")
-        _ = await connectionService.sendEventDM(to: discordUserId, request: request)
+        await deliver(request, to: discordUserId, event: .alert(key), cooldown: Self.operatorAlertCooldown)
     }
 
     // MARK: - Delivery
@@ -318,12 +308,28 @@ public actor SwiftMinerDMEventService {
 
     // MARK: - Dedup Helpers
 
-    private func isRecentlyNotified(key: String, map: inout [String: Date], cooldown: TimeInterval) -> Bool {
-        if let last = map[key], Date().timeIntervalSince(last) < cooldown {
-            return true
+    /// Reserve across the suspension so concurrent refreshes cannot double-send.
+    /// Only an acknowledged delivery starts the cooldown (nil means this session).
+    private func deliver(_ request: SwiftBotDMRequest, to recipient: String, event: Event, cooldown: TimeInterval?) async {
+        let key = Delivery(recipient: recipient, event: event)
+        if let last = delivered[key] {
+            guard let cooldown, now() - last >= .seconds(cooldown) else { return }
         }
-        map[key] = Date()
-        return false
+        if let retry = retries[key], now() < retry.allowedAt { return }
+        guard inFlight.insert(key).inserted else { return }
+        defer { inFlight.remove(key) }
+        if await connectionService.sendEventDM(to: recipient, request: request) {
+            delivered[key] = now()
+            retries[key] = nil
+        } else {
+            // A later event can retry once immediately. Back off repeated failures
+            // without scheduling tasks or bypassing the recipient preference check.
+            let delay = retries[key]?.delay ?? .zero
+            retries[key] = Retry(
+                allowedAt: now() + delay,
+                delay: delay == .zero ? .seconds(30) : min(delay * 2, .seconds(300))
+            )
+        }
     }
 
     /// Time bucket index for the current cooldown window. Matches across SwiftMiner
