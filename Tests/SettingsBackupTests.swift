@@ -334,6 +334,43 @@ final class SettingsBackupTests: XCTestCase {
         XCTAssertEqual(settings.webDashboardBaseURL, "https://portal.example.com")
     }
 
+    func testReviewCorruptGlobalRulesCannotClearLivePreferences() async throws {
+        let manager = MinerManager(clientId: "test", tokenStore: InMemoryTokenStore())
+        let navigation = NavigationModel(clientId: "test", minerManager: manager)
+        let id = try manager.addAccount(Account(
+            id: "a", username: "fixture", accessToken: "fixture", refreshToken: "",
+            tokenExpiry: .distantFuture, scopes: []
+        ))
+        let engine = try XCTUnwrap(manager.getEngine(minerId: id))
+        settings.antiStallRecoveryEnabled = false
+        settings.showClaimNotifications = false
+        settings.setGamePreference(Game(id: "12", name: "Skip"), state: .excluded)
+        settings.setIgnoreAccountLinkWarnings(true, for: "a", gameId: "12")
+        let good = try settings.exportBackupData()
+        try await navigation.importSettingsBackup(good)
+        let original = try XCTUnwrap(JSONSerialization.jsonObject(with: good) as? [String: Any])
+        for field in ["gamePreferencesData", "ignoredWarningsData"] {
+            var payload = original
+            payload[field] = "{}"
+            payload["showClaimNotifications"] = true
+            let corrupted = try JSONSerialization.data(withJSONObject: payload)
+            do {
+                try await navigation.importSettingsBackup(corrupted)
+                XCTFail("Accepted invalid \(field)")
+            } catch is DecodingError { }
+
+            XCTAssertFalse(settings.showClaimNotifications)
+            XCTAssertTrue(settings.excludedGames.contains("Skip"))
+            XCTAssertTrue(settings.isIgnoringAccountLinkWarnings(for: "a", gameId: "12"))
+            XCTAssertTrue(manager.currentExcludedGamesByAccount["a"]?.contains("Skip") == true)
+            XCTAssertEqual(manager.ignoredAccountLinkWarnings["a"], ["12"])
+            let excluded = await engine.excludedGames
+            let ignored = await engine.ignoredAccountLinkWarningGames
+            XCTAssertTrue(excluded.contains("Skip"))
+            XCTAssertEqual(ignored, ["12"])
+        }
+    }
+
     func testMalformedAccountSettingsRejectImportBeforeChangingPreferences() throws {
         let data = try settings.exportBackupData()
         var payload = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])

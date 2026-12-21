@@ -96,7 +96,7 @@ extension Settings {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         let backup = try decoder.decode(SettingsBackup.self, from: data)
-        try validateAccountPreferences(backup)
+        try validatePreferences(backup)
 
         autoClaimEnabled = backup.autoClaimEnabled
         autoClaimPointsEnabled = backup.autoClaimPointsEnabled
@@ -164,13 +164,15 @@ extension Settings {
     }
 
     // These values are nested JSON strings for compatibility with the defaults
-    // store. Decode them before the first mutation so a corrupt map cannot
+    // store. Decode them before the first mutation so a corrupt list or map cannot
     // silently reset a miner's exclusions or notification choices.
-    private func validateAccountPreferences(_ backup: SettingsBackup) throws {
+    private func validatePreferences(_ backup: SettingsBackup) throws {
         let decoder = JSONDecoder()
         func validate<T: Decodable>(_ value: String?, as type: T.Type) throws {
             if let value { _ = try decoder.decode(type, from: Data(value.utf8)) }
         }
+        try validate(backup.gamePreferencesData, as: [GamePreference].self)
+        try validate(backup.ignoredWarningsData, as: [String].self)
         try validate(backup.gameFailoverStreamersData, as: [GameFailoverStreamer].self)
         try validate(backup.accountPriorityGamesData, as: [String: [String]].self)
         try validate(backup.accountIncludesGlobalPriorityGamesData, as: [String: Bool].self)
