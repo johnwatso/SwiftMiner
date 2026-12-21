@@ -324,6 +324,7 @@
 		ED66B3A5551F3B9E55791468 /* LogExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 703A0B41A5D6897C4E31F17D /* LogExporter.swift */; };
 		F08F3D94FC871F1A3C2CB0E9 /* EarnedProgressAccountingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E967C4D7D1DCDD6DF0D0950 /* EarnedProgressAccountingTests.swift */; };
 		F09AFAC96F0CFB8AE3DBEDB9 /* DiscordUserProjection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BC4716C111FBCF7F847A533 /* DiscordUserProjection.swift */; };
+		F27938D68EAB6C02465BE1CE /* MenuBar.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 56B2354DF0A601B8E9457CDD /* MenuBar.xcassets */; };
 		F337D18F87EB30D3535DD1E1 /* GamePreference.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0AD1F4F0ABB2139A352C7351 /* GamePreference.swift */; };
 		F4D00C1C2CE11DA1854A65DB /* AvatarImageCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD604060A32F79AEC14A26B9 /* AvatarImageCache.swift */; };
 		F4F5E8141E096FB456EEA30A /* DropFilter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F950E8C5A6FB7A2598984E0 /* DropFilter.swift */; };
@@ -533,6 +534,7 @@
 		54DD0C280A3E4F876D84D3C5 /* SecretStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecretStoreTests.swift; sourceTree = "<group>"; };
 		550FD9B06CAA7B5FEE2FA010 /* ServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServiceTests.swift; sourceTree = "<group>"; };
 		5514C53B137FE700B25098EF /* InMemoryTokenStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InMemoryTokenStore.swift; sourceTree = "<group>"; };
+		56B2354DF0A601B8E9457CDD /* MenuBar.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = MenuBar.xcassets; sourceTree = "<group>"; };
 		573073692F55774FD9E03776 /* CampaignTabRoutingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CampaignTabRoutingTests.swift; sourceTree = "<group>"; };
 		573283C16E2BE14FF4AB880C /* KeychainTokenStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainTokenStore.swift; sourceTree = "<group>"; };
 		57FA1EDC268748340DA9F991 /* web-logo-light.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "web-logo-light.png"; sourceTree = "<group>"; };
@@ -1139,6 +1141,7 @@
 			isa = PBXGroup;
 			children = (
 				7C7DCDFEAD0FB5F4149126DB /* DiscordMarkOfficial.svg */,
+				56B2354DF0A601B8E9457CDD /* MenuBar.xcassets */,
 				F02FF33DA22A20515CC9BD56 /* swiftbot-icon-dark.png */,
 				16A66B18487E52701725B040 /* swiftbot-icon-light.png */,
 			);
@@ -1496,6 +1499,7 @@
 				6814752409A8CF9889F091DB /* DebugAvatarYellowDuck.png in Resources */,
 				2DE767BEB05BBF15FF7704D6 /* DebugAvatarYellowDuckDiscord.png in Resources */,
 				5FCB29AB39702C89A1B9369F /* DiscordMarkOfficial.svg in Resources */,
+				F27938D68EAB6C02465BE1CE /* MenuBar.xcassets in Resources */,
 				5636165D5B221BDF695FD882 /* SwiftMiner.icon in Resources */,
 				2DF37CB689E6F904871F381B /* loading-gem.webp in Resources */,
 				08B14772AB522FFF80BFE0F6 /* loading-pickaxe.webp in Resources */,

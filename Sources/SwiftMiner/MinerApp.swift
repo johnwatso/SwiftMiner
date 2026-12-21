@@ -995,7 +995,9 @@ struct MenuBarLabel: View {
     @Environment(AppModel.self) private var appModel
 
     var body: some View {
-        Image(systemName: appModel.activeMiners > 0 ? "gift.fill" : "gift")
+        let isMining = appModel.activeMiners > 0
+        Image(isMining ? .menuBarActive : .menuBarIdle)
+            .accessibilityLabel(isMining ? "SwiftMiner, mining" : "SwiftMiner, idle")
     }
 }
 

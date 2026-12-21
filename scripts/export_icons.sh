@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Refresh the checked-in WebUI, website and Safari icons from the Mac app icon.
+# Refresh the checked-in menu bar, WebUI, website and Safari icons from the Mac app icon.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -10,6 +10,8 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 site=Website/public
 landing=$site/assets/landing
+
+xcrun swift scripts/export_menu_bar_icons.swift
 
 # Downsample the full render so thin glass highlights stay smooth at favicon sizes.
 for appearance in Default Dark; do
