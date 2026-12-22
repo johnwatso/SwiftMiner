@@ -31,7 +31,6 @@ public actor AggregatedCampaignDataService {
     public struct AggregatedCampaign: Identifiable, Sendable, Equatable {
         public let id: String
         public let gameId: String?
-        public let creator: DropCreator?
         public let gameName: String
         public let campaignName: String
         public let artworkURL: URL?
@@ -118,7 +117,6 @@ public actor AggregatedCampaignDataService {
         public init(
             id: String,
             gameId: String? = nil,
-            creator: DropCreator? = nil,
             gameName: String,
             campaignName: String,
             artworkURL: URL?,
@@ -133,7 +131,6 @@ public actor AggregatedCampaignDataService {
         ) {
             self.id = id
             self.gameId = gameId
-            self.creator = creator
             self.gameName = gameName
             self.campaignName = campaignName
             self.artworkURL = artworkURL
@@ -157,8 +154,7 @@ public actor AggregatedCampaignDataService {
                 startDate: startDate,
                 endDate: endDate,
                 drops: drops,
-                isAccountConnected: isAccountConnected,
-                creator: creator
+                isAccountConnected: isAccountConnected
             )
         }
     }
@@ -495,7 +491,6 @@ public actor AggregatedCampaignDataService {
         return AggregatedCampaign(
             id: data.id,
             gameId: gameID(for: data, from: accountCampaigns),
-            creator: preferredCreator(from: accountCampaigns),
             gameName: data.gameName,
             campaignName: data.campaignName,
             artworkURL: data.artworkURL,
@@ -567,12 +562,6 @@ public actor AggregatedCampaignDataService {
         return candidate ?? data.gameId
     }
 
-    private func preferredCreator(from campaigns: [(String, CampaignViewData)]) -> DropCreator? {
-        let creators = campaigns.compactMap { $0.1.creator }
-        return creators.first { !$0.login.isEmpty && $0.avatarURL != nil }
-            ?? creators.first { !$0.login.isEmpty } ?? creators.first
-    }
-
     private func buildUnifiedCampaignViewData(
         from data: CampaignViewData,
         viewDataByAccount: CampaignIndex
@@ -590,7 +579,6 @@ public actor AggregatedCampaignDataService {
             : progressValues.max() ?? data.progress  // Use max progress, not average
 
         let anyConnected = accountCampaigns.contains { $0.1.isAccountConnected }
-        let creator = preferredCreator(from: accountCampaigns)
         let drops = mergeDrops(from: accountCampaigns)
         let accountStates = buildCampaignAccountStates(
             for: data.id,
@@ -631,8 +619,7 @@ public actor AggregatedCampaignDataService {
             startDate: data.startDate,
             endDate: data.endDate,
             drops: drops,
-            accountStates: accountStates,
-            creator: creator
+            accountStates: accountStates
         )
     }
 

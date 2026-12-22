@@ -178,7 +178,6 @@ actor SharedDropsDirectory {
     struct Entry: Sendable, Equatable {
         let gameName: String
         let channelId: String
-        var broadcaster: DropCreator? = nil
     }
 
     private var cached: (entries: [Entry], expiresAt: Date)?

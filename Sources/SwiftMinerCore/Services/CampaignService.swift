@@ -75,8 +75,7 @@ public enum CampaignService {
             channels: dashboard.channels.isEmpty ? inventory.channels : dashboard.channels,
             isAccountConnected: dashboard.isAccountConnected || inventory.isAccountConnected,
             allowIsEnabled: dashboard.allowIsEnabled ?? inventory.allowIsEnabled,
-            isPrioritised: dashboard.isPrioritised,
-            creator: dashboard.creator ?? inventory.creator
+            isPrioritised: dashboard.isPrioritised
         )
     }
 }
@@ -122,7 +121,11 @@ extension TwitchAPIClient {
             }
         }
         // Inventory-only campaigns can also lose definitions on a later refresh.
-        guard inventoryDefinesDrops else { return campaigns.map { reconcilingCampaign($0) } }
+        // Game-less entries (Creator Drops) are dropped only after merging, because a
+        // dashboard row can arrive without its game and take it from inventory.
+        guard inventoryDefinesDrops else {
+            return campaigns.filter(\.hasGame).map { reconcilingCampaign($0) }
+        }
 
         // TV clients bypass the dashboard detail fetch that normally loads
         // and flushes the per-account campaign cache.
@@ -177,5 +180,6 @@ extension TwitchAPIClient {
             result.displayOnlySubscriptionDrops = tvSubscriptionRewards[campaign.id]?.drops
             return forDisplay ? result.forDisplay : result
         }
+        .filter(\.hasGame)
     }
 }

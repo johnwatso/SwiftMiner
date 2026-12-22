@@ -19,7 +19,7 @@ public enum CampaignMergeEngine {
         // This protects against transient API failures or empty responses clearing the UI.
         guard !fresh.isEmpty else {
             Logger.campaigns.warning("API returned empty results; preserving entire cache.")
-            return deduplicatedByID(cached)
+            return deduplicatedByID(cached).filter(\.hasGame)
         }
         
         let uniqueFresh = deduplicatedByID(fresh)
@@ -40,16 +40,12 @@ public enum CampaignMergeEngine {
             guard let cachedCampaign = cachedByID[freshCampaign.id] else {
                 return freshCampaign
             }
-            var campaign = preserveCachedDropsIfNeeded(forEndedCampaign: freshCampaign, cached: cachedCampaign)
-            // Inventory may take over from live-channel discovery after the creator goes offline.
-            if campaign.creator == nil && campaign.game.id.isEmpty && campaign.game.name.isEmpty {
-                campaign.creator = cachedCampaign.creator
-            }
-            return campaign
+            return preserveCachedDropsIfNeeded(forEndedCampaign: freshCampaign, cached: cachedCampaign)
         }
         
         // Preserve campaigns NOT in the fresh response if they meet preservation rules.
-        for cachedCampaign in uniqueCached {
+        // A cache written before Creator Drops were ignored can still hold game-less events.
+        for cachedCampaign in uniqueCached where cachedCampaign.hasGame {
             if !freshIds.contains(cachedCampaign.id) {
                 if shouldPreserve(cachedCampaign, inventory: inventory) {
                     Logger.campaigns.info("Preserving campaign not in API: \(cachedCampaign.name)")

@@ -36,7 +36,6 @@ public struct CampaignViewData: Codable, Sendable, Identifiable, Equatable {
     public let gameName: String
     /// The name of the campaign (e.g. "Season 2 Launch Drops")
     public let campaignName: String
-    public let creator: DropCreator?
     /// URL for the game or campaign artwork
     public let artworkURL: URL?
     /// Aggregate progress across all drops in this campaign (0.0 to 1.0)
@@ -165,8 +164,7 @@ public struct CampaignViewData: Codable, Sendable, Identifiable, Equatable {
             startDate: startDate,
             endDate: endDate,
             drops: drops,
-            accountStates: accountStates,
-            creator: creator
+            accountStates: accountStates
         )
     }
 
@@ -188,12 +186,10 @@ public struct CampaignViewData: Codable, Sendable, Identifiable, Equatable {
         startDate: Date,
         endDate: Date,
         drops: [DropViewData] = [],
-        accountStates: [AccountState] = [],
-        creator: DropCreator? = nil
+        accountStates: [AccountState] = []
     ) {
         self.id = id
         self.gameId = gameId
-        self.creator = creator
         self.gameName = gameName
         self.campaignName = campaignName
         self.artworkURL = artworkURL
@@ -403,25 +399,15 @@ public extension CampaignViewData {
         max(totalDrops - overviewClaimedRewardCount, 0)
     }
 
-    /// Live-channel discovery can omit the reward type. Older snapshots still
-    /// carry Twitch badge artwork. A missing game alone is insufficient evidence.
-    var isCreatorDrop: Bool {
-        guard (gameId ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              gameName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              !drops.isEmpty else { return false }
-        return drops.allSatisfy { drop in
-            drop.rewardType == .badge ||
-                (drop.rewardType == .inGame && drop.isExplicitlyInGame != true && drop.hasBadgeArtwork)
-        }
+    /// A feed cached before channel-only events were dropped can still hold one.
+    var hasGame: Bool {
+        !(gameId ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !gameName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
-
-    static let creatorGroupID = "twitch:creator-drops"
-    static let creatorGroupTitle = "Twitch Creator Drops"
 
     /// Grouping key for game-level aggregation.
     /// Prefers `gameId`, then falls back to a normalized game name.
     var aggregateGameGroupKey: String {
-        if isCreatorDrop { return Self.creatorGroupID }
         if let gameId, !gameId.isEmpty {
             return gameId
         }
@@ -448,7 +434,7 @@ public extension CampaignViewData {
         }
 
         let needsSetup = accountStates.contains {
-            ($0.miningStatus == .blocked && !isCreatorDrop) || $0.miningStatus == .needsAuth
+            $0.miningStatus == .blocked || $0.miningStatus == .needsAuth
         } && hasObtainableRewards
         if needsSetup {
             return .actionRequired

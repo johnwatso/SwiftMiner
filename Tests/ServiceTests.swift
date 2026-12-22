@@ -837,17 +837,6 @@ final class ServiceTests: XCTestCase {
         XCTAssertEqual((body["variables"] as? [String: Any])?["id"] as? String, "12345")
     }
 
-    func testCreatorProfileFillsInDirectoryDetailsByID() async throws {
-        MockURLProtocol.stubResponseData = Data("""
-        {"data":{"user":{"id":"42","login":"streamer","displayName":"Streamer","profileImageURL":"https://example.com/avatar.png"}}}
-        """.utf8)
-        let profile = try await apiClient.publicProfile(userId: "42")
-        XCTAssertEqual(profile?.login, "streamer")
-        XCTAssertEqual(profile?.displayName, "Streamer")
-        XCTAssertEqual(profile?.avatarURL?.lastPathComponent, "avatar.png")
-        XCTAssertNil(MockURLProtocol.lastRequest?.value(forHTTPHeaderField: "Authorization"))
-    }
-
     func testPublicProfileImageLookupReturnsNilForUnknownUser() async throws {
         MockURLProtocol.stubResponseData = Data(#"{"data":{"user":null}}"#.utf8)
 
@@ -2179,7 +2168,7 @@ final class ServiceTests: XCTestCase {
         XCTAssertEqual(operations.recordedValues.filter { $0 == "DropsHighlightService_AvailableDrops" }.count, 1)
     }
 
-    func testCreatorDiscoveryRetainsChannelWithoutSettingGameRestrictions() async throws {
+    func testLiveChannelDiscoveryIgnoresCreatorDropsAndKeepsGameCampaigns() async throws {
         MockURLProtocol.requestHandler = { request in
             let ok = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
             if request.url?.path == "/integrity" {
@@ -2195,26 +2184,48 @@ final class ServiceTests: XCTestCase {
             ]}}}
             """.utf8))
         }
-        let profile = DropCreator(id: "42", login: "streamer", displayName: "Streamer")
-        let result = try await apiClient.fetchCampaignsForDiscovery(channelIds: ["42"], broadcasters: ["42": profile])
-        let creator = try XCTUnwrap(result.campaigns.first { $0.id == "creator" })
-        XCTAssertEqual(creator.creator, profile)
-        XCTAssertFalse(creator.hasChannelRestrictions)
-        let restored = try JSONDecoder().decode(Campaign.self, from: JSONEncoder().encode(creator))
-        let card = CampaignMapper.mapSingle(campaign: restored.withDrops(restored.drops), inventory: nil)
-        XCTAssertTrue(card.isCreatorDrop)
-        XCTAssertEqual(card.withArtworkURL(nil).creator, profile)
-        var inventoryOnly = restored
-        inventoryOnly.creator = nil
-        XCTAssertFalse(inventoryOnly.isPersistenceEquivalent(to: restored))
-        let refreshed = CampaignMergeEngine.merge(fresh: [inventoryOnly], cached: [restored], inventory: nil)
-        XCTAssertEqual(refreshed.first?.creator, profile)
-        let channel = Channel(id: "42", login: "streamer", displayName: "Streamer")
-        let inventoryCard = CampaignMapper.mapSingle(campaign: inventoryOnly.withChannels([channel]), inventory: nil)
-        XCTAssertEqual(inventoryCard.creator, profile)
-        let game = try XCTUnwrap(result.campaigns.first { $0.id == "game" })
-        XCTAssertNil(game.creator)
-        XCTAssertFalse(CampaignMapper.mapSingle(campaign: game, inventory: nil).isCreatorDrop)
+        let result = try await apiClient.fetchCampaignsForDiscovery(channelIds: ["42"])
+        XCTAssertEqual(result.campaigns.map(\.id), ["game"])
+    }
+
+    func testInventoryIgnoresCreatorDropsSoTheyAreNeverClaimed() async throws {
+        MockURLProtocol.requestHandler = { request in
+            let ok = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            if request.url?.path == "/integrity" {
+                return (ok, Data(#"{"token":"integrity-token","expiration":4102444800000}"#.utf8))
+            }
+            return (ok, Data("""
+            {"data":{"currentUser":{"inventory":{"gameEventDrops":[],"dropCampaignsInProgress":[
+              {"id":"creator","name":"Watch party","game":null,"endAt":"2099-01-01T00:00:00Z",
+               "timeBasedDrops":[{"id":"party","name":"Party","requiredMinutesWatched":60,
+                 "self":{"currentMinutesWatched":60,"isClaimed":false,"dropInstanceID":"creator-instance"}}]},
+              {"id":"arc","name":"ARC Raiders","game":{"id":"g-arc","name":"ARC Raiders"},"endAt":"2099-01-01T00:00:00Z",
+               "timeBasedDrops":[{"id":"badge","name":"Raider badge","requiredMinutesWatched":60,
+                 "self":{"currentMinutesWatched":60,"isClaimed":false,"dropInstanceID":"arc-instance"}}]}
+            ]}}}}
+            """.utf8))
+        }
+        let inventory = try await apiClient.fetchInventory()
+        XCTAssertEqual(inventory.progress.map(\.campaignId), ["arc"])
+        XCTAssertEqual(inventory.discoveredCampaigns.map(\.id), ["arc"])
+    }
+
+    func testCampaignListsDropGamelessEventsEvenFromOlderCaches() {
+        let creator = Campaign(
+            id: "creator", name: "Watch party", game: Game(id: "", name: ""),
+            startDate: Date().addingTimeInterval(-60), endDate: Date().addingTimeInterval(3600),
+            drops: [Drop(id: "party", name: "Party", requiredMinutes: 60)]
+        )
+        let game = Campaign(
+            id: "game", name: "Winter", game: Game(id: "2", name: "Game"),
+            startDate: Date().addingTimeInterval(-60), endDate: Date().addingTimeInterval(3600),
+            drops: [Drop(id: "item", name: "Reward", requiredMinutes: 30)]
+        )
+        XCTAssertFalse(creator.hasGame)
+        XCTAssertTrue(game.hasGame)
+        let merged = CampaignMergeEngine.merge(fresh: [game], cached: [creator], inventory: nil)
+        XCTAssertEqual(merged.map(\.id), ["game"])
+        XCTAssertFalse(CampaignMapper.mapSingle(campaign: creator, inventory: nil).hasGame)
     }
 
     func testCampaignDiscoveryResolvesDirectoryLoginBeforeCheckingDrops() async throws {
@@ -2802,25 +2813,15 @@ final class LiveChannelCampaignMergeTests: XCTestCase {
     }
 
     @MainActor
-    func testAuditCreatorClassificationIsStableAcrossAccountOrder() async throws {
+    func testMergedRewardTypeIsStableAcrossAccountOrder() async throws {
         func reward(_ type: RewardType) throws -> DropViewData {
             let row = campaign(drops: [drop("watch", minutes: 30, type: type)])
             return try XCTUnwrap(CampaignMapper.mapSingle(campaign: row, inventory: nil).drops.first)
         }
         let channel = try reward(.inGame)
         let typed = try reward(.badge)
-        func view(_ merged: DropViewData) -> CampaignViewData {
-            CampaignViewData(
-                id: "event", gameId: "", gameName: "", campaignName: "Anniversary", artworkURL: nil,
-                progress: 0, isClaimed: false, dropsClaimed: 0, totalDrops: 1,
-                startDate: Date().addingTimeInterval(-60), endDate: Date().addingTimeInterval(3600),
-                drops: [merged], creator: DropCreator(id: "42", login: "caster", displayName: "Caster")
-            )
-        }
-        XCTAssertFalse(view(channel).isCreatorDrop)
         for merged in [typed.merging(with: channel), channel.merging(with: typed)] {
-            XCTAssertTrue(view(merged).isCreatorDrop, "Lost creator classification with merged type \(merged.rewardType)")
-            XCTAssertEqual(view(merged).aggregateGameGroupKey, CampaignViewData.creatorGroupID)
+            XCTAssertEqual(merged.rewardType, .badge)
         }
 
         // Even badge-shaped artwork cannot override an explicit in-game type.
@@ -2835,7 +2836,6 @@ final class LiveChannelCampaignMergeTests: XCTestCase {
         let explicit = try XCTUnwrap(CampaignMapper.mapSingle(campaign: row, inventory: nil).drops.first)
         for merged in [explicit, typed.merging(with: explicit), explicit.merging(with: typed)] {
             XCTAssertEqual(merged.rewardType, .inGame)
-            XCTAssertFalse(view(merged).isCreatorDrop)
         }
     }
 

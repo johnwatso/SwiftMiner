@@ -18,8 +18,6 @@ enum DropsMinerCampaignFilter {
             return false
         }
 
-        if campaign.isCreatorDrop { return true }
-
         if account.claimedDropCount > 0 || (account.progressFraction ?? 0) > 0 {
             return true
         }

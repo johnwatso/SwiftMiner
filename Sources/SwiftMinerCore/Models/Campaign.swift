@@ -36,6 +36,12 @@ public struct Game: Codable, Sendable, Identifiable, Equatable {
     public let slug: String?
     public let boxArtURL: URL?
 
+    /// Twitch sends an empty game for channel-only events (Creator Drops).
+    var isSpecified: Bool {
+        !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     public init(id: String, name: String, slug: String? = nil, boxArtURL: URL? = nil) {
         self.id = id
         self.name = name
@@ -301,21 +307,6 @@ public struct Drop: Codable, Sendable, Identifiable, Equatable {
 
 // MARK: - Campaign
 
-/// The broadcaster that offered a Creator Drop. Separate from game allow-lists.
-public struct DropCreator: Codable, Sendable, Equatable, Identifiable {
-    public let id: String
-    public let login: String
-    public let displayName: String
-    public let avatarURL: URL?
-
-    public init(id: String, login: String, displayName: String, avatarURL: URL? = nil) {
-        self.id = id
-        self.login = login
-        self.displayName = displayName.isEmpty ? login : displayName
-        self.avatarURL = avatarURL
-    }
-}
-
 /// A Twitch drops campaign containing one or more timed drops
 public struct Campaign: Codable, Sendable, Identifiable, Equatable {
     public let id: String
@@ -329,7 +320,6 @@ public struct Campaign: Codable, Sendable, Identifiable, Equatable {
     /// affect watch eligibility, badge filtering or completion.
     var displayOnlySubscriptionDrops: [Drop]?
 
-    public internal(set) var creator: DropCreator?
     /// ACL whitelist — empty means any channel streaming this game qualifies
     public let channels: [Channel]
     /// Whether the user's game account is connected for this campaign
@@ -353,8 +343,7 @@ public struct Campaign: Codable, Sendable, Identifiable, Equatable {
         channels: [Channel] = [],
         isAccountConnected: Bool = false,
         allowIsEnabled: Bool? = nil,
-        isPrioritised: Bool = false,
-        creator: DropCreator? = nil
+        isPrioritised: Bool = false
     ) {
         self.id = id
         self.name = name
@@ -367,7 +356,6 @@ public struct Campaign: Codable, Sendable, Identifiable, Equatable {
         self.isAccountConnected = isAccountConnected
         self.allowIsEnabled = allowIsEnabled
         self.isPrioritised = isPrioritised
-        self.creator = creator
     }
 
     public var forDisplay: Campaign {
@@ -461,6 +449,10 @@ public struct Campaign: Codable, Sendable, Identifiable, Equatable {
 
     public var isTimeActive: Bool { isActive }
 
+    /// SwiftMiner only mines game campaigns. Channel-only events (Twitch Creator Drops)
+    /// arrive with no game and are dropped as Twitch data comes in.
+    public var hasGame: Bool { game.isSpecified }
+
     public var hasClaimableDrops: Bool { drops.contains { $0.isClaimable } }
 
     /// Whether campaign has eligible drops (not claimed and eligible for account)
@@ -505,8 +497,7 @@ public struct Campaign: Codable, Sendable, Identifiable, Equatable {
             channels: channels,
             isAccountConnected: isAccountConnected,
             allowIsEnabled: allowIsEnabled,
-            isPrioritised: isPrioritised,
-            creator: creator
+            isPrioritised: isPrioritised
         )
         copy.displayOnlySubscriptionDrops = displayOnlySubscriptionDrops
         return copy
@@ -534,8 +525,7 @@ public struct Campaign: Codable, Sendable, Identifiable, Equatable {
             channels: channels,
             isAccountConnected: isAccountConnected,
             allowIsEnabled: allowIsEnabled,
-            isPrioritised: isPrioritised,
-            creator: creator
+            isPrioritised: isPrioritised
         )
         copy.displayOnlySubscriptionDrops = displayOnlySubscriptionDrops
         return copy
@@ -555,8 +545,7 @@ public struct Campaign: Codable, Sendable, Identifiable, Equatable {
             channels: channels,
             isAccountConnected: isAccountConnected,
             allowIsEnabled: allowIsEnabled,
-            isPrioritised: isPrioritised,
-            creator: creator
+            isPrioritised: isPrioritised
         )
         copy.displayOnlySubscriptionDrops = displayOnlySubscriptionDrops
         return copy
@@ -728,7 +717,6 @@ extension Campaign {
             && status == other.status
             && startDate == other.startDate
             && endDate == other.endDate
-            && creator == other.creator
             && channels == other.channels
             && isAccountConnected == other.isAccountConnected
             && allowIsEnabled == other.allowIsEnabled

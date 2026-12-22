@@ -440,7 +440,7 @@ private struct DropsMinerRow: View {
     }
 }
 
-/// Active games and creator events share the same artwork, title and reward geometry.
+/// The artwork, title and reward layout at the top of a game card.
 struct DropsCampaignHeader<Artwork: View, Title: View, Rewards: View>: View {
     let hasSubscriptionRewards: Bool
     @ViewBuilder let artwork: Artwork
@@ -484,7 +484,7 @@ struct BeautifulRewardCard: View {
     @State private var loadedArtwork: LoadedCampaignArtwork?
 
     enum Style {
-        case named, standard, creator, thumbnail
+        case named, standard, thumbnail
     }
 
     let style: Style
@@ -493,7 +493,7 @@ struct BeautifulRewardCard: View {
     private var wellSize: CGFloat {
         switch style {
         case .named: return 60
-        case .standard, .creator: return compactSpacing ? 52 : 56
+        case .standard: return compactSpacing ? 52 : 56
         case .thumbnail: return 36
         }
     }
@@ -531,7 +531,7 @@ struct BeautifulRewardCard: View {
                         durationLabel
                     }
                 }
-            case .standard, .creator:
+            case .standard:
                 VStack(spacing: 4) {
                     rewardWell
                     durationLabel
@@ -604,7 +604,7 @@ struct BeautifulRewardCard: View {
     private var statusBadge: some View {
         if drop.isClaimed {
             badge("checkmark", color: .green, glyphSize: 9)
-        } else if drop.isSubscriptionRequired && style != .creator {
+        } else if drop.isSubscriptionRequired {
             badge("creditcard.fill", color: .pink, glyphSize: 8)
         } else if drop.isClaimable {
             badge("sparkles", color: .orange, glyphSize: 9)
@@ -634,7 +634,7 @@ struct BeautifulRewardCard: View {
             Text(drop.isSubscriptionRequired ? subLabel : Self.duration(minutes: drop.requiredMinutes))
         }
         .font(.system(size: 10.5, weight: .medium, design: .rounded))
-        .foregroundStyle(needsSubscription ? (style == .creator ? Color.primary : Color.pink) : .secondary)
+        .foregroundStyle(needsSubscription ? Color.pink : .secondary)
         .lineLimit(1)
         .minimumScaleFactor(0.85)
     }

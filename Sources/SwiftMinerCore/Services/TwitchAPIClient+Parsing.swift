@@ -214,6 +214,15 @@ extension TwitchAPIClient {
         )
     }
 
+    /// Whether an inventory `dropCampaignsInProgress` entry belongs to a game. Channel-only
+    /// events (Twitch Creator Drops) send a null or empty game, and SwiftMiner ignores them.
+    /// A reply that leaves the field out says nothing either way, so that entry is kept.
+    static func inProgressCampaignHasGame(_ campaignDict: [String: Any]) -> Bool {
+        guard let value = campaignDict["game"] else { return true }
+        guard let game = value as? [String: Any] else { return false }
+        return parseGame(from: game).isSpecified
+    }
+
     /// Parse a Campaign from an inventory `dropCampaignsInProgress` entry.
     /// The inventory format uses "name" (not "login"/"displayName") for ACL channels.
     /// Returns nil if the campaign's endAt is in the past (genuinely expired).

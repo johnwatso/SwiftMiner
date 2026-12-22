@@ -66,10 +66,9 @@ extension MinerEngine {
                 return false
             }
 
-            // SwiftMiner is game-first: a channel is only ever chosen for a game. Creator
-            // Drops (channel badges with no game) still earn and claim on their own while a
-            // game stream is watched; they just never steer the miner to a channel.
-            guard !gameName.isEmpty || !gameId.isEmpty else {
+            // SwiftMiner is game-first: a channel is only ever chosen for a game. Game-less
+            // events are dropped as Twitch data arrives; this covers a cache from an older build.
+            guard campaign.hasGame else {
                 filteredOutReasons["no_game", default: 0] += 1
                 return false
             }

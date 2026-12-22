@@ -119,7 +119,7 @@ public struct DropViewData: Codable, Sendable, Identifiable, Equatable {
     }
 
     /// Prefer a known type over the channel default in either account order.
-    /// Conflicting explicit types must not promote a non-badge into Creator Drops.
+    /// Conflicting explicit types must not turn an in-game reward into a badge.
     private var rewardTypePriority: Int {
         switch rewardType {
         case .inGame where isExplicitlyInGame == true: return 4
