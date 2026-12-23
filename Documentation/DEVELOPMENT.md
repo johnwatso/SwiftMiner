@@ -5,7 +5,7 @@ SwiftMiner is a native macOS application built as an Xcode project. [XcodeGen](h
 ## Requirements
 
 - macOS with Xcode
-- XcodeGen
+- XcodeGen 2.46.0, the version GitHub checks the generated project with
 - macOS 14.0 or later as the deployment target
 
 Xcode resolves the project's Sparkle and Swift Async Algorithms dependencies when the generated project is opened or built.
