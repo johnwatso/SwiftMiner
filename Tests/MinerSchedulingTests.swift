@@ -159,6 +159,44 @@ final class MinerSchedulingTests: XCTestCase {
         XCTAssertEqual(candidates.map(\.id), ["c-arc"])
     }
 
+    /// Badge mining covers the games this miner linked or prioritised, not every badge on Twitch.
+    func testBadgeMiningIsLimitedToLinkedAndPrioritisedGames() async {
+        let engine = MinerEngine(clientId: "test", tokenStore: InMemoryTokenStore())
+        func badgeCampaign(_ id: String, game: String, linked: Bool) -> Campaign {
+            Campaign(
+                id: id, name: id, game: Game(id: "g-\(id)", name: game), status: .active,
+                startDate: now.addingTimeInterval(-3600), endDate: now.addingTimeInterval(86_400),
+                drops: [Drop(
+                    id: "d-\(id)", name: "Badge", requiredMinutes: 30,
+                    reward: Reward(id: "r-\(id)", type: .badge, name: "Badge", description: "")
+                )],
+                isAccountConnected: linked
+            )
+        }
+        let campaigns = [
+            badgeCampaign("linked", game: "ARC Raiders", linked: true),
+            badgeCampaign("prioritised", game: "Rust", linked: false),
+            badgeCampaign("neither", game: "Nioh 3", linked: false),
+        ]
+        func candidates(badges: Bool, _ strategy: MiningStrategy) async -> Set<String> {
+            await engine.updateMiningPreferences(
+                priorityGames: ["Rust"], excludedGames: [], enableBadgesEmotes: badges
+            )
+            return Set(await engine.candidateCampaigns(
+                from: campaigns, priorityGames: ["Rust"], excludedGames: [], strategy: strategy, logSummary: false
+            ).map(\.id))
+        }
+
+        for strategy in [MiningStrategy.mineAll, .prioritiseSelected] {
+            let mined = await candidates(badges: true, strategy)
+            XCTAssertEqual(mined, ["linked", "prioritised"])
+        }
+        let priorityOnly = await candidates(badges: true, .onlyPriority)
+        XCTAssertEqual(priorityOnly, ["prioritised"])
+        let off = await candidates(badges: false, .mineAll)
+        XCTAssertEqual(off, [])
+    }
+
     /// A prioritised game is mined without a confirmed link, whether unknown or unlinked.
     func testUnknownLinkCampaignForPrioritisedGameIsMined() async {
         let engine = MinerEngine(clientId: "test", tokenStore: InMemoryTokenStore())

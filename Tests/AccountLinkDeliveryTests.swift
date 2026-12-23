@@ -372,6 +372,34 @@ final class AccountLinkDeliveryTests: XCTestCase {
         XCTAssertFalse(DropsMinerNote.subscriptionOnly(blocked, in: campaign(blocked, claims: claims)))
     }
 
+    /// A miner that claimed everything it could watch for is finished. The credit card made it
+    /// look as though something had gone wrong.
+    func testClaimingEveryWatchRewardCountsAsCompletedWhenOnlyPaidOnesAreLeft() throws {
+        let claims = ["done": true, "behind": false]
+        let done = cardAccount("done", .ready), behind = cardAccount("behind", .ready)
+        let note = try XCTUnwrap(DropsMinerNote.subscription(
+            done, in: campaign(done, claims: claims), remindersMuted: false
+        ))
+        XCTAssertEqual(note, .watchRewardsClaimed(remindersMuted: false))
+        XCTAssertNil(DropsMinerNote.subscription(behind, in: campaign(behind, claims: claims), remindersMuted: false))
+
+        for muted in [false, true] {
+            let summary = DropsMinerSummary(
+                accounts: [], noted: [(done, .watchRewardsClaimed(remindersMuted: muted))], selectedAccountID: nil
+            )
+            XCTAssertTrue(summary.isComplete)
+            XCTAssertEqual(summary.completionText, "Completed")
+        }
+
+        // Finished miners sort with the completed ones, after any still at work.
+        let mixed = DropsMinerSummary(
+            accounts: [cardAccount("mining", .mining), cardAccount("waiting", .ready)],
+            noted: [(done, note)], selectedAccountID: nil
+        )
+        XCTAssertEqual(mixed.accounts.map(\.accountId), ["mining", "waiting", "done"])
+        XCTAssertEqual(mixed.completionText, "1 of 3 completed")
+    }
+
     func testMutedMinersStayListedWithoutCountingAgainstCompletion() {
         let muted = (account: cardAccount("muted", .blocked), note: DropsMinerNote.linkMuted)
         let paid = (account: cardAccount("paid", .ready), note: DropsMinerNote.subscriptionRequired)
@@ -398,9 +426,13 @@ final class AccountLinkDeliveryTests: XCTestCase {
         let mining = DropsMinerSummary(accounts: [cardAccount("a", .mining)], noted: [paid, muted], selectedAccountID: nil)
         XCTAssertEqual(mining.accounts.map(\.miningStatus), [.mining])
         XCTAssertTrue(mining.notes.isEmpty)
-        // An older finished campaign doesn't hide the paid reward, but a mute stays quiet.
+        // A paid campaign still gets a mention, without undoing one the miner finished.
         let claimed = [cardAccount("a", .claimed)]
-        XCTAssertEqual(DropsMinerSummary(accounts: claimed, noted: [paid], selectedAccountID: nil).notes["a"], .subscriptionRequired)
+        let finished = DropsMinerSummary(accounts: claimed, noted: [paid], selectedAccountID: nil)
+        XCTAssertEqual(finished.notes["a"], .watchRewardsClaimed(remindersMuted: false))
+        XCTAssertTrue(finished.isComplete)
+        let watched = (account: cardAccount("a", .ready), note: DropsMinerNote.watchRewardsClaimed(remindersMuted: true))
+        XCTAssertTrue(DropsMinerSummary(accounts: [], noted: [paid, watched], selectedAccountID: nil).isComplete)
         XCTAssertTrue(DropsMinerSummary(accounts: claimed, noted: [muted], selectedAccountID: nil).isComplete)
     }
 

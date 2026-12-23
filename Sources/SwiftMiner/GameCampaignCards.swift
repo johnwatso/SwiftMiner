@@ -62,12 +62,43 @@ func dropsCardDisplayRewards(
 enum DropsMinerNote: Equatable {
     /// Link or subscription warnings are muted. List the miner without asking for anything.
     case linkMuted, subscriptionMuted
-    /// Every reward this miner can earn by watching is claimed. The rest are paid.
+    /// Every reward needs a paid subscription, so there was never anything to earn by watching.
     case subscriptionRequired
+    /// Everything this miner could earn by watching is claimed. It's finished, and the paid
+    /// reward it leaves behind is only a side note.
+    case watchRewardsClaimed(remindersMuted: Bool)
     /// The campaign only offers badges or emotes, and mining those is turned off.
     case badgesOff
 
     var isMuted: Bool { self == .linkMuted || self == .subscriptionMuted }
+
+    /// The miner has nothing left to do, so it reads and counts as completed.
+    var isFinished: Bool {
+        if case .watchRewardsClaimed = self { return true }
+        return false
+    }
+
+    /// Which note speaks for a miner with several campaigns for the same game.
+    fileprivate var rank: Int {
+        switch self {
+        case .badgesOff: return 0
+        case .watchRewardsClaimed(let remindersMuted): return remindersMuted ? 2 : 1
+        case .subscriptionRequired: return 3
+        case .linkMuted, .subscriptionMuted: return 4
+        }
+    }
+
+    /// The note for a miner whose unclaimed rewards all need a subscription, or nil if it
+    /// still has something to earn by watching.
+    static func subscription(
+        _ account: AccountState, in campaign: CampaignViewData, remindersMuted: Bool
+    ) -> DropsMinerNote? {
+        guard subscriptionOnly(account, in: campaign) else { return nil }
+        if campaign.drops.contains(where: { !$0.isSubscriptionRequired }) {
+            return .watchRewardsClaimed(remindersMuted: remindersMuted)
+        }
+        return remindersMuted ? .subscriptionMuted : .subscriptionRequired
+    }
 
     /// The engine skips these campaigns while badge mining is off, even for a priority game.
     static func isBadgeOnly(_ account: AccountState, in campaign: CampaignViewData) -> Bool {
@@ -114,27 +145,33 @@ struct DropsMinerSummary {
             accounts.filter { inScope($0.accountId) }.map { ($0.accountId, $0) }, uniquingKeysWith: Self.preferred
         )
         var notes: [String: DropsMinerNote] = [:]
-        // Unmuted notes first, so a muted one can't replace them.
-        for entry in noted.filter({ !$0.note.isMuted }) + noted.filter({ $0.note.isMuted }) {
+        let finishedIDs = Set(noted.filter(\.note.isFinished).map(\.account.accountId))
+            .union(merged.values.filter { $0.miningStatus == .claimed }.map(\.accountId))
+        for entry in noted.sorted(by: { $0.note.rank < $1.note.rank }) {
             let id = entry.account.accountId
             guard inScope(id), notes[id] == nil else { continue }
             let existing = merged[id]
             guard existing == nil || (!entry.note.isMuted && existing?.miningStatus == .claimed) else { continue }
             merged[id] = entry.account
-            notes[id] = entry.note
+            // A paid campaign doesn't undo what the miner finished in another one.
+            notes[id] = entry.note == .subscriptionRequired && finishedIDs.contains(id)
+                ? .watchRewardsClaimed(remindersMuted: false)
+                : entry.note
         }
         self.notes = notes
         self.accounts = merged.values.sorted {
             let lhsMuted = notes[$0.accountId]?.isMuted == true
             let rhsMuted = notes[$1.accountId]?.isMuted == true
             if lhsMuted != rhsMuted { return rhsMuted }
-            let lhs = dropsCardAccountStatusPriority($0.miningStatus)
-            let rhs = dropsCardAccountStatusPriority($1.miningStatus)
+            let lhs = dropsCardAccountStatusPriority(notes[$0.accountId]?.isFinished == true ? .claimed : $0.miningStatus)
+            let rhs = dropsCardAccountStatusPriority(notes[$1.accountId]?.isFinished == true ? .claimed : $1.miningStatus)
             if lhs != rhs { return lhs < rhs }
             return $0.username.localizedCaseInsensitiveCompare($1.username) == .orderedAscending
         }
         // A claim awaiting a game link still needs a visible row.
-        completed = self.accounts.filter { $0.miningStatus == .claimed }.count
+        completed = self.accounts.filter {
+            $0.miningStatus == .claimed || notes[$0.accountId]?.isFinished == true
+        }.count
     }
 
     private static func preferred(_ lhs: AccountState, _ rhs: AccountState) -> AccountState {
@@ -177,11 +214,13 @@ struct GameCampaignDeckCard: View {
                    settings.isIgnoringAccountLinkWarnings(for: account.accountId, gameId: campaign.gameId ?? "") ||
                    settings.isIgnoringAccountLinkWarnings(for: account.accountId, gameId: "all") {
                     noted.append((account, .linkMuted))
-                } else if DropsMinerNote.subscriptionOnly(account, in: campaign) {
-                    let muted = settings.isIgnoringSubscriptionRequiredWarnings(
+                } else if let note = DropsMinerNote.subscription(
+                    account, in: campaign,
+                    remindersMuted: settings.isIgnoringSubscriptionRequiredWarnings(
                         for: account.accountId, campaignId: campaign.id
                     )
-                    noted.append((account, muted ? .subscriptionMuted : .subscriptionRequired))
+                ) {
+                    noted.append((account, note))
                 } else if !settings.enableBadgesEmotes, DropsMinerNote.isBadgeOnly(account, in: campaign) {
                     noted.append((account, .badgesOff))
                 } else {
@@ -383,10 +422,12 @@ private struct DropsMinerRow: View {
         switch note {
         case .linkMuted:
             return ("Game not linked, reminders muted", "link.circle.fill", .secondary)
+        case .watchRewardsClaimed:
+            return (ended ? "Completed" : "Completed, the rest needs a paid sub", "checkmark.circle.fill", .green)
         case .subscriptionRequired where !ended:
-            return ("Only subscription rewards left", "creditcard.fill", .pink)
+            return ("Every reward needs a paid sub", "creditcard.fill", .pink)
         case .subscriptionMuted where !ended:
-            return ("Only subscription rewards left, reminders muted", "creditcard.fill", .secondary)
+            return ("Every reward needs a paid sub, reminders muted", "creditcard.fill", .secondary)
         case .badgesOff where !ended:
             return ("Not mining, badge and emote campaigns are off in Settings", "pause.circle.fill", .secondary)
         case .subscriptionRequired, .subscriptionMuted, .badgesOff, nil: break
@@ -469,9 +510,12 @@ private struct DropsMinerRow: View {
     }
 
     /// The symbol covers mining, waiting, completed and claimed-but-unlinked. Words appear
-    /// only when the miner needs the user to do something; everything else stays in the tooltip.
+    /// only when the miner needs the user to do something, or left a paid reward behind;
+    /// everything else stays in the tooltip.
     @ViewBuilder private var actionText: some View {
-        if note != nil || isDropsCardClaimedButNotLinked(account) {
+        if note == .watchRewardsClaimed(remindersMuted: false), !ended {
+            Text("Sub reward left").foregroundStyle(.secondary)
+        } else if note != nil || isDropsCardClaimedButNotLinked(account) {
             EmptyView()
         } else {
             switch account.miningStatus {

@@ -161,21 +161,50 @@ enum MinerAttention {
         return blockers.first { !$0.isFullyComplete } ?? blockers.first
     }
 
-    /// The first non-muted subscription blocker. These apply even when the game
-    /// is not prioritised, because watching alone cannot earn its remaining drops.
+    /// Campaigns to mention because only a paid Twitch sub can earn what's left, muted or not.
+    ///
+    /// Held to the engine's rule for what this miner may mine: the game is linked or prioritised,
+    /// not excluded, and badge or emote campaigns count only while mining those is on. Twitch
+    /// lists every paid campaign to every account, so without this the Pending list fills with
+    /// games the miner has nothing to do with.
+    static func subscriptionCampaigns(
+        for miner: MinerManager.ManagedMiner,
+        settings: Settings
+    ) -> [Campaign] {
+        guard !miner.campaignsAreProvisional else { return [] }
+
+        let prioritised = PriorityGameMatcher(settings.priorityGames(forAccountId: miner.accountId))
+        let excluded = PriorityGameMatcher(settings.excludedGames(forAccountId: miner.accountId))
+        // Twitch links a game account, not a campaign, so one linked campaign covers its game.
+        let linkedGames = Set(
+            miner.allCampaigns
+                .filter(\.isAccountConnected)
+                .flatMap { [normalizedGameKey($0.game.id), normalizedGameKey($0.game.name)] }
+                .filter { !$0.isEmpty }
+        )
+
+        return miner.allCampaigns.filter { campaign in
+            let game = campaign.game
+            guard campaign.isTimeActive,
+                  campaign.status != .disabled,
+                  linkedGames.contains(normalizedGameKey(game.id))
+                    || linkedGames.contains(normalizedGameKey(game.name))
+                    || prioritised.matches(gameId: game.id, gameName: game.name),
+                  !excluded.matches(gameId: game.id, gameName: game.name),
+                  settings.enableBadgesEmotes || !campaign.forDisplay.hasOnlyBadgesOrEmotes else {
+                return false
+            }
+            return campaign.activityStatus(for: miner) == .requiresSubscription
+        }
+    }
+
+    /// The first non-muted subscription blocker.
     static func subscriptionReminderCampaign(
         for miner: MinerManager.ManagedMiner,
         settings: Settings
     ) -> Campaign? {
-        guard !miner.campaignsAreProvisional else { return nil }
-
-        return miner.allCampaigns.first { campaign in
-            guard campaign.isTimeActive,
-                  campaign.status != .disabled,
-                  campaign.activityStatus(for: miner) == .requiresSubscription else {
-                return false
-            }
-            return !settings.isIgnoringSubscriptionRequiredWarnings(
+        subscriptionCampaigns(for: miner, settings: settings).first { campaign in
+            !settings.isIgnoringSubscriptionRequiredWarnings(
                 for: miner.accountId,
                 campaignId: campaign.id
             )

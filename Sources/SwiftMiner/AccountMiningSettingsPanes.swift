@@ -549,7 +549,7 @@ struct MiningSettingsView: View {
                     }
 
                 Toggle(isOn: $settings.enableBadgesEmotes) {
-                    SettingsLabel("Mine badge and emote campaigns", detail: "Include campaigns that only offer Twitch badges or emotes. This applies to all miners.")
+                    SettingsLabel("Mine badge and emote campaigns", detail: "Include campaigns that only offer Twitch badges or emotes, for games each miner has linked or prioritised. Other games’ badges are skipped.")
                 }
                     .onChange(of: settings.enableBadgesEmotes) { _, _ in
                         Task { await refreshMiningPreferences() }

@@ -239,7 +239,7 @@ struct MinersOverviewView: View {
                         }
                     }
 
-                    pendingItemsSection(for: miner, campaigns: miner.allCampaigns)
+                    pendingItemsSection(for: miner)
 
                     if !presentation.queue.isEmpty || (!recovering && miner.status != .fetchingCampaigns) {
                         minerCampaignQueueSection(for: miner, presentation: presentation)
@@ -612,8 +612,8 @@ struct MinersOverviewView: View {
     }
 
     @ViewBuilder
-    private func pendingItemsSection(for miner: MinerManager.ManagedMiner, campaigns: [Campaign]) -> some View {
-        let items = pendingItems(for: miner, campaigns: campaigns)
+    private func pendingItemsSection(for miner: MinerManager.ManagedMiner) -> some View {
+        let items = pendingItems(for: miner)
         let activeCount = items.filter { !$0.isMuted }.count
 
         if !items.isEmpty {
@@ -653,7 +653,7 @@ struct MinersOverviewView: View {
         }
     }
 
-    private func pendingItems(for miner: MinerManager.ManagedMiner, campaigns: [Campaign]) -> [PendingItem] {
+    private func pendingItems(for miner: MinerManager.ManagedMiner) -> [PendingItem] {
         var items: [PendingItem] = []
 
         // Every item below is derived from campaign data, so none of it is
@@ -671,7 +671,7 @@ struct MinersOverviewView: View {
         }
 
         // Subscription-gated campaigns (one per campaign)
-        for campaign in campaigns where campaign.activityStatus(for: miner) == .requiresSubscription {
+        for campaign in MinerAttention.subscriptionCampaigns(for: miner, settings: settings) {
             let isMuted = settings.isIgnoringSubscriptionRequiredWarnings(
                 for: miner.accountId,
                 campaignId: campaign.id
@@ -845,7 +845,7 @@ struct MinersOverviewView: View {
 
         // Payloads arrive newest-first, so the first match is the latest send.
         var deliveries: [String: Date] = [:]
-        for item in pendingItems(for: miner, campaigns: miner.allCampaigns) {
+        for item in pendingItems(for: miner) {
             if let match = payloads.first(where: { item.matchesReminder($0.request) }) {
                 deliveries[item.id] = match.sentAt
             }

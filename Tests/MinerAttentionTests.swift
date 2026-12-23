@@ -21,6 +21,69 @@ final class MinerAttentionTests: XCTestCase {
         XCTAssertEqual(attention?.action, .restart)
     }
 
+    /// Twitch lists every paid campaign to every account, so Pending once named a dozen games
+    /// the miner had never linked or chosen. It happens on accounts where Twitch doesn't report
+    /// link state: a campaign confirmed as unlinked asks for a link instead.
+    func testPaidCampaignsAreOnlyMentionedForLinkedOrPrioritisedGames() {
+        let settings = Settings.shared
+        let savedPreferences = settings.gamePreferencesData
+        let savedBadges = settings.enableBadgesEmotes
+        defer {
+            settings.gamePreferencesData = savedPreferences
+            settings.enableBadgesEmotes = savedBadges
+        }
+        settings.gamePreferencesData = "[]"
+        settings.enableBadgesEmotes = true
+
+        func paid(_ id: String, _ gameName: String, linked: Bool = false, type: RewardType = .badge) -> Campaign {
+            Campaign(
+                id: id, name: id, game: Game(id: "g-\(gameName)", name: gameName), status: .active,
+                startDate: Date().addingTimeInterval(-3600), endDate: Date().addingTimeInterval(3600),
+                drops: [Drop(
+                    id: "d-\(id)", name: "Reward", requiredMinutes: 0,
+                    reward: Reward(id: "r-\(id)", type: type, name: "Reward", description: ""),
+                    requiredSubs: 1
+                )],
+                isAccountConnected: linked
+            )
+        }
+        var miner = makeMiner()
+        miner.allCampaigns = [
+            paid("nioh", "Nioh 3"),
+            paid("lol", "League of Legends", type: .inGame),
+        ]
+        func mentioned() -> [String] {
+            miner.unreportedLinkCampaignIDs = Set(miner.allCampaigns.filter { !$0.isAccountConnected }.map(\.id))
+            return MinerAttention.subscriptionCampaigns(for: miner, settings: settings).map(\.id)
+        }
+
+        XCTAssertEqual(mentioned(), [])
+        XCTAssertEqual(miner.allCampaigns.map { $0.activityStatus(for: miner) }, [.requiresSubscription, .requiresSubscription])
+        XCTAssertFalse(MinerAttention.hasPendingAttention(for: miner, settings: settings))
+
+        // One linked campaign vouches for the game's others; a priority needs no link.
+        miner.allCampaigns += [
+            paid("arc-linked", "ARC Raiders", linked: true),
+            paid("arc-other", "ARC Raiders"),
+            paid("rust-badge", "Rust"),
+            paid("rust-skin", "Rust", type: .inGame),
+        ]
+        settings.addGamePreference(Game(id: "g-Rust", name: "Rust"), state: .preferred)
+        XCTAssertEqual(mentioned(), ["arc-linked", "arc-other", "rust-badge", "rust-skin"])
+        XCTAssertTrue(MinerAttention.hasPendingAttention(for: miner, settings: settings))
+
+        settings.enableBadgesEmotes = false
+        XCTAssertEqual(mentioned(), ["rust-skin"])
+        XCTAssertEqual(
+            MinerAttention.subscriptionReminderCampaign(for: miner, settings: settings)?.id, "rust-skin"
+        )
+
+        settings.enableBadgesEmotes = true
+        settings.gamePreferencesData = "[]"
+        settings.addGamePreference(Game(id: "g-ARC Raiders", name: "ARC Raiders"), state: .excluded)
+        XCTAssertEqual(mentioned(), [])
+    }
+
     func testAuthenticationRequirementTakesPriorityOverGenericWorkerFailure() {
         let miner = makeMiner(status: .error, needsAuth: true, workerState: .failed)
 
