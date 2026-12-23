@@ -32,6 +32,8 @@ extension MinerEngine {
 
     func runMiningLoop() async {
         while isRunning && !Task.isCancelled {
+            // This cycle answers every rescan requested so far; anything set from here on is new.
+            shouldRescanCampaigns = false
             let browserGeneration = appliedBrowserGeneration
             do {
                 let perfCycleStartedAt = Date()
@@ -316,7 +318,9 @@ extension MinerEngine {
                     await cleanupActiveWatchSession(clearTarget: true)
                     transition(to: .waitingForStream)
                     await finishPerformanceCycle(outcome: "no-channel")
-                    shouldRescanCampaigns = false
+                    // A settings change or an approved channel going live cuts the search short,
+                    // so act on it now rather than sleeping through it.
+                    if shouldRescanCampaigns { continue }
 
                     // Restricted (ACL) campaigns — e.g. esports drops — often have approved
                     // channels that aren't surfaced by the public directory and can go live for
