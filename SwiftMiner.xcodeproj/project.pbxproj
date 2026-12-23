@@ -39,6 +39,7 @@
 		1B50F77DD72FFD1C737A7ADB /* EventEmitterServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFD9C80952F08A4D35F7005A /* EventEmitterServiceTests.swift */; };
 		1E5D13E73F12797D832E66A8 /* TwitchRetryPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88F6A44A692FD31AB8DBD86C /* TwitchRetryPolicy.swift */; };
 		1EE2734B85C0BF49B0910AF0 /* libSwiftMinerService.a in Frameworks */ = {isa = PBXBuildFile; fileRef = F79E8CD76AF45B0FC7080868 /* libSwiftMinerService.a */; };
+		1FFC36240B86E819F26DD0CE /* DirectoryVerificationSweepTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E0D07C6CE9B2DE800933CF6 /* DirectoryVerificationSweepTests.swift */; };
 		22EDED66F6618BC3998F098D /* MinerAttentionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD8985A46BE58B3140B0E681 /* MinerAttentionTests.swift */; };
 		23928AC5ADF9DE4666B811B8 /* BackgroundTaskOrderingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EE06B774B6D4826F590ABBE /* BackgroundTaskOrderingTests.swift */; };
 		23A92BAE34A832BE0D14E3EC /* HTTPTransportMetrics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23F1E3A5B2FEE98049DF5790 /* HTTPTransportMetrics.swift */; };
@@ -498,6 +499,7 @@
 		3AC5F2BA81633C5B76678925 /* CampaignViewData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CampaignViewData.swift; sourceTree = "<group>"; };
 		3C27A208494D4653B30FCCB7 /* WebDashboardAppScript.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebDashboardAppScript.swift; sourceTree = "<group>"; };
 		3C67349DAA237D14A6C21D75 /* PubSubClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PubSubClient.swift; sourceTree = "<group>"; };
+		3E0D07C6CE9B2DE800933CF6 /* DirectoryVerificationSweepTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DirectoryVerificationSweepTests.swift; sourceTree = "<group>"; };
 		3E3EB7894BF26F7BB1CA18BB /* RewardLedgerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RewardLedgerTests.swift; sourceTree = "<group>"; };
 		3E87C19EE96031768AE0DBE4 /* Settings+GamePreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Settings+GamePreferences.swift"; sourceTree = "<group>"; };
 		3F13B7957C5A807B4A39DFE8 /* WebDashboardRoutingScript.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebDashboardRoutingScript.swift; sourceTree = "<group>"; };
@@ -1170,6 +1172,7 @@
 				A174CB07DBB49229CB2E6678 /* ChannelLivenessCacheTests.swift */,
 				DF712A5078C82F91BE5C9779 /* ChannelReservationTests.swift */,
 				AA337D3B4BF522E65F51DB29 /* ClaimServiceTests.swift */,
+				3E0D07C6CE9B2DE800933CF6 /* DirectoryVerificationSweepTests.swift */,
 				9801029B6FF0AE01627EE293 /* DiscordAPIRoutesTests.swift */,
 				AA74AE163E260BA68F2CAD87 /* DiskCacheBudgetTests.swift */,
 				EB9A5D80D3D77E386B961144 /* DMPreviewPayloadTests.swift */,
@@ -1817,6 +1820,7 @@
 				487D40FD42197A9B4D0B3AD5 /* ChannelReservationTests.swift in Sources */,
 				D421E764CC96327AB1098DCF /* ClaimServiceTests.swift in Sources */,
 				5141441F6902625727F1E4B5 /* DMPreviewPayloadTests.swift in Sources */,
+				1FFC36240B86E819F26DD0CE /* DirectoryVerificationSweepTests.swift in Sources */,
 				DD4BEB71DFE7F4289A2EE792 /* DiscordAPIRoutesTests.swift in Sources */,
 				B603F5E2A9B3A2F756BC9FBB /* DiskCacheBudgetTests.swift in Sources */,
 				438B6472439EF51F023C7F1D /* DropsMinerCampaignFilterTests.swift in Sources */,

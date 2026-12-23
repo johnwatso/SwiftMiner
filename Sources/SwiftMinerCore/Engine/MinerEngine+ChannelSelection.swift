@@ -557,9 +557,9 @@ extension MinerEngine {
             offset: directoryVerificationOffsets[directoryProbeKey, default: 0]
         )
         directoryVerificationOffsets[directoryProbeKey] = directoryBatch.nextOffset
-        let channelsToVerify = directoryBatch.channels
         if verificationLimit < orderedChannels.count {
-            log("[ChannelSelect]   Verification bounded to \(verificationLimit) of \(orderedChannels.count) live channel(s); rotating the overflow across scans")
+            log("[ChannelSelect]   Checking \(verificationLimit) of \(orderedChannels.count) live channel(s)"
+                + (probeOnly ? "; rotating the overflow across checks" : " first; the rest follow only if none match"))
         }
 
         // Pre-compute which candidates each channel could serve (by ACL).
@@ -589,139 +589,198 @@ extension MinerEngine {
         var attemptedChannelIdentities: Set<String> = []
         var noCandidateMatchEvidence: [String] = []
         var approvedNoMatchEvidence: [String] = []
+        var isRateLimited = false
 
-        for ch in channelsToVerify {
-            let eligibleForChannel = candidates.filter { candidate in
-                !candidate.hasKnownChannelRestrictions
-                    || Self.channelMatchesCampaignACL(ch, campaign: candidate)
-            }
-            guard !eligibleForChannel.isEmpty else { continue }
-
-            let channel = await resolveChannelIdIfNeeded(ch)
-            attemptedChannelIdentities.formUnion(Self.identityKeys(for: channel))
-
-            do {
-                let activeCampaignIds = try await fetchAvailableDrops(for: channel)
-                anyVerificationSucceeded = true
-                verifiedChannelCount += 1
-
-                // Record all matching candidates for this channel, then choose by campaign
-                // priority after the directory scan. This prevents restricted side campaigns
-                // from preempting a broader same-game campaign just because their channels
-                // appear earlier in the live directory.
-                let matches = eligibleForChannel.filter { activeCampaignIds.contains($0.id) }
-                if !matches.isEmpty {
-                    let names = matches.map(\.name).joined(separator: ", ")
-                    log("[ChannelSelect]     Verified: \(names) active on \(channel.displayName)")
-                    for match in matches {
-                        let alreadyRecorded = verifiedMatches.contains {
-                            $0.campaign.id == match.id &&
-                                Self.normalizedChannelIdentity($0.channel.id) == Self.normalizedChannelIdentity(channel.id)
-                        }
-                        if !alreadyRecorded {
-                            verifiedMatches.append((campaign: match, channel: channel))
-                        }
-                    }
-                    if !avoidDuplicateStreams,
-                       let best = await bestVerifiedCampaignMatch(candidates: candidates, matches: verifiedMatches, relationshipRanks: relationshipRanks, reserveChannel: !probeOnly),
-                       best.campaign.id == candidates.first?.id,
-                       !isChannelOnStallCooldown(campaignId: best.campaign.id, channel: best.channel) {
-                        if !probeOnly { log("[ChannelSelect]   Selected \(best.campaign.name) on \(best.channel.displayName)") }
-                        return MiningChannelSelection(campaign: best.campaign, channel: best.channel, wasVerified: true)
-                    }
-                    continue
-                }
-
-                unmatchedChannels.append(channel)
-                let activeKnown = activeCampaignIds.filter { candidateIds.contains($0) }
-                if activeKnown.isEmpty {
-                    let subscriptionBlocked = activeCampaignIds.compactMap { subscriptionBlockedCampaigns[$0] }
-                    if subscriptionBlocked.isEmpty {
-                        noCandidateMatchCount += 1
-                        noCandidateMatchEvidence.append(
-                            "\(channel.displayName): \(Self.activeCampaignEvidence(activeCampaignIds))"
-                        )
-                    } else {
-                        subscriptionOnlyMatchCount += 1
-                        subscriptionBlocked.forEach { liveSubscriptionBlockedCampaignIds.insert($0.id) }
-                    }
-                } else {
-                    aclBlockedMatchCount += 1
-                }
-            } catch {
-                verificationErrorCount += 1
-                log("[ChannelSelect]     Warning: Verification failed for \(channel.displayName): \(error.localizedDescription)")
-                if fallbackPair == nil,
-                   let best = eligibleForChannel.first(where: { candidate in
-                       let key = Self.unverifiedChannelKey(campaignId: candidate.id, channel: channel)
-                       return !(unverifiedChannelCooldownUntil[key].map { $0 > nowTick } ?? false)
-                   }) {
-                    fallbackPair = (best, channel)
-                }
-            }
+        /// Why the search past the first batch must not send another request, if it must not.
+        func reasonToStopSearching() -> String? {
+            if Task.isCancelled { return "the miner is stopping" }
+            if shouldRescanCampaigns { return "a new scan was requested" }
+            if isRateLimited { return "Twitch is rate limiting requests" }
+            return nil
         }
 
-        // ACL approved-channel probe: when directory verification did not find a campaign,
-        // probe its approved channels directly. This is deliberately based on what was actually
-        // verified, not whether an approved channel happened to exist somewhere in the unscanned
-        // directory tail.
-        for candidate in candidates where candidate.hasKnownChannelRestrictions {
-            let alreadyMatched = verifiedMatches.contains {
-                $0.campaign.id == candidate.id && !isChannelOnStallCooldown(campaignId: candidate.id, channel: $0.channel)
-            }
-            if alreadyMatched && !avoidDuplicateStreams { continue }
-            let probed = await liveACLChannels(for: candidate, excludingIdentities: attemptedChannelIdentities)
-            for ch in probed {
+        func hasUsableMatch() -> Bool {
+            verifiedMatches.contains { !isChannelOnStallCooldown(campaignId: $0.campaign.id, channel: $0.channel) }
+        }
+
+        // The first batch covers a fraction of a busy directory, and which fraction depends on an
+        // offset that a restart resets. Going idle on that evidence missed streams the miner had
+        // been watching moments earlier, so when neither it nor the approved channels match, work
+        // through the rest before concluding there is nothing to watch. Requests still queue
+        // behind the shared Twitch limiter, and the directory returns at most 100 streams. A probe
+        // runs while a stream is already being watched, so it keeps to one rotating batch.
+        var batch = directoryBatch.channels
+        var unchecked: [Channel] = []
+        var isFirstBatch = true
+        while true {
+            let answeredBefore = verifiedChannelCount
+            for ch in batch {
+                if !isFirstBatch, reasonToStopSearching() != nil { break }
+                let eligibleForChannel = candidates.filter { candidate in
+                    !candidate.hasKnownChannelRestrictions
+                        || Self.channelMatchesCampaignACL(ch, campaign: candidate)
+                }
+                guard !eligibleForChannel.isEmpty else { continue }
+
                 let channel = await resolveChannelIdIfNeeded(ch)
-                let cooldownKey = Self.unverifiedChannelKey(campaignId: candidate.id, channel: channel)
-                let channelIdentities = Self.identityKeys(for: channel)
-                guard attemptedChannelIdentities.isDisjoint(with: channelIdentities) else { continue }
-                attemptedChannelIdentities.formUnion(channelIdentities)
-                aclProbeCount += 1
+                attemptedChannelIdentities.formUnion(Self.identityKeys(for: channel))
+
                 do {
                     let activeCampaignIds = try await fetchAvailableDrops(for: channel)
                     anyVerificationSucceeded = true
                     verifiedChannelCount += 1
-                    let matches = candidates.filter { possibleMatch in
-                        activeCampaignIds.contains(possibleMatch.id)
-                            && (!possibleMatch.hasKnownChannelRestrictions
-                                || Self.channelMatchesCampaignACL(channel, campaign: possibleMatch))
-                    }
+
+                    // Record all matching candidates for this channel, then choose by campaign
+                    // priority after the directory scan. This prevents restricted side campaigns
+                    // from preempting a broader same-game campaign just because their channels
+                    // appear earlier in the live directory.
+                    let matches = eligibleForChannel.filter { activeCampaignIds.contains($0.id) }
                     if !matches.isEmpty {
                         let names = matches.map(\.name).joined(separator: ", ")
-                        log("[ChannelSelect]     Verified: \(names) active on approved channel \(channel.displayName)")
-                    } else {
-                        unmatchedChannels.append(channel)
-                        // A live approved channel that is not running the campaign is the one
-                        // case the summary could not otherwise explain.
-                        approvedNoMatchEvidence.append(
-                            "\(channel.displayName): \(Self.activeCampaignEvidence(activeCampaignIds))"
-                        )
+                        log("[ChannelSelect]     Verified: \(names) active on \(channel.displayName)")
+                        for match in matches {
+                            let alreadyRecorded = verifiedMatches.contains {
+                                $0.campaign.id == match.id &&
+                                    Self.normalizedChannelIdentity($0.channel.id) == Self.normalizedChannelIdentity(channel.id)
+                            }
+                            if !alreadyRecorded {
+                                verifiedMatches.append((campaign: match, channel: channel))
+                            }
+                        }
+                        if !avoidDuplicateStreams,
+                           let best = await bestVerifiedCampaignMatch(candidates: candidates, matches: verifiedMatches, relationshipRanks: relationshipRanks, reserveChannel: !probeOnly),
+                           best.campaign.id == candidates.first?.id,
+                           !isChannelOnStallCooldown(campaignId: best.campaign.id, channel: best.channel) {
+                            if !probeOnly { log("[ChannelSelect]   Selected \(best.campaign.name) on \(best.channel.displayName)") }
+                            return MiningChannelSelection(campaign: best.campaign, channel: best.channel, wasVerified: true)
+                        }
+                        continue
                     }
-                    for match in matches {
-                        let alreadyRecorded = verifiedMatches.contains {
-                            $0.campaign.id == match.id &&
-                                Self.normalizedChannelIdentity($0.channel.id) == Self.normalizedChannelIdentity(channel.id)
+
+                    unmatchedChannels.append(channel)
+                    let activeKnown = activeCampaignIds.filter { candidateIds.contains($0) }
+                    if activeKnown.isEmpty {
+                        let subscriptionBlocked = activeCampaignIds.compactMap { subscriptionBlockedCampaigns[$0] }
+                        if subscriptionBlocked.isEmpty {
+                            noCandidateMatchCount += 1
+                            noCandidateMatchEvidence.append(
+                                "\(channel.displayName): \(Self.activeCampaignEvidence(activeCampaignIds))"
+                            )
+                        } else {
+                            subscriptionOnlyMatchCount += 1
+                            subscriptionBlocked.forEach { liveSubscriptionBlockedCampaignIds.insert($0.id) }
                         }
-                        if !alreadyRecorded {
-                            verifiedMatches.append((campaign: match, channel: channel))
-                        }
+                    } else {
+                        aclBlockedMatchCount += 1
                     }
                 } catch {
                     verificationErrorCount += 1
-                    log("[ChannelSelect]     Warning: Approved-channel verification failed: \(error.localizedDescription)")
-                    let isCoolingDown = unverifiedChannelCooldownUntil[cooldownKey].map { $0 > nowTick } ?? false
-                    if fallbackPair == nil, !isCoolingDown { fallbackPair = (candidate, channel) }
+                    if Self.classifyIssue(error).0 == .rateLimited { isRateLimited = true }
+                    log("[ChannelSelect]     Warning: Verification failed for \(channel.displayName): \(error.localizedDescription)")
+                    if fallbackPair == nil,
+                       let best = eligibleForChannel.first(where: { candidate in
+                           let key = Self.unverifiedChannelKey(campaignId: candidate.id, channel: channel)
+                           return !(unverifiedChannelCooldownUntil[key].map { $0 > nowTick } ?? false)
+                       }) {
+                        fallbackPair = (best, channel)
+                    }
                 }
             }
+            let batchWasAnswered = verifiedChannelCount > answeredBefore
+
+            if isFirstBatch {
+                // ACL approved-channel probe: when directory verification did not find a campaign,
+                // probe its approved channels directly. This is deliberately based on what was actually
+                // verified, not whether an approved channel happened to exist somewhere in the unscanned
+                // directory tail.
+                for candidate in candidates where candidate.hasKnownChannelRestrictions {
+                    let alreadyMatched = verifiedMatches.contains {
+                        $0.campaign.id == candidate.id && !isChannelOnStallCooldown(campaignId: candidate.id, channel: $0.channel)
+                    }
+                    if alreadyMatched && !avoidDuplicateStreams { continue }
+                    let probed = await liveACLChannels(for: candidate, excludingIdentities: attemptedChannelIdentities)
+                    for ch in probed {
+                        let channel = await resolveChannelIdIfNeeded(ch)
+                        let cooldownKey = Self.unverifiedChannelKey(campaignId: candidate.id, channel: channel)
+                        let channelIdentities = Self.identityKeys(for: channel)
+                        guard attemptedChannelIdentities.isDisjoint(with: channelIdentities) else { continue }
+                        attemptedChannelIdentities.formUnion(channelIdentities)
+                        aclProbeCount += 1
+                        do {
+                            let activeCampaignIds = try await fetchAvailableDrops(for: channel)
+                            anyVerificationSucceeded = true
+                            verifiedChannelCount += 1
+                            let matches = candidates.filter { possibleMatch in
+                                activeCampaignIds.contains(possibleMatch.id)
+                                    && (!possibleMatch.hasKnownChannelRestrictions
+                                        || Self.channelMatchesCampaignACL(channel, campaign: possibleMatch))
+                            }
+                            if !matches.isEmpty {
+                                let names = matches.map(\.name).joined(separator: ", ")
+                                log("[ChannelSelect]     Verified: \(names) active on approved channel \(channel.displayName)")
+                            } else {
+                                unmatchedChannels.append(channel)
+                                // A live approved channel that is not running the campaign is the one
+                                // case the summary could not otherwise explain.
+                                approvedNoMatchEvidence.append(
+                                    "\(channel.displayName): \(Self.activeCampaignEvidence(activeCampaignIds))"
+                                )
+                            }
+                            for match in matches {
+                                let alreadyRecorded = verifiedMatches.contains {
+                                    $0.campaign.id == match.id &&
+                                        Self.normalizedChannelIdentity($0.channel.id) == Self.normalizedChannelIdentity(channel.id)
+                                }
+                                if !alreadyRecorded {
+                                    verifiedMatches.append((campaign: match, channel: channel))
+                                }
+                            }
+                        } catch {
+                            verificationErrorCount += 1
+                            if Self.classifyIssue(error).0 == .rateLimited { isRateLimited = true }
+                            log("[ChannelSelect]     Warning: Approved-channel verification failed: \(error.localizedDescription)")
+                            let isCoolingDown = unverifiedChannelCooldownUntil[cooldownKey].map { $0 > nowTick } ?? false
+                            if fallbackPair == nil, !isCoolingDown { fallbackPair = (candidate, channel) }
+                        }
+                    }
+                }
+
+                guard !probeOnly else { break }
+                unchecked = Self.channelsEligibleForCandidates(
+                    orderedChannels, candidates: candidates, excludingIdentities: attemptedChannelIdentities
+                )
+            }
+
+            if hasUsableMatch() { break }
+            let interruption = reasonToStopSearching()
+                ?? (batch.isEmpty || batchWasAnswered ? nil : "Twitch is not answering channel checks")
+            if let interruption {
+                log("[ChannelSelect]   Search incomplete: stopped before covering all \(orderedChannels.count) live channel(s) for \(gameName) because \(interruption)")
+                break
+            }
+            if unchecked.isEmpty {
+                if !orderedChannels.isEmpty {
+                    log("[ChannelSelect]   Search complete: went through all \(orderedChannels.count) live channel(s) for \(gameName)")
+                }
+                break
+            }
+            if isFirstBatch {
+                log("[ChannelSelect]   No match yet; checking the remaining \(unchecked.count) live channel(s) before waiting")
+            }
+            isFirstBatch = false
+            // Dropped by position, not identity, so an unidentifiable row cannot repeat forever.
+            batch = Array(unchecked.prefix(verificationLimit))
+            unchecked.removeFirst(batch.count)
         }
 
+        let hiddenEvidenceCount = max(0, noCandidateMatchEvidence.count - Self.noMatchEvidenceLimit)
         let verificationSummary = [
             "checked=\(verifiedChannelCount)",
             noCandidateMatchCount > 0 ? "noMatch=\(noCandidateMatchCount)" : nil,
             noCandidateMatchEvidence.isEmpty
                 ? nil
-                : "noMatchEvidence=[\(noCandidateMatchEvidence.joined(separator: "; "))]",
+                : "noMatchEvidence=[\(noCandidateMatchEvidence.prefix(Self.noMatchEvidenceLimit).joined(separator: "; "))"
+                    + (hiddenEvidenceCount > 0 ? "; +\(hiddenEvidenceCount) more channel(s)]" : "]"),
             aclBlockedMatchCount > 0 ? "aclBlocked=\(aclBlockedMatchCount)" : nil,
             subscriptionOnlyMatchCount > 0 ? "subscriptionOnly=\(subscriptionOnlyMatchCount)" : nil,
             aclProbeCount > 0 ? "aclProbes=\(aclProbeCount)" : nil,
@@ -792,6 +851,9 @@ extension MinerEngine {
 
         return nil
     }
+
+    /// Channels named in one verification summary. A full search can pass through 100.
+    private static let noMatchEvidenceLimit = 50
 
     /// Keeps exported channel-verification evidence useful without dumping an
     /// unbounded list of unrelated campaigns into every mining-cycle entry.
@@ -941,6 +1003,7 @@ extension MinerEngine {
     /// Keeps the most valuable half of a bounded channel batch on every scan and rotates the
     /// remaining half through the tail. The first scan remains the normal top-N ordering, while
     /// repeated misses eventually inspect every returned channel without increasing request load.
+    /// A scan that would otherwise go idle carries on past this batch; see `selectBestChannel`.
     internal static func rotatingVerificationBatch(
         from channels: [Channel],
         limit: Int,
