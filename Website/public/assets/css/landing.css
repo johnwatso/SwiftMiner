@@ -56,6 +56,7 @@ html.dark body.sections-ready .snap-scroller > .refresh-hero { opacity: 1; }
 .refresh .release-info a:hover { color: var(--text); }
 .refresh .hero-product { margin-top: 54px; }
 .refresh .product-window { overflow: hidden; border-radius: var(--radius); border: 1px solid rgba(216, 202, 241, .17); background: #202020; box-shadow: 0 28px 70px -25px rgba(0,0,0,.6); }
+html.light .refresh .product-window { border-color: rgba(15, 23, 42, .12); background: #fff; box-shadow: 0 28px 70px -25px rgba(15, 23, 42, .35); }
 .refresh .product-window img { width: 100%; }
 .refresh .hero-window { border-radius: 13px; }
 .refresh .product-caption { display: flex; align-items: baseline; justify-content: space-between; gap: 20px; margin-top: 16px; color: var(--subtle); font-size: 11px; line-height: 1.6; letter-spacing: .015em; }

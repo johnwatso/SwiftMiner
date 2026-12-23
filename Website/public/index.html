@@ -144,7 +144,10 @@
     <header class="refresh site-header">
         <nav class="navigation shell" aria-label="Main navigation">
             <a class="wordmark" href="./" aria-label="SwiftMiner home">
-                <img src="./assets/landing/web-logo-dark.png" width="152" height="152" alt="">
+                <picture>
+                    <source srcset="./assets/landing/web-logo-dark.png" media="(prefers-color-scheme: dark)">
+                    <img src="./assets/landing/web-logo-light.png" width="152" height="152" alt="">
+                </picture>
                 <span>SwiftMiner</span>
             </a>
             <div class="nav-links">
@@ -163,7 +166,7 @@
             <div class="refresh hero shell">
             <div class="hero-copy">
                 <p class="eyebrow">Twitch Drops Miner for macOS</p>
-                <h1 id="hero-title">Your Twitch Drops.<br>On autopilot.</h1>
+                <h1 id="hero-title">Never miss a<br>Twitch Drop again</h1>
                 <p class="hero-description">SwiftMiner automatically finds eligible streams, tracks campaign progress, and claims rewards across your Twitch accounts — right from your Mac.</p>
                 <div class="hero-actions">
                     <a class="button" href="./download/" data-latest-download>
@@ -175,7 +178,11 @@
             </div>
             <figure class="hero-product">
                 <div class="hero-window product-window">
-                    <img src="./assets/landing/overview-dark.webp" width="3160" height="1760" fetchpriority="high" decoding="async" alt="SwiftMiner on macOS: two Twitch accounts mining ARC Raiders and Overwatch, with reward progress and a queue of prioritised games including a Call of Duty wildcard.">
+                    <!-- Screenshots: bump every ?v= on this page when they are regenerated, or returning visitors keep the cached old ones. -->
+                    <picture>
+                        <source srcset="./assets/landing/overview-dark.webp?v=20261224" media="(prefers-color-scheme: dark)">
+                        <img src="./assets/landing/overview-light.webp?v=20261224" width="3160" height="1824" fetchpriority="high" decoding="async" alt="SwiftMiner on macOS: two Twitch accounts mining THE FINALS and ARC Raiders, with reward progress and a queue of prioritised games including a Call of Duty wildcard.">
+                    </picture>
                 </div>
                 <figcaption class="product-caption"><span>The Mac app. Everything in one place.</span><span>Accounts, campaigns &amp; the next reward.</span></figcaption>
             </figure>
@@ -241,7 +248,10 @@
                             <p class="text-slate-600 dark:text-gray-400 leading-relaxed">See what each account is watching, its current campaign, and the next reward. Shared priorities keep a group aligned, while individual accounts can still choose their own.</p>
                         </div>
                         <div class="screenshot-frame">
-                            <img data-screenshot="multi-user" src="./assets/landing/multi-user-dark.webp" width="1024" height="490" loading="lazy" decoding="async" alt="SwiftMiner Overview showing five Twitch accounts mining simultaneously with their current campaigns and next rewards" class="w-full transition-all duration-300 opacity-100">
+                            <picture>
+                                <source srcset="./assets/landing/multi-user-dark.webp?v=20261224" media="(prefers-color-scheme: dark)">
+                                <img src="./assets/landing/multi-user-light.webp?v=20261224" width="1024" height="508" loading="lazy" decoding="async" alt="SwiftMiner Overview showing five Twitch accounts mining simultaneously with their current campaigns and next rewards" class="w-full transition-all duration-300 opacity-100">
+                            </picture>
                         </div>
                     </article>
 
@@ -254,7 +264,10 @@
                             <p class="text-slate-600 dark:text-gray-400 leading-relaxed">Track active, completed, and upcoming campaigns while SwiftMiner automatically finds eligible streams and keeps progress moving.</p>
                         </div>
                         <div class="screenshot-frame">
-                            <img data-screenshot="drops" src="./assets/landing/drops-dark.webp" width="1024" height="490" loading="lazy" decoding="async" alt="Drops Screen" class="w-full transition-all duration-300 opacity-100">
+                            <picture>
+                                <source srcset="./assets/landing/drops-dark.webp?v=20261224" media="(prefers-color-scheme: dark)">
+                                <img src="./assets/landing/drops-light.webp?v=20261224" width="1024" height="490" loading="lazy" decoding="async" alt="Drops Screen" class="w-full transition-all duration-300 opacity-100">
+                            </picture>
                         </div>
                     </article>
 
@@ -267,7 +280,10 @@
                             <p class="text-slate-600 dark:text-gray-400 leading-relaxed">The optional Web Dashboard lets you check progress and control your own miner from a phone, tablet, or browser on your network.</p>
                         </div>
                         <div class="screenshot-frame">
-                            <img data-screenshot="webui-preview" src="./assets/landing/webui-preview-dark.webp" width="1024" height="603" loading="lazy" decoding="async" alt="SwiftMiner Web Dashboard showing a linked Twitch account's Drop progress and priorities" class="w-full transition-all duration-300 opacity-100">
+                            <picture>
+                                <source srcset="./assets/landing/webui-preview-dark.webp?v=20261224" media="(prefers-color-scheme: dark)">
+                                <img src="./assets/landing/webui-preview-light.webp?v=20261224" width="1024" height="603" loading="lazy" decoding="async" alt="SwiftMiner Web Dashboard showing a linked Twitch account's Drop progress and priorities" class="w-full transition-all duration-300 opacity-100">
+                            </picture>
                         </div>
                     </article>
                 </div>

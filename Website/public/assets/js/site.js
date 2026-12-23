@@ -95,10 +95,6 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     let particlesReady = false;
-    
-    // Bump whenever the landing screenshots are regenerated — the swapped URLs
-    // are otherwise identical, so returning visitors keep the cached old ones.
-    const screenshotAssetVersion = '20260911b';
 
     function applyTheme(isLight) {
         const theme = isLight ? 'light' : 'dark';
@@ -109,19 +105,13 @@ document.addEventListener('DOMContentLoaded', () => {
             element.classList.toggle('dark', !isLight);
             element.dataset.theme = theme;
         });
-        // Swap screenshots based on mode
-        document.querySelectorAll('img[data-screenshot]').forEach(img => {
-            const type = img.getAttribute('data-screenshot');
-            img.src = `./assets/landing/${type}-${isLight ? 'light' : 'dark'}.webp?v=${screenshotAssetVersion}`;
-        });
-
         // Re-initialize particles to update their colors
         if (particlesReady && typeof initParticles === 'function') {
             initParticles();
         }
     }
 
-    // Sync toggle state and apply initial theme images on load
+    // Sync toggle state and apply the initial theme on load
     const systemThemeQuery = window.matchMedia('(prefers-color-scheme: light)');
     applyTheme(systemThemeQuery.matches);
 

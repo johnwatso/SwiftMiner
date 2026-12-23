@@ -73,7 +73,7 @@
                 <div class="screenshot-wrap">
                     <picture>
                         <source srcset="../assets/img/webui-priorities-dark.webp" media="(prefers-color-scheme: dark)">
-                        <img src="../assets/img/webui-priorities-light.webp" alt="The Web Dashboard's Shared Priorities list, with a Call of Duty wildcard badge at priority 2" loading="lazy" decoding="async">
+                        <img src="../assets/img/webui-priorities-light.webp" alt="The Web Dashboard's All Priorities list, with a Call of Duty wildcard badge at priority 2" loading="lazy" decoding="async">
                     </picture>
                     <div class="screenshot-caption">The shared priority list in the Web Dashboard, including the Call of Duty wildcard.</div>
                 </div>
@@ -90,19 +90,19 @@
 
                 <ol class="steps-list">
                     <li>Open SwiftMiner Settings (<kbd>⌘,</kbd>) and click the <strong>Web</strong> tab.</li>
-                    <li>Toggle <strong>Enable Web Dashboard</strong> to ON.</li>
+                    <li>Toggle <strong>Enable web dashboard</strong> to ON.</li>
                     <li>Restart SwiftMiner to apply the changes.</li>
                 </ol>
 
                 <h2 id="local-access">Local Network Access</h2>
                 <p>To access the dashboard from the same Mac or other devices on your home Wi-Fi network:</p>
                 <ol class="steps-list">
-                    <li>Click <strong>Set Username and Password</strong> in the Local Access section.</li>
+                    <li>Click <strong>Set Username and Password…</strong> in the Local Access section.</li>
                     <li>Choose a <strong>Username</strong> and a strong <strong>Password</strong> to secure the local page.</li>
                     <li>Choose a port number (default is <code>8080</code>). If port <code>8080</code> is already in use by another app, you can customize it to any value (e.g. <code>8082</code>).</li>
                     <li>Click <strong>Save Credentials</strong>. You can now access the dashboard by navigating to <code>http://localhost:8080</code> (or <code>http://[Your-Macs-IP]:8080</code> from another device on your network) in your browser.</li>
                 </ol>
-                <p>To update these details later, choose <strong>Change Credentials</strong>. Enter a new password only when you want to replace it; leaving the new-password field blank keeps the current password.</p>
+                <p>To update these details later, choose <strong>Change Credentials…</strong>. Enter a new password only when you want to replace it; leaving the new-password field blank keeps the current password.</p>
 
                 <h2 id="internet-access">Internet Access & Twitch OAuth</h2>
                 <p>Enable Twitch sign-in on a public HTTPS dashboard. Existing users open their own miner. New users need a one-time invitation, host approval and Twitch authorisation. Discord is optional.</p>
@@ -129,7 +129,7 @@
 
                 <h3>Step 2: Input credentials in SwiftMiner</h3>
                 <ol class="steps-list">
-                    <li>In the Web settings tab, choose <strong>Twitch OAuth Setup</strong>.</li>
+                    <li>In the Web settings tab, choose <strong>Set Up Twitch OAuth…</strong>.</li>
                     <li>Paste your copied <strong>Twitch Client ID</strong> and <strong>Twitch Client Secret</strong>.</li>
                     <li>Click <strong>Save</strong>.</li>
                 </ol>
@@ -137,7 +137,7 @@
                 <h3>Step 3: Register the secure tunnel</h3>
                 <p>If you use SwiftBot, first finish Internet Access setup in SwiftBot with your own custom domain. SwiftMiner can then register the dashboard on SwiftBot's existing Cloudflare tunnel:</p>
                 <ol class="steps-list">
-                    <li>In the Web settings tab under <em>Internet Access</em>, click <strong>Set Up Internet Access</strong>.</li>
+                    <li>In the Web settings tab under <em>Internet Access</em>, click <strong>Set Up Internet Access…</strong>.</li>
                     <li>Choose a dashboard subdomain under the custom domain configured in your paired SwiftBot (e.g. <code>swiftminer.example.com</code>), then click <strong>Register on SwiftBot's tunnel</strong>.</li>
                     <li>SwiftMiner asks your SwiftBot to register the route and DNS on its existing Cloudflare tunnel. The dashboard is then available over HTTPS at the public URL shown in Web settings.</li>
                     <li>In <strong>Requests</strong>, choose <strong>Create invite</strong> and then <strong>Copy link</strong>. Send it privately to one friend. The first successful Twitch sign-in for a new miner uses the link. Unused links expire after 30 minutes. To link Discord too, your friend signs in with Discord before opening the invitation in the same browser.</li>
