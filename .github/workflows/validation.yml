@@ -25,7 +25,9 @@ jobs:
           python3 scripts/verify_release.py
 
   mac:
-    runs-on: macos-latest
+    # SwiftMiner.icon needs Xcode 27's asset compiler; the one in macos-latest (Xcode 26)
+    # crashes on it.
+    runs-on: xcode-27
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
@@ -58,7 +60,7 @@ jobs:
 
   optimizer:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7

@@ -4,7 +4,7 @@ SwiftMiner is a native macOS application built as an Xcode project. [XcodeGen](h
 
 ## Requirements
 
-- macOS with Xcode
+- macOS with Xcode 27 or later, which the app icon needs
 - XcodeGen 2.46.0, the version GitHub checks the generated project with
 - macOS 14.0 or later as the deployment target
 
