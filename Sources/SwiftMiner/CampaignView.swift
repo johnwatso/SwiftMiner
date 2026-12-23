@@ -47,7 +47,7 @@ struct DropsListView: View {
             : campaigns
 #if DEBUG
         if MarketingScreenshotFixture.isEnabled {
-            return MarketingScreenshotFixture.dropsFeed(from: available)
+            return MarketingScreenshotFixture.dropsFeed(from: available, realMiners: miners)
         }
 #endif
         return available
@@ -161,15 +161,9 @@ struct DropsListView: View {
                     .font(.system(size: 13))
 
                 if !searchText.isEmpty {
-                    Button {
+                    CompactIconButton(title: "Clear search", systemImage: "xmark.circle.fill", style: .tertiary) {
                         searchText = ""
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(.tertiary)
                     }
-                    .buttonStyle(.plain)
-                    .help("Clear search")
                 }
             }
             .frame(maxWidth: 320)

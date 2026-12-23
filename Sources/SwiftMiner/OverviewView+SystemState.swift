@@ -29,6 +29,24 @@ enum MarketingScreenshotFixture {
         return min(max(requested, 1), usernames.count)
     }
 
+    /// `SWIFTMINER_MARKETING_SEARCH` types this into the Game Rules search field when
+    /// the sheet opens, for the capture that shows its results.
+    static var gameSearch: String? {
+        isEnabled ? ProcessInfo.processInfo.environment["SWIFTMINER_MARKETING_SEARCH"] : nil
+    }
+
+    /// `SWIFTMINER_MARKETING_APPEARANCE=light` or `dark` sets this app's appearance,
+    /// so both sets can be captured without changing the Mac's own setting.
+    @MainActor
+    static func applyAppearance() {
+        guard isEnabled else { return }
+        switch ProcessInfo.processInfo.environment["SWIFTMINER_MARKETING_APPEARANCE"] {
+        case "light": NSApp.appearance = NSAppearance(named: .aqua)
+        case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
+        default: break
+        }
+    }
+
     /// Local portraits stay stable across captures and never use real account photos.
     /// Index-aligned with `usernames`, so reordering the fleet means reordering
     /// both together or every miner swaps face.
@@ -97,13 +115,20 @@ enum MarketingScreenshotFixture {
     static func sanitisedEvents(_ events: [EventEntry], realNames: [String: String]) -> [EventEntry] {
         guard isEnabled else { return events }
         let substitutions = nameSubstitutions(from: realNames)
+        let ids = realNames.keys.sorted()
+        // Miner ids change every launch, so lines kept from an earlier run have no
+        // name and would read "Miner 1B9A". Give them one of the current miners.
+        func currentID(_ id: String?) -> String? {
+            guard let id, realNames[id] == nil, !ids.isEmpty else { return id }
+            return ids[id.utf8.reduce(0) { $0 + Int($1) } % ids.count]
+        }
         return events.map { event in
             EventEntry(
                 id: event.id,
                 timestamp: event.timestamp,
                 message: sanitised(event.message, substitutions: substitutions),
                 level: event.level,
-                minerId: event.minerId,
+                minerId: currentID(event.minerId),
                 rawMessage: event.rawMessage.map { sanitised($0, substitutions: substitutions) },
                 category: event.category
             )
@@ -258,11 +283,16 @@ enum MarketingScreenshotFixture {
     /// re-dates real cached campaigns into the current window instead: Twitch's
     /// names, artwork and rewards, newest campaign per game. Priority-list games
     /// lead (THE FINALS and ARC Raiders first); other games with complete
-    /// artwork fill the rest. Paid-sub and art-less campaigns are skipped, and
-    /// per-account states are cleared so no real username reaches a row.
+    /// artwork fill the rest. Paid-sub and art-less campaigns are skipped. Each
+    /// card lists the sample miners in place of the real accounts, doing what
+    /// Overview shows them doing, so no real username reaches a row.
     @MainActor
-    static func dropsFeed(from campaigns: [CampaignViewData]) -> [CampaignViewData] {
+    static func dropsFeed(
+        from campaigns: [CampaignViewData],
+        realMiners: [MinerManager.ManagedMiner]
+    ) -> [CampaignViewData] {
         guard isEnabled else { return campaigns }
+        let fleet = miners(from: realMiners).filter { $0.accountId.hasPrefix("marketing-account-") }
 
         let leadGames = ["THE FINALS", "ARC Raiders"]
         let settings = Settings.shared
@@ -300,26 +330,75 @@ enum MarketingScreenshotFixture {
         let now = Date()
         return ordered.prefix(8).enumerated().map { offset, source in
             let isPriority = rank(source) != .max
+            let states = accountStates(for: source, fleet: fleet)
+            let drops = source.drops.map { sampleDrop($0, states: states) }
+            let progress = states.compactMap(\.progressFraction).max() ?? 0
+            let isClaimed = !states.isEmpty && states.allSatisfy { $0.miningStatus == .claimed }
             return CampaignViewData(
                 id: "marketing-feed-\(source.id)",
                 gameId: source.gameId,
                 gameName: source.gameName,
                 campaignName: source.campaignName,
                 artworkURL: source.artworkURL,
-                progress: source.progress,
-                isClaimed: source.isClaimed,
-                dropsClaimed: source.dropsClaimed,
+                progress: isClaimed ? 1 : progress,
+                isClaimed: isClaimed,
+                dropsClaimed: drops.count(where: \.isClaimed),
                 totalDrops: source.totalDrops,
                 status: "ACTIVE",
-                miningStatus: source.isClaimed ? .claimed : (source.progress > 0 ? .inProgress : .available),
+                miningStatus: isClaimed ? .claimed : (progress > 0 ? .inProgress : .available),
                 isAccountConnected: true,
                 relevance: isPriority ? .prioritised : .active,
                 startDate: now.addingTimeInterval(-2 * 24 * 60 * 60),
                 endDate: now.addingTimeInterval(Double(3 + offset) * 24 * 60 * 60),
-                drops: source.drops,
-                accountStates: []
+                drops: drops,
+                accountStates: states
             )
         }
+    }
+
+    /// A miner is mining the game Overview shows it on, waiting for the games in
+    /// its queue, and finished with the rest.
+    private static func accountStates(
+        for campaign: CampaignViewData,
+        fleet: [MinerManager.ManagedMiner]
+    ) -> [AccountState] {
+        fleet.map { miner in
+            let position = miner.allCampaigns.firstIndex {
+                $0.game.name.localizedCaseInsensitiveCompare(campaign.gameName) == .orderedSame
+            }
+            let status: AccountMiningStatus = switch position {
+            case 0: .mining
+            case .some: .ready
+            case nil: .claimed
+            }
+            let current = position == 0 ? miner.allCampaigns.first?.drops.first?.progress : nil
+            return AccountState(
+                accountId: miner.accountId,
+                username: miner.username,
+                initials: String(miner.username.prefix(1)).uppercased(),
+                miningStatus: status,
+                claimedDropCount: status == .claimed ? campaign.drops.count : 0,
+                progressFraction: current.map { Double($0.currentMinutes) / Double(max($0.requiredMinutes, 1)) }
+            )
+        }
+    }
+
+    /// The reward tick means at least one miner has it, as it does in the real feed.
+    private static func sampleDrop(_ drop: DropViewData, states: [AccountState]) -> DropViewData {
+        let isClaimed = states.contains { $0.miningStatus == .claimed }
+        return DropViewData(
+            id: drop.id,
+            name: drop.name,
+            description: drop.description,
+            imageURL: drop.imageURL,
+            rewardType: drop.rewardType,
+            requiredMinutes: drop.requiredMinutes,
+            currentMinutes: isClaimed ? drop.requiredMinutes : 0,
+            progress: isClaimed ? 1 : 0,
+            isClaimed: isClaimed,
+            isClaimable: false,
+            isEarnable: true
+        )
     }
 
     private static func makeLiveCampaign(

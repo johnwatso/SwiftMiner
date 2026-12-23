@@ -1078,6 +1078,14 @@ extension TwitchAPIClient {
         return discoveredCampaignIDs.subtracting(reported)
     }
 
+    /// The unlinked-looking campaigns in `campaigns` whose link Twitch hasn't reported to this
+    /// sign-in. Unlike `campaignIDsAwaitingLinkState`, it covers campaigns restored from disk.
+    func campaignIDsWithUnreportedLink(in campaigns: [Campaign]) -> Set<String> {
+        guard !canReadDropsDashboard else { return [] }
+        let reported = Set(lastKnownInProgressCampaigns.map(\.id))
+        return Set(campaigns.filter { !$0.isAccountConnected }.map(\.id)).subtracting(reported)
+    }
+
     /// Campaigns for an account whose token cannot read the drops dashboard.
     ///
     /// Twitch returns a silent `null` for `ViewerDropsDashboard` and `DropCampaignDetails` to

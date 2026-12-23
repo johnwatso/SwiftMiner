@@ -145,7 +145,7 @@ enum MinerAttention {
             // badge for exactly the campaign the miner is mining right now.
             guard campaign.isTimeActive,
                   campaign.status != .disabled,
-                  !campaign.isAccountConnected,
+                  miner.needsAccountLink(campaign),
                   priorityKeys.contains(normalizedGameKey(campaign.game.name))
                     || priorityKeys.contains(normalizedGameKey(campaign.game.id)) else {
                 return false

@@ -23,54 +23,54 @@ struct GeneralSettingsView: View {
     var body: some View {
         Form {
             Section {
-                LabeledContent("Theme") {
+                LabeledContent {
                     AppearanceStylePicker(selection: $settings.appearanceStyle)
+                } label: {
+                    SettingsLabel(
+                        "Theme",
+                        detail: settings.appearanceStyle == .atomicPurple
+                            ? "A translucent purple treatment that follows your Mac's light or dark appearance. The window and sidebar let your desktop show through. Game artwork and status colours stay unchanged."
+                            : "SwiftMiner's standard macOS appearance."
+                    )
                 }
-
-                SettingsSecondaryText(
-                    settings.appearanceStyle == .atomicPurple
-                        ? "A translucent purple treatment that follows your Mac's light or dark appearance. The window and sidebar let your desktop show through. Game artwork and status colours stay unchanged."
-                        : "SwiftMiner's standard macOS appearance."
-                )
             } header: {
                 Text("Appearance")
             }
 
             Section {
-                Picker("App Presence", selection: $settings.appPresenceMode) {
+                Picker(selection: $settings.appPresenceMode) {
                     ForEach(AppPresenceMode.allCases) { mode in
                         Text(mode.title).tag(mode)
                     }
+                } label: {
+                    SettingsLabel("App presence", detail: settings.appPresenceMode.detail)
                 }
-                SettingsSecondaryText(settings.appPresenceMode.detail)
 
                 Toggle("Run in background when closed", isOn: $settings.runInBackground)
                 Toggle("Start at login", isOn: startAtLoginBinding)
                     .disabled(loginItemSettings.isRefreshing)
                     .task { await loginItemSettings.refresh() }
                 if loginItemSettings.isEnabled {
-                    Toggle("Start minimised", isOn: $settings.startMinimized)
-                    SettingsSecondaryText("Only applies to login launches. Manual launches from the Dock or Finder always show the window.")
+                    Toggle(isOn: $settings.startMinimized) {
+                        SettingsLabel("Start minimised", detail: "Only applies when SwiftMiner starts at login. Opening it from the Dock or Finder always shows the window.")
+                    }
                 }
 
                 if loginItemSettings.requiresApproval {
-                    Label("Approve SwiftMiner in System Settings to finish enabling login launch.", systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption)
-                        .foregroundStyle(.orange)
+                    SettingsStatusLabel("Approve SwiftMiner in System Settings to finish turning on Start at login.", systemImage: "exclamationmark.triangle.fill", tint: .orange)
                 }
 
                 if let errorMessage = loginItemSettings.errorMessage {
-                    Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption)
-                        .foregroundStyle(.red)
+                    SettingsStatusLabel(errorMessage, systemImage: "exclamationmark.triangle.fill", tint: .red)
                 }
 
-                Picker("Status dock", selection: $settings.statusDockVisibility) {
+                Picker(selection: $settings.statusDockVisibility) {
                     ForEach(StatusDockVisibility.allCases) { visibility in
                         Text(visibility.title).tag(visibility)
                     }
+                } label: {
+                    SettingsLabel("Status dock", detail: settings.statusDockVisibility.detail)
                 }
-                SettingsSecondaryText(settings.statusDockVisibility.detail)
             } header: {
                 Text("Application")
             }
@@ -81,7 +81,9 @@ struct GeneralSettingsView: View {
                         Task { await navigation.minerManager.updateNotificationPreference(enabled: newValue && settings.allowsOperatorNotifications()) }
                     }
 
-                Toggle("Quiet hours", isOn: $settings.quietHoursEnabled)
+                Toggle(isOn: $settings.quietHoursEnabled) {
+                    SettingsLabel("Quiet hours", detail: "Silences claim notifications and Discord direct messages during the hours you choose.")
+                }
                     .onChange(of: settings.quietHoursEnabled) { _, _ in
                         Task { await navigation.minerManager.updateNotificationPreference(enabled: settings.showClaimNotifications && settings.allowsOperatorNotifications()) }
                     }
@@ -98,7 +100,6 @@ struct GeneralSettingsView: View {
                             }
                         }
                     }
-                    SettingsSecondaryText("Suppresses local claim notifications and Discord DM events during the selected window.")
                 }
             } header: {
                 Text("Notifications")
@@ -107,9 +108,6 @@ struct GeneralSettingsView: View {
             artworkSettings
         }
         .formStyle(.grouped)
-        .padding(.horizontal, 24)
-        .padding(.bottom, 20)
-        .padding(.top, 10)
     }
 
     private var startAtLoginBinding: Binding<Bool> {
@@ -143,7 +141,7 @@ struct GeneralSettingsView: View {
 
     private var artworkSettings: some View {
         Section {
-            LabeledContent("Cached Artwork") {
+            LabeledContent {
                 HStack(spacing: 8) {
                     Button("Clear and Redownload") {
                         Task { await refreshArtwork() }
@@ -164,8 +162,9 @@ struct GeneralSettingsView: View {
                         EmptyView()
                     }
                 }
+            } label: {
+                SettingsLabel("Cached artwork", detail: "Discards downloaded game images and fetches them again. Artwork you uploaded yourself is kept.")
             }
-            SettingsSecondaryText("Discards downloaded game images and fetches them again. Artwork you uploaded yourself is kept.")
         } header: {
             Text("Artwork")
         }
@@ -219,44 +218,48 @@ struct UpdatesSettingsView: View {
                 let currentVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "unknown"
                 let currentBuild = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "unknown"
 
-                HStack(spacing: 8) {
-                    updateChannelOption(.stable)
-                    updateChannelOption(.beta)
+                Picker(selection: updateChannelBinding) {
+                    ForEach(AppUpdater.UpdateChannel.allCases) { channel in
+                        Text(channel.label).tag(channel)
+                    }
+                } label: {
+                    SettingsLabel(
+                        "Update channel",
+                        detail: updater.selectedChannel == .beta
+                            ? "You get beta versions, which may be less reliable."
+                            : "You get finished releases only."
+                    )
                 }
+                .pickerStyle(.segmented)
 
-                if updater.selectedChannel == .beta {
-                    Label("Beta channel enabled. Updates will come from the beta appcast feed.", systemImage: "flask.fill")
-                        .font(.caption)
-                        .foregroundStyle(.orange)
+                Toggle(isOn: automaticUpdateChecksBinding) {
+                    SettingsLabel("Check for updates automatically", detail: "Checks in the background and asks you when an update needs your attention.")
                 }
+                .disabled(!updater.canCheckForUpdates)
 
-                Toggle("Prompt for available updates", isOn: automaticUpdateChecksBinding)
-                    .disabled(!updater.canCheckForUpdates)
-                SettingsSecondaryText("Check in the background and show Sparkle's update prompt when user action is needed.")
-
-                Toggle("Allow unattended updates", isOn: automaticUpdatesBinding)
-                    .disabled(!updater.canCheckForUpdates || !updater.automaticallyChecksForUpdates)
-                SettingsSecondaryText("Download and install eligible updates in the background when macOS does not require authorization.")
+                Toggle(isOn: automaticUpdatesBinding) {
+                    SettingsLabel("Install updates automatically", detail: "Downloads and installs updates in the background, unless macOS needs your permission.")
+                }
+                .disabled(!updater.canCheckForUpdates || !updater.automaticallyChecksForUpdates)
 
                 if updater.automaticallyDownloadsUpdates {
-                    Picker("Install timing", selection: $settings.autoUpdateInstallPolicy) {
+                    Picker(selection: $settings.autoUpdateInstallPolicy) {
                         ForEach(AutoUpdateInstallPolicy.allCases) { policy in
                             Text(policy.label).tag(policy)
                         }
+                    } label: {
+                        SettingsLabel("Install timing", detail: updateInstallPolicyDescription)
                     }
-                    .frame(maxWidth: 320)
                     if settings.autoUpdateInstallPolicy == .scheduled {
                         Picker("Install time", selection: $settings.autoUpdateInstallHour) {
                             ForEach(0..<24, id: \.self) { hour in
                                 Text(updateHourLabel(hour)).tag(hour)
                             }
                         }
-                        .frame(maxWidth: 220)
                     }
-                    SettingsSecondaryText(updateInstallPolicyDescription)
                 }
 
-                Button("Check for Updates...") {
+                Button("Check for Updates\u{2026}") {
                     updater.checkForUpdates()
                 }
                 .buttonStyle(.bordered)
@@ -271,7 +274,6 @@ struct UpdatesSettingsView: View {
                         .font(.caption)
                         .underline()
                 }
-                .padding(.leading, 2)
                 .padding(.top, 2)
 
                 VStack(alignment: .leading, spacing: 4) {
@@ -280,7 +282,6 @@ struct UpdatesSettingsView: View {
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
-                .padding(.leading, 2)
 
                 if !updater.isConfigured {
                     SettingsSecondaryText("Set SUFeedURL and SUPublicEDKey in the app target build settings to enable Sparkle updates.")
@@ -290,9 +291,14 @@ struct UpdatesSettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .padding(.horizontal, 24)
-        .padding(.bottom, 20)
-        .padding(.top, 10)
+    }
+
+    private var updateChannelBinding: Binding<AppUpdater.UpdateChannel> {
+        Binding {
+            updater.selectedChannel
+        } set: { channel in
+            updater.setUpdateChannel(channel)
+        }
     }
 
     private var automaticUpdateChecksBinding: Binding<Bool> {
@@ -309,28 +315,5 @@ struct UpdatesSettingsView: View {
         } set: { isEnabled in
             updater.setAutomaticallyDownloadsUpdates(isEnabled)
         }
-    }
-
-    @ViewBuilder
-    private func updateChannelOption(_ channel: AppUpdater.UpdateChannel) -> some View {
-        let isSelected = updater.selectedChannel == channel
-        Button {
-            updater.setUpdateChannel(channel)
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: channel.symbolName)
-                Text(channel.label)
-            }
-            .font(.subheadline.weight(.semibold))
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity)
-        }
-        .buttonStyle(.plain)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(isSelected ? .white.opacity(0.42) : .white.opacity(0.18), lineWidth: isSelected ? 1.4 : 1)
-        )
     }
 }

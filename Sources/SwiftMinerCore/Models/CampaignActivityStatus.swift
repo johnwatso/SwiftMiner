@@ -51,7 +51,7 @@ extension Campaign {
         }
 
         // 1. Account linkage warning
-        if !isAccountConnected {
+        if miner.needsAccountLink(self) {
             return .requiresLink
         }
 

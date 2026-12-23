@@ -191,6 +191,14 @@ struct GameSearchField: View {
                         }
                     }
                 }
+                #if DEBUG
+                .task {
+                    guard let query = MarketingScreenshotFixture.gameSearch else { return }
+                    isSearchFocused = true
+                    try? await Task.sleep(for: .milliseconds(800))
+                    searchText = query
+                }
+                #endif
                 .task(id: campaignRefreshToken) {
                     await refreshAvailableGames()
                 }

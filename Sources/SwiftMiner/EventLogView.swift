@@ -172,15 +172,9 @@ struct EventLogView: View {
                 .font(.system(size: 13))
 
             if !searchText.isEmpty {
-                Button {
+                CompactIconButton(title: "Clear search", systemImage: "xmark.circle.fill", style: .tertiary) {
                     searchText = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.tertiary)
                 }
-                .buttonStyle(.plain)
-                .help("Clear search")
             }
         }
         .frame(maxWidth: 320)

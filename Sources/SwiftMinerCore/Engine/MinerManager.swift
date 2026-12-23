@@ -44,6 +44,8 @@ public final class MinerManager {
         public var currentCampaignId: String?
         public var streamOverrideLogin: String?
         public var allCampaigns: [Campaign] = []
+        /// Campaigns in `allCampaigns` whose game link Twitch hasn't reported to this sign-in.
+        public var unreportedLinkCampaignIDs: Set<String> = []
         /// Latest account-specific eligible-channel checks, keyed by normalized game name.
         /// The engine checks games as it reaches them during campaign selection; absence means
         /// "not checked yet", not "no channels live".
@@ -83,6 +85,12 @@ public final class MinerManager {
         public var debugAttention: DebugAttention?
 #endif
         
+        /// Whether Twitch has said this campaign's game isn't linked. Every link reminder asks
+        /// this instead of `isAccountConnected`, where `false` can also mean "not reported".
+        public func needsAccountLink(_ campaign: Campaign) -> Bool {
+            !campaign.isAccountConnected && !unreportedLinkCampaignIDs.contains(campaign.id)
+        }
+
         /// Resolved "Primary State" for the user-facing activity UI (Phase 4).
         @MainActor
         public var primaryState: PrimaryState {
@@ -867,6 +875,7 @@ public final class MinerManager {
             await seedCampaignsFromDiskCache(
                 minerId: minerId,
                 accountId: account.id,
+                apiClient: apiClient,
                 inventoryService: inventoryService
             )
             await restoreClaimCountFromLedger(minerId: minerId, accountId: account.id)
@@ -957,6 +966,7 @@ public final class MinerManager {
     private func seedCampaignsFromDiskCache(
         minerId: String,
         accountId: String,
+        apiClient: TwitchAPIClient,
         inventoryService: InventoryService
     ) async {
         // Reads the inventory disk cache when nothing is in memory, so claimed
@@ -980,12 +990,14 @@ public final class MinerManager {
         }.value
 
         guard !seeded.isEmpty else { return }
+        let unreportedLinks = await apiClient.campaignIDsWithUnreportedLink(in: seeded)
 
         // The first live fetch may have landed while the decode was running.
         guard let idx = miners.firstIndex(where: { $0.id == minerId }),
               miners[idx].allCampaigns.isEmpty else { return }
 
         miners[idx].allCampaigns = seeded
+        miners[idx].unreportedLinkCampaignIDs = unreportedLinks
         miners[idx].campaignsAreProvisional = true
 
         // The drop-state ledger is derived from exactly this data and has no disk

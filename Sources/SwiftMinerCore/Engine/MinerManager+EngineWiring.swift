@@ -146,6 +146,7 @@ extension MinerManager {
                 // Get all campaigns and current ID from engine
                 let all = await engine.allCampaigns
                 let currentId = await engine.currentCampaignId
+                let unreportedLinks = await engine.getAPIClient().campaignIDsWithUnreportedLink(in: all)
                 guard self.isCurrentEngine(engine, for: minerId) else { return }
 
                 self.reportNewCampaigns(in: all, minerId: minerId)
@@ -158,15 +159,15 @@ extension MinerManager {
 
                 // Update current campaign info
                 if let currentId, let current = all.first(where: { $0.id == currentId }) {
-                    self.updateMinerStatus(minerId: minerId, currentCampaign: current.name, currentCampaignId: .some(currentId), allCampaigns: all)
+                    self.updateMinerStatus(minerId: minerId, currentCampaign: current.name, currentCampaignId: .some(currentId), allCampaigns: all, unreportedLinks: unreportedLinks)
                 } else if let override = self.getMiner(id: minerId)?.streamOverrideLogin {
                     // Override watching a streamer with no mineable drop — surface the streamer,
                     // not an unrelated campaign name.
-                    self.updateMinerStatus(minerId: minerId, currentCampaign: "Watching @\(override)", currentCampaignId: .some(currentId), allCampaigns: all)
+                    self.updateMinerStatus(minerId: minerId, currentCampaign: "Watching @\(override)", currentCampaignId: .some(currentId), allCampaigns: all, unreportedLinks: unreportedLinks)
                 } else if let first = campaigns.first {
-                    self.updateMinerStatus(minerId: minerId, currentCampaign: first.name, currentCampaignId: .some(currentId), allCampaigns: all)
+                    self.updateMinerStatus(minerId: minerId, currentCampaign: first.name, currentCampaignId: .some(currentId), allCampaigns: all, unreportedLinks: unreportedLinks)
                 } else {
-                    self.updateMinerStatus(minerId: minerId, currentCampaignId: .some(currentId), allCampaigns: all)
+                    self.updateMinerStatus(minerId: minerId, currentCampaignId: .some(currentId), allCampaigns: all, unreportedLinks: unreportedLinks)
                 }
 
                 if currentId != nil {
@@ -571,6 +572,7 @@ extension MinerManager {
         currentCampaign: String? = nil,
         currentCampaignId: String?? = .none, // .none = don't touch; .some(x) = always set (x may be nil)
         allCampaigns: [Campaign]? = nil,
+        unreportedLinks: Set<String>? = nil,
         isRunning: Bool? = nil,
         priorityGames: [String]? = nil,
         needsAuth: Bool? = nil,
@@ -605,6 +607,7 @@ extension MinerManager {
             miner.allCampaigns = campaigns
             miner.campaignsAreProvisional = false
         }
+        if let unreportedLinks { miner.unreportedLinkCampaignIDs = unreportedLinks }
         if let running = isRunning { miner.isRunning = running }
         if let needsAuth = needsAuth { miner.needsAuth = needsAuth }
         if let priorityGames = priorityGames { miner.priorityGames = priorityGames }
@@ -616,6 +619,7 @@ extension MinerManager {
             || miner.currentCampaign != previous.currentCampaign
             || miner.currentCampaignId != previous.currentCampaignId
             || miner.allCampaigns != previous.allCampaigns
+            || miner.unreportedLinkCampaignIDs != previous.unreportedLinkCampaignIDs
             || miner.campaignsAreProvisional != previous.campaignsAreProvisional
             || miner.isRunning != previous.isRunning
             || miner.needsAuth != previous.needsAuth

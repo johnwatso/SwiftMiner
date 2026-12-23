@@ -11,11 +11,22 @@ final class SwiftBotIntegrationSettingsTests: XCTestCase {
         XCTAssertFalse(status.needsPairing)
     }
 
-    func testPairingShortcutIsAvailableUntilConnected() {
-        for state in [SwiftBotConnectionState.unpaired, .notConfigured, .disconnected] {
-            XCTAssertTrue(SwiftBotIntegrationStatus(enabled: true, connection: state).needsPairing)
+    func testPairingShortcutIsOfferedOnlyWhenPairingIsNeeded() {
+        for state in [SwiftBotConnectionState.unpaired, .notConfigured] {
+            let status = SwiftBotIntegrationStatus(enabled: true, connection: state)
+            XCTAssertTrue(status.needsPairing)
+            XCTAssertFalse(status.isOffline)
         }
         XCTAssertFalse(SwiftBotIntegrationStatus(enabled: true, connection: .connected).needsPairing)
+    }
+
+    /// SwiftBot not answering says nothing about pairing, so it must not ask to pair again.
+    func testOfflineSwiftBotAsksToReconnectInsteadOfPairing() {
+        let status = SwiftBotIntegrationStatus(enabled: true, connection: .disconnected)
+        XCTAssertEqual(status.title, "Offline")
+        XCTAssertTrue(status.isOffline)
+        XCTAssertFalse(status.needsPairing)
+        XCTAssertFalse(SwiftBotIntegrationStatus(enabled: false, connection: .disconnected).isOffline)
     }
 
     func testCompanionIconIsBundledForBothAppearances() throws {

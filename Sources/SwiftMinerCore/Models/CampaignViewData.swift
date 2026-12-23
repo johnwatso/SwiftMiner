@@ -220,6 +220,9 @@ public struct AccountState: Codable, Sendable, Equatable, Identifiable {
     public let miningStatus: AccountMiningStatus
     public let claimedDropCount: Int
     public let progressFraction: Double?
+    /// Twitch hasn't said whether this miner's game account is linked. See
+    /// `CampaignDataService.campaignIDsWithUnreportedLink`.
+    public let isLinkUnreported: Bool
 
     private enum CodingKeys: String, CodingKey {
         case accountId
@@ -228,6 +231,7 @@ public struct AccountState: Codable, Sendable, Equatable, Identifiable {
         case miningStatus
         case claimedDropCount
         case progressFraction
+        case isLinkUnreported
     }
     
     public init(
@@ -236,7 +240,8 @@ public struct AccountState: Codable, Sendable, Equatable, Identifiable {
         initials: String,
         miningStatus: AccountMiningStatus,
         claimedDropCount: Int = 0,
-        progressFraction: Double? = nil
+        progressFraction: Double? = nil,
+        isLinkUnreported: Bool = false
     ) {
         self.accountId = accountId
         self.username = username
@@ -244,6 +249,7 @@ public struct AccountState: Codable, Sendable, Equatable, Identifiable {
         self.miningStatus = miningStatus
         self.claimedDropCount = claimedDropCount
         self.progressFraction = progressFraction
+        self.isLinkUnreported = isLinkUnreported
     }
 
     public init(from decoder: Decoder) throws {
@@ -254,6 +260,7 @@ public struct AccountState: Codable, Sendable, Equatable, Identifiable {
         miningStatus = try container.decode(AccountMiningStatus.self, forKey: .miningStatus)
         claimedDropCount = try container.decodeIfPresent(Int.self, forKey: .claimedDropCount) ?? 0
         progressFraction = try container.decodeIfPresent(Double.self, forKey: .progressFraction)
+        isLinkUnreported = try container.decodeIfPresent(Bool.self, forKey: .isLinkUnreported) ?? false
     }
 }
 

@@ -56,8 +56,9 @@ struct WebDashboardSettingsView: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Enable Web Dashboard", isOn: $settings.webDashboardEnabled)
-                SettingsSecondaryText("A browser dashboard for managing miners. Reach it locally with a username and password (below), or set up internet access so users can sign in to manage their own miner. Changes take effect after restarting SwiftMiner.")
+                Toggle(isOn: $settings.webDashboardEnabled) {
+                    SettingsLabel("Enable web dashboard", detail: "A browser dashboard for managing miners. Reach it locally with a username and password (below), or set up internet access so users can sign in to manage their own miner. Changes take effect after restarting SwiftMiner.")
+                }
             } header: {
                 Text("Web Dashboard")
             }
@@ -69,13 +70,13 @@ struct WebDashboardSettingsView: View {
 
             #if DEBUG
             // Served by the same local server whether or not the dashboard is on.
-            ruruMonitoringSection
+            // Release has no such section, so published captures must not show it.
+            if !MarketingScreenshotFixture.isEnabled {
+                ruruMonitoringSection
+            }
             #endif
         }
         .formStyle(.grouped)
-        .padding(.horizontal, 24)
-        .padding(.bottom, 20)
-        .padding(.top, 10)
         .sheet(isPresented: $showingTwitchOAuthSetup) {
             twitchOAuthSetupSheet
         }
@@ -90,6 +91,13 @@ struct WebDashboardSettingsView: View {
             await navigation.checkSwiftBotConnection()
             await loadSwiftBotTunnelInfo()
         }
+    }
+
+    private var displayedLocalUsername: String {
+        #if DEBUG
+        if MarketingScreenshotFixture.isEnabled { return MarketingScreenshotFixture.usernames[0] }
+        #endif
+        return settings.webDashboardLocalUsername
     }
 
     // MARK: - Ruru Monitoring
@@ -110,13 +118,14 @@ struct WebDashboardSettingsView: View {
                 }
             }
 
-            SettingsSecondaryText(settings.ruruStatusExposure == .everywhere
+        } header: {
+            Text("Ruru Monitoring")
+        } footer: {
+            Text(settings.ruruStatusExposure == .everywhere
                 ? "Anyone who can reach SwiftMiner, including through your public dashboard address, can read its version, uptime and account counts at /.well-known/ruru. No account names or games are included."
                 : settings.ruruStatusExposure == .localNetwork
                     ? "Ruru monitors on your network can read SwiftMiner's version, miner health and account counts at /.well-known/ruru. Requests through the Cloudflare tunnel are refused. No account names or games are included."
                     : "Lets a Ruru monitor show SwiftMiner's version, miner health and account counts from /.well-known/ruru. Off by default; while off, the address answers as if it did not exist.")
-        } header: {
-            Text("Ruru Monitoring")
         }
     }
     #endif
@@ -144,35 +153,29 @@ struct WebDashboardSettingsView: View {
                 }
             }
 
-            Toggle("Allow local sign-in", isOn: $settings.webDashboardLocalEnabled)
+            Toggle(isOn: $settings.webDashboardLocalEnabled) {
+                SettingsLabel("Allow local sign-in", detail: "Sign in from this Mac or your local network with a username and password. They are never accepted on your public dashboard, so they stay off the internet. The host view shows all miners.")
+            }
 
             if settings.webDashboardLocalEnabled {
                 if settings.webDashboardLocalConfigured {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Label("Local sign-in ready", systemImage: "checkmark.circle.fill")
-                                .font(.caption)
-                                .foregroundStyle(.green)
-                            Text("Sign in as \(settings.webDashboardLocalUsername)")
+                            SettingsStatusLabel("Local sign-in ready", systemImage: "checkmark.circle.fill", tint: .green)
+                            Text("Sign in as \(displayedLocalUsername)")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Button {
+                        Button("Open Webpage") {
                             openWebpage(localTarget)
-                        } label: {
-                            Label("Open Webpage", systemImage: "safari")
                         }
-                        .buttonStyle(.borderless)
                         .controlSize(.small)
                         .help("Open local dashboard")
                         .accessibilityLabel("Open local dashboard")
-                        Button {
+                        Button("Change Credentials\u{2026}") {
                             openLocalSetup()
-                        } label: {
-                            Label("Change Credentials", systemImage: "key.fill")
                         }
-                        .buttonStyle(.borderless)
                         .controlSize(.small)
                         .help("Change the local dashboard username or password")
                         .accessibilityLabel("Change local dashboard credentials")
@@ -181,14 +184,11 @@ struct WebDashboardSettingsView: View {
                     Button {
                         openLocalSetup()
                     } label: {
-                        Label("Set Username and Password", systemImage: "person.badge.key.fill")
+                        Label("Set Username and Password\u{2026}", systemImage: "person.badge.key.fill")
                     }
-                    Label("Local sign-in is not configured yet.", systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption)
-                        .foregroundStyle(.orange)
+                    SettingsStatusLabel("Local sign-in is not configured yet.", systemImage: "exclamationmark.triangle.fill", tint: .orange)
                 }
             }
-            SettingsSecondaryText("These credentials sign you in from this Mac or your local network. They are never accepted on your public dashboard, so they stay off the internet. The host view shows all miners.")
         } header: {
             Text("Local Access")
         }
@@ -324,16 +324,15 @@ struct WebDashboardSettingsView: View {
             if let origin = webDashboardOrigin {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Label(
+                        SettingsStatusLabel(
                             swiftBotIsConnected || !settings.swiftBotEnabled
                                 ? "Internet access configured"
                                 : "Internet access configured, but \(swiftBotUnavailableReason)",
                             systemImage: swiftBotIsConnected || !settings.swiftBotEnabled
                                 ? "checkmark.circle.fill"
-                                : "exclamationmark.triangle.fill"
+                                : "exclamationmark.triangle.fill",
+                            tint: swiftBotIsConnected || !settings.swiftBotEnabled ? .green : .orange
                         )
-                            .font(.caption)
-                            .foregroundStyle(swiftBotIsConnected || !settings.swiftBotEnabled ? .green : .orange)
                         // At-a-glance: just the domain in the UI font. The full
                         // copy-exact URL (mono) lives in the setup sheet.
                         Text(Settings.normalizedWebDashboardURL(from: settings.webDashboardBaseURL)?.host ?? origin)
@@ -343,23 +342,17 @@ struct WebDashboardSettingsView: View {
                             .truncationMode(.middle)
                     }
                     Spacer()
-                    Button {
+                    Button("Open Webpage") {
                         openWebpage(origin)
-                    } label: {
-                        Label("Open Webpage", systemImage: "safari")
                     }
-                        .buttonStyle(.borderless)
                         .controlSize(.small)
                         .help("Open web dashboard")
                         .accessibilityLabel("Open web dashboard")
                         .disabled(settings.swiftBotEnabled && !swiftBotIsConnected)
-                    Button {
+                    Button("Change\u{2026}") {
                         showingInternetSetup = true
-                    } label: {
-                        Image(systemName: "arrow.triangle.2.circlepath")
-                            .font(.system(size: 12, weight: .medium))
                     }
-                    .buttonStyle(.borderless)
+                    .controlSize(.small)
                     .help("Change internet access settings")
                     .accessibilityLabel("Change internet access settings")
                 }
@@ -367,36 +360,32 @@ struct WebDashboardSettingsView: View {
                 Button {
                     showingInternetSetup = true
                 } label: {
-                    Label("Set Up Internet Access", systemImage: "globe")
+                    Label("Set Up Internet Access\u{2026}", systemImage: "globe")
                 }
-                Label("Internet access is not configured yet.", systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
+                SettingsStatusLabel("Internet access is not configured yet.", systemImage: "exclamationmark.triangle.fill", tint: .orange)
             }
-            SettingsSecondaryText("Use SwiftBot's existing Cloudflare tunnel or configure your own tunnel for the dashboard's public address. SwiftMiner doesn't run its own tunnel.")
         } header: {
             Text("Internet Access")
+        } footer: {
+            Text("Use SwiftBot's existing Cloudflare tunnel or configure your own tunnel for the dashboard's public address. SwiftMiner doesn't run its own tunnel.")
         }
         .task { await loadSwiftBotTunnelInfo() }
         .onChange(of: settings.webDashboardSubdomain) { _, _ in syncComposedBaseURL() }
 
         Section {
-            Toggle("Allow Twitch OAuth sign-in", isOn: $settings.webDashboardTwitchOAuthEnabled)
+            Toggle(isOn: $settings.webDashboardTwitchOAuthEnabled) {
+                SettingsLabel("Allow Twitch OAuth sign-in", detail: "Lets users sign in with Twitch to reach their own miner over the web. You need an application registered at dev.twitch.tv/console with your dashboard's redirect URL.")
+            }
 
             if settings.webDashboardTwitchOAuthEnabled {
                 if settings.webDashboardTwitchConfigured {
                     HStack {
-                        Label("Twitch sign-in configured", systemImage: "checkmark.circle.fill")
-                            .font(.caption)
-                            .foregroundStyle(.green)
+                        SettingsStatusLabel("Twitch sign-in configured", systemImage: "checkmark.circle.fill", tint: .green)
                         Spacer()
-                        Button {
+                        Button("Change\u{2026}") {
                             openTwitchOAuthSetup()
-                        } label: {
-                            Image(systemName: "arrow.triangle.2.circlepath")
-                                .font(.system(size: 12, weight: .medium))
                         }
-                        .buttonStyle(.borderless)
+                        .controlSize(.small)
                         .help("Replace Twitch OAuth details")
                         .accessibilityLabel("Replace Twitch OAuth details")
                     }
@@ -404,18 +393,21 @@ struct WebDashboardSettingsView: View {
                     Button {
                         openTwitchOAuthSetup()
                     } label: {
-                        Label("Set Up Twitch OAuth", systemImage: "key.fill")
+                        Label("Set Up Twitch OAuth\u{2026}", systemImage: "key.fill")
                     }
-                    Label("Twitch sign-in is not configured yet.", systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption)
-                        .foregroundStyle(.orange)
+                    SettingsStatusLabel("Twitch sign-in is not configured yet.", systemImage: "exclamationmark.triangle.fill", tint: .orange)
+                }
+
+                if let redirect = webRedirectURL {
+                    copyableValueRow(label: "Redirect URL", value: redirect)
+                } else {
+                    SettingsSecondaryText("Set up internet access to get your redirect URL.")
                 }
             } else {
                 Label("Twitch OAuth is off. Saved details will be kept.", systemImage: "pause.circle.fill")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            SettingsSecondaryText("From your Twitch application (dev.twitch.tv/console → register an app with the redirect URL below). Enables “Sign in with Twitch”, letting users reach their own miner over the web.")
         } header: {
             HStack(spacing: 6) {
                 TwitchLogo()
@@ -426,28 +418,23 @@ struct WebDashboardSettingsView: View {
         }
 
         Section {
-            Toggle("Allow Discord OAuth sign-in", isOn: $settings.webDashboardDiscordOAuthEnabled)
+            Toggle(isOn: $settings.webDashboardDiscordOAuthEnabled) {
+                SettingsLabel("Allow Discord OAuth sign-in", detail: "Discord OAuth is completed by your paired SwiftBot, which verifies server membership before returning to the dashboard. No Discord application credentials are stored in SwiftMiner.")
+            }
 
             if settings.webDashboardDiscordOAuthEnabled {
                 if settings.webDashboardDiscordOAuthConfigured, swiftBotIsConnected {
-                    Label("Discord sign-in is available through SwiftBot", systemImage: "checkmark.circle.fill")
-                        .font(.caption)
-                        .foregroundStyle(.green)
+                    SettingsStatusLabel("Discord sign-in is available through SwiftBot", systemImage: "checkmark.circle.fill", tint: .green)
                 } else if settings.webDashboardDiscordOAuthConfigured {
-                    Label("Discord sign-in is unavailable — \(swiftBotUnavailableReason).", systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption)
-                        .foregroundStyle(.orange)
+                    SettingsStatusLabel("Discord sign-in is unavailable — \(swiftBotUnavailableReason).", systemImage: "exclamationmark.triangle.fill", tint: .orange)
                 } else {
-                    Label("Pair SwiftBot and finish Internet Access setup to use Discord sign-in.", systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption)
-                        .foregroundStyle(.orange)
+                    SettingsStatusLabel("Pair SwiftBot and finish Internet Access setup to use Discord sign-in.", systemImage: "exclamationmark.triangle.fill", tint: .orange)
                 }
             } else {
                 Label("Discord OAuth is off.", systemImage: "pause.circle.fill")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            SettingsSecondaryText("Discord OAuth is completed by your paired SwiftBot, which verifies server membership before returning to the dashboard. No Discord application credentials are stored in SwiftMiner.")
         } header: {
             HStack(spacing: 6) {
                 DiscordLogo()
@@ -492,9 +479,7 @@ struct WebDashboardSettingsView: View {
                     }
 
                     if !info.internetAccessEnabled {
-                        Label("SwiftBot's Internet Access isn't set up yet — finish that in SwiftBot first.", systemImage: "exclamationmark.triangle.fill")
-                            .font(.caption)
-                            .foregroundStyle(.orange)
+                        SettingsStatusLabel("SwiftBot's Internet Access isn't set up yet — finish that in SwiftBot first.", systemImage: "exclamationmark.triangle.fill", tint: .orange)
                     }
                 } else {
                     HStack(spacing: 8) {
@@ -504,9 +489,7 @@ struct WebDashboardSettingsView: View {
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         } else {
-                            Label("Couldn't get the domain from SwiftBot (is it running and up to date?).", systemImage: "exclamationmark.triangle.fill")
-                                .font(.caption)
-                                .foregroundStyle(.orange)
+                            SettingsStatusLabel("Couldn't get the domain from SwiftBot (is it running and up to date?).", systemImage: "exclamationmark.triangle.fill", tint: .orange)
                             Button("Retry") { Task { await loadSwiftBotTunnelInfo() } }
                                 .controlSize(.small)
                         }
@@ -528,9 +511,11 @@ struct WebDashboardSettingsView: View {
                 }
                 .disabled(isRegisteringTunnel || webDashboardOrigin == nil)
                 if let tunnelRegistrationMessage {
-                    Label(tunnelRegistrationMessage, systemImage: tunnelRegistrationSucceeded ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                        .font(.caption)
-                        .foregroundStyle(tunnelRegistrationSucceeded ? .green : .orange)
+                    SettingsStatusLabel(
+                        tunnelRegistrationMessage,
+                        systemImage: tunnelRegistrationSucceeded ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
+                        tint: tunnelRegistrationSucceeded ? .green : .orange
+                    )
                 }
             } else {
                 TextField("Public URL", text: $settings.webDashboardBaseURL, prompt: Text("https://swiftminer.example.com"))
@@ -721,15 +706,10 @@ struct WebDashboardSettingsView: View {
                     .truncationMode(.middle)
             }
             Spacer(minLength: 8)
-            Button {
+            CompactIconButton(title: "Copy \(label)", systemImage: "doc.on.doc", font: .system(size: 12), style: .tint) {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(value, forType: .string)
-            } label: {
-                Image(systemName: "doc.on.doc")
-                    .font(.system(size: 11))
             }
-            .buttonStyle(.borderless)
-            .help("Copy")
         }
     }
 }
@@ -825,10 +805,15 @@ struct SwiftBotIntegrationStatus {
     let title: String
     let symbol: String
     let color: Color
+    /// SwiftBot answered, or was never set up, and has yet to be paired.
     let needsPairing: Bool
+    /// SwiftBot didn't answer. That says nothing about pairing, so it asks for SwiftBot to
+    /// be opened; if it turns out to be unpaired, `needsPairing` follows.
+    let isOffline: Bool
 
     init(enabled: Bool, connection: SwiftBotConnectionState) {
-        needsPairing = enabled && connection != .connected
+        needsPairing = enabled && (connection == .unpaired || connection == .notConfigured)
+        isOffline = enabled && connection == .disconnected
         guard enabled else {
             (title, symbol, color) = ("Off", "minus.circle", .secondary)
             return
@@ -839,7 +824,7 @@ struct SwiftBotIntegrationStatus {
         case .notConfigured:
             (title, symbol, color) = ("Set Up", "plus.circle", .accentColor)
         case .disconnected:
-            (title, symbol, color) = ("Not Connected", "exclamationmark.triangle.fill", .orange)
+            (title, symbol, color) = ("Offline", "exclamationmark.triangle.fill", .orange)
         case .unpaired:
             (title, symbol, color) = ("Pairing Required", "link", .accentColor)
         }
@@ -852,6 +837,7 @@ struct IntegrationsSettingsView: View {
     @State private var showingSwiftBotSettings = false
     @State private var isHovering = false
     @State private var isTestingConnection = false
+    @State private var isReconnecting = false
     @State private var testedConnection: SwiftBotConnectionState?
     @State private var pairingActionStatus: PairingActionStatus?
     @State private var debugTargetSelection: String?
@@ -869,6 +855,8 @@ struct IntegrationsSettingsView: View {
                 // Keep the action visible when SwiftBot opens this tab via swiftminer://pair.
                 if status.needsPairing {
                     pairingRow
+                } else if status.isOffline {
+                    offlineRow
                 }
             } header: {
                 Text("Companion Apps")
@@ -888,14 +876,14 @@ struct IntegrationsSettingsView: View {
                 }
 
 #if DEBUG
-                dmDebugSection
+                // Release has no such section, so published captures must not show it.
+                if !MarketingScreenshotFixture.isEnabled {
+                    dmDebugSection
+                }
 #endif
             }
         }
         .formStyle(.grouped)
-        .padding(.horizontal, 24)
-        .padding(.bottom, 20)
-        .padding(.top, 10)
         .sheet(isPresented: $showingSwiftBotSettings) {
             swiftBotSettings
         }
@@ -949,7 +937,7 @@ struct IntegrationsSettingsView: View {
                 .accessibilityHidden(true)
             Text(status.title)
                 .font(.callout)
-                .foregroundStyle(status.needsPairing ? .primary : .secondary)
+                .foregroundStyle(status.needsPairing || status.isOffline ? .primary : .secondary)
         }
         .fixedSize()
     }
@@ -973,7 +961,7 @@ struct IntegrationsSettingsView: View {
             Divider()
             Form {
                 Section {
-                    Toggle("Enable Discord Integration", isOn: $settings.swiftBotEnabled)
+                    Toggle("Enable Discord integration", isOn: $settings.swiftBotEnabled)
                     if settings.swiftBotEnabled {
                         HStack {
                             statusLabel
@@ -994,6 +982,8 @@ struct IntegrationsSettingsView: View {
                         }
                         if status.needsPairing {
                             pairingRow
+                        } else if status.isOffline {
+                            offlineRow
                         }
                     }
                 } footer: {
@@ -1016,6 +1006,51 @@ struct IntegrationsSettingsView: View {
             .padding(.vertical, 14)
         }
         .frame(width: 540, height: settings.swiftBotEnabled ? 360 : 240)
+    }
+
+    private var offlineRow: some View {
+        HStack(spacing: 12) {
+            Text(swiftBotAppURL == nil
+                 ? "SwiftBot isn't responding. Open it on this Mac, then check again."
+                 : "SwiftBot isn't responding. Open it on this Mac to reconnect.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            if isReconnecting {
+                ProgressView()
+                    .controlSize(.small)
+                    .accessibilityLabel("Connecting to SwiftBot")
+            }
+            Button(swiftBotAppURL == nil ? "Check Again" : "Open SwiftBot") {
+                Task { await reconnectToSwiftBot() }
+            }
+            .disabled(isReconnecting)
+            .fixedSize()
+        }
+    }
+
+    /// Where SwiftBot is installed, found through the link type pairing already uses.
+    private var swiftBotAppURL: URL? {
+        URL(string: "swiftbot://").flatMap { NSWorkspace.shared.urlForApplication(toOpen: $0) }
+    }
+
+    /// Opens SwiftBot if it is installed, then checks until it answers or 15 seconds pass.
+    private func reconnectToSwiftBot() async {
+        isReconnecting = true
+        defer { isReconnecting = false }
+
+        guard let appURL = swiftBotAppURL else {
+            await navigation.checkSwiftBotConnection()
+            return
+        }
+
+        _ = try? await NSWorkspace.shared.openApplication(at: appURL, configuration: .init())
+        for _ in 0..<15 {
+            await navigation.checkSwiftBotConnection()
+            guard navigation.swiftBotState == .disconnected else { return }
+            try? await Task.sleep(for: .seconds(1))
+        }
     }
 
     private var pairingRow: some View {
@@ -1191,12 +1226,13 @@ struct IntegrationsSettingsView: View {
 
     private var notificationPresetSection: some View {
         Section {
-            Picker("Discord notifications", selection: dmNotificationPresetBinding) {
+            Picker(selection: dmNotificationPresetBinding) {
                 ForEach(DMNotificationPreset.allCases) { preset in
                     Text(preset.label).tag(preset)
                 }
+            } label: {
+                SettingsLabel("Discord notifications", detail: dmNotificationPreset.detail)
             }
-            SettingsSecondaryText(dmNotificationPreset.detail)
         } header: {
             Text("Notifications")
         } footer: {
@@ -1377,7 +1413,7 @@ struct IntegrationsSettingsView: View {
             Spacer(minLength: 8)
 
 #if DEBUG
-            if let previewType {
+            if let previewType, !MarketingScreenshotFixture.isEnabled {
                 Button {
                     Task { await sendPreview(type: previewType) }
                 } label: {
@@ -1391,7 +1427,7 @@ struct IntegrationsSettingsView: View {
             }
 #endif
 
-            Toggle("", isOn: isOn)
+            Toggle(title, isOn: isOn)
                 .labelsHidden()
                 .toggleStyle(.switch)
         }

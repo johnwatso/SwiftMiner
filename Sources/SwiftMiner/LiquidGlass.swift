@@ -880,3 +880,31 @@ struct GlassSelectionControl<ID: Hashable, ItemContent: View>: View {
         })?.id
     }
 }
+
+/// A bare symbol button, such as the ✕ that clears a search field, with a click area larger
+/// than its symbol. The negative padding keeps that area from growing the row it sits in.
+struct CompactIconButton<S: ShapeStyle>: View {
+    /// macOS's default control size; its minimum is 20 points.
+    static var hitSize: CGFloat { 28 }
+
+    /// The tooltip and the VoiceOver label.
+    let title: String
+    let systemImage: String
+    var font: Font = .system(size: 12, weight: .semibold)
+    let style: S
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(font)
+                .foregroundStyle(style)
+                .frame(width: Self.hitSize, height: Self.hitSize)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(title)
+        .accessibilityLabel(title)
+        .padding(-7)
+    }
+}

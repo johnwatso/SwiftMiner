@@ -65,7 +65,7 @@ struct AccountSettingsView: View {
                 accountList
             }
         }
-        .contentMargins(24, for: .scrollContent)
+        .contentMargins(20, for: .scrollContent)
         .task(id: navigation.minerManager.miners.map(\.id)) {
             await refreshAvatarPreviews()
         }
@@ -406,7 +406,7 @@ struct AccountSettingsAccountRow: View {
         } label: {
             AccountSourceMark(source: source, isMuted: !isSelected)
                 .frame(width: 14, height: 14)
-                .frame(maxWidth: .infinity, minHeight: 19)
+                .frame(maxWidth: .infinity, minHeight: 24)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -434,7 +434,7 @@ struct AccountSettingsAccountRow: View {
         } label: {
             Image(systemName: "trash")
                 .font(.system(size: 12, weight: .medium))
-                .frame(width: AccountRowMetrics.removeColumn, height: 20)
+                .frame(width: AccountRowMetrics.removeColumn, height: 24)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
@@ -529,45 +529,45 @@ struct MiningSettingsView: View {
             }
 
             Section {
-                Picker("Mining Strategy", selection: $settings.miningStrategy) {
+                Picker(selection: $settings.miningStrategy) {
                     ForEach(MiningStrategy.allCases) { strategy in
                         Text(strategy.displayName).tag(strategy)
                     }
+                } label: {
+                    SettingsLabel("Mining strategy", detail: strategyDetailText)
                 }
-                
-                SettingsSecondaryText(strategyDetailText)
 
-                Toggle("Spread miners across streams", isOn: $settings.avoidDuplicateStreams)
-                SettingsSecondaryText("Avoids putting multiple miners on the same stream when a campaign has more than four verified live channels. Small restricted campaigns can still share streams.")
+                Toggle(isOn: $settings.avoidDuplicateStreams) {
+                    SettingsLabel("Spread miners across streams", detail: "Avoids putting multiple miners on the same stream when a campaign has more than four verified live channels. Small restricted campaigns can still share streams.")
+                }
 
-                Toggle("Mine IRL campaigns", isOn: $settings.mineIRLCampaigns)
+                Toggle(isOn: $settings.mineIRLCampaigns) {
+                    SettingsLabel("Mine IRL campaigns", detail: "Allows Twitch IRL-category campaigns to be treated as special earn-anywhere drops. Turn this off to skip IRL campaigns.")
+                }
                     .onChange(of: settings.mineIRLCampaigns) { _, _ in
                         Task { await refreshMiningPreferences() }
                     }
-                SettingsSecondaryText("Allows Twitch IRL-category campaigns to be treated as special earn-anywhere drops. Turn this off to skip IRL campaigns.")
 
-                Toggle("Mine badge and emote campaigns", isOn: $settings.enableBadgesEmotes)
+                Toggle(isOn: $settings.enableBadgesEmotes) {
+                    SettingsLabel("Mine badge and emote campaigns", detail: "Include campaigns that only offer Twitch badges or emotes. This applies to all miners.")
+                }
                     .onChange(of: settings.enableBadgesEmotes) { _, _ in
                         Task { await refreshMiningPreferences() }
                     }
-                SettingsSecondaryText("Include campaigns that only offer Twitch badges or emotes. This applies to all miners.")
 
-                Toggle("Prioritise followed streamers", isOn: $settings.prioritiseFollowedStreamers)
+                Toggle(isOn: $settings.prioritiseFollowedStreamers) {
+                    SettingsLabel("Prioritise followed streamers", detail: "When a followed streamer is live and verified for a matching campaign, SwiftMiner chooses it before falling back to normal stream ranking. Accounts connected before follow access was requested may need to reconnect.")
+                }
                     .onChange(of: settings.prioritiseFollowedStreamers) { _, newValue in
                         Task { await navigation.minerManager.updateFollowedStreamerPriority(enabled: newValue) }
                     }
-                SettingsSecondaryText("When a followed streamer is live and verified for a matching campaign, SwiftMiner chooses it before falling back to normal stream ranking. Accounts connected before follow access was requested may need to reconnect.")
             } header: {
                 Text("Strategy")
             }
 
             Section {
-                SettingsSecondaryText("Control which games SwiftMiner prioritises or avoids.")
-
                 if !hasAccounts {
-                    Label("Connect a Twitch account before adding games — game search has nothing to search without one.", systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption)
-                        .foregroundStyle(.orange)
+                    SettingsStatusLabel("Connect a Twitch account before adding games — game search has nothing to search without one.", systemImage: "exclamationmark.triangle.fill", tint: .orange)
                 }
 
                 gameRuleSummary
@@ -588,23 +588,23 @@ struct MiningSettingsView: View {
                 .buttonStyle(.plain)
             } header: {
                 Text("Game Priority")
+            } footer: {
+                Text("Control which games SwiftMiner prioritises or avoids.")
             }
 
             Section {
-                LabeledContent("Version") {
+                LabeledContent {
                     Text(MinerEngineVersion.current)
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
+                } label: {
+                    SettingsLabel("Version", detail: "Updated \(MinerEngineVersion.updated). This only changes when the way SwiftMiner mines changes, so it can stay the same between app updates.")
                 }
-                SettingsSecondaryText("Updated \(MinerEngineVersion.updated). The engine version moves only when the mining logic itself changes, so it lags the app version.")
             } header: {
                 Text("Mining Engine")
             }
         }
         .formStyle(.grouped)
-        .padding(.horizontal, 24)
-        .padding(.bottom, 20)
-        .padding(.top, 10)
         .sheet(isPresented: $isShowingGameRules) {
             GamePreferenceManagementView(
                 settings: settings,

@@ -168,9 +168,6 @@ struct AdvancedSettingsView: View {
             diagnosticsSection
         }
         .formStyle(.grouped)
-        .padding(.horizontal, 24)
-        .padding(.bottom, 20)
-        .padding(.top, 10)
         .alert("Custom Twitch Client ID", isPresented: $showClientIdAlert) {
             TextField("Client ID", text: $tempClientId)
             Button("Save") {
@@ -186,7 +183,7 @@ struct AdvancedSettingsView: View {
 
     private var apiConfigurationSection: some View {
         Section {
-            LabeledContent("Twitch Client ID") {
+            LabeledContent {
                 if settings.twitchClientId.isEmpty {
                     Button("Set Custom\u{2026}") {
                         tempClientId = ""
@@ -211,9 +208,9 @@ struct AdvancedSettingsView: View {
                         .buttonStyle(.link)
                     }
                 }
+            } label: {
+                SettingsLabel("Twitch client ID", detail: "By default, SwiftMiner uses a built-in Twitch client. Only change this if you know what you are doing.")
             }
-
-            SettingsSecondaryText("By default, SwiftMiner uses a built-in Twitch client. Only change this if you know what you are doing.")
         } header: {
             Text("API Configuration")
         }
@@ -226,12 +223,7 @@ struct AdvancedSettingsView: View {
                     Text(count.formatted(.number.grouping(.automatic)) + " entries").tag(count)
                 }
             } label: {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Activity Log history")
-                    Text("Stored separately for each activity category")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+                SettingsLabel("Activity Log history", detail: "Stored separately for each activity category")
             }
             .onChange(of: settings.maxLogEntries) { _, newValue in
                 navigation.setActivityLogRetention(newValue)
@@ -241,17 +233,12 @@ struct AdvancedSettingsView: View {
                 Text("Always included")
                     .foregroundStyle(.secondary)
             } label: {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Performance and earnings")
-                    Text("CPU, memory and seven-day earning history")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+                SettingsLabel("Performance and earnings", detail: "CPU, memory and seven-day earning history")
             }
         } header: {
             Text("Diagnostics")
         } footer: {
-            Text("The Activity Log keeps a bounded working set for the app. Diagnostics are also written to one file per day, with seven days included in an export. Automatic measurements are added to exported reports.")
+            Text("The Activity Log keeps up to the number of entries you choose. SwiftMiner also saves a diagnostics file each day. Exported reports include the last seven days, along with automatic measurements.")
         }
     }
 
@@ -557,7 +544,7 @@ struct AdvancedSettingsView: View {
                 }
             }
         } label: {
-            Text("Safari Extension")
+            Text("Safari extension")
         }
     }
 
@@ -625,14 +612,10 @@ struct AdvancedSettingsView: View {
                 }
             }
             .disabled(isApplyingSettingsBackup)
-
-            if let backupMessage {
-                SettingsSecondaryText(backupMessage)
-            } else {
-                SettingsSecondaryText("Exports preferences, game rules, filters, quiet hours and integration endpoints. Account login tokens are never included.")
-            }
         } header: {
             Text("Backup")
+        } footer: {
+            Text(backupMessage ?? "Exports preferences, game rules, filters, quiet hours and integration endpoints. Account login tokens are never included.")
         }
     }
 

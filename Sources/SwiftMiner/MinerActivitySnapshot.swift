@@ -84,6 +84,7 @@ struct MinerActivitySnapshot {
         )
         let next = likelyNextItem(
             from: orderedCandidates,
+            miner: miner,
             priorityGames: activePriorityGames,
             strategy: strategy
         )
@@ -711,6 +712,7 @@ struct MinerActivitySnapshot {
 
     private static func likelyNextItem(
         from orderedCandidates: [Campaign],
+        miner: MinerManager.ManagedMiner,
         priorityGames: [String],
         strategy: MiningStrategy
     ) -> MinerActivityItem? {
@@ -732,7 +734,7 @@ struct MinerActivitySnapshot {
             symbol: "arrow.forward.circle",
             accent: .secondary,
             campaignId: campaign.id,
-            requiresAccountLink: !campaign.isAccountConnected
+            requiresAccountLink: miner.needsAccountLink(campaign)
         )
     }
 
@@ -793,7 +795,7 @@ struct MinerActivitySnapshot {
             guard priorityMatcher.matches(gameId: campaign.game.id, gameName: campaign.game.name) else { return false }
 
             // 3. Must be UNLINKED
-            guard !campaign.isAccountConnected else { return false }
+            guard miner.needsAccountLink(campaign) else { return false }
             guard !isAccountLinkWarningIgnored(
                 gameId: campaign.game.id,
                 gameName: campaign.game.name,

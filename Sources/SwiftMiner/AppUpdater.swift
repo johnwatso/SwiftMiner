@@ -20,15 +20,6 @@ final class AppUpdater: NSObject, ObservableObject {
                 return "Beta"
             }
         }
-
-        var symbolName: String {
-            switch self {
-            case .stable:
-                return "checkmark.seal"
-            case .beta:
-                return "flask.fill"
-            }
-        }
     }
 
     private static let updateChannelDefaultsKey = "SwiftMinerAppUpdateChannel"

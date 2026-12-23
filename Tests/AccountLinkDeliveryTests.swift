@@ -192,6 +192,46 @@ final class AccountLinkDeliveryTests: XCTestCase {
         ))
     }
 
+    // MARK: - Links Twitch hasn't reported
+
+    func testNoReminderAsksToLinkAGameTwitchHasNotReported() {
+        let row = campaign(claimed: false)
+        var miner = makeMiner(campaigns: [row])
+        func status() -> CampaignActivityStatus {
+            row.activityStatus(for: miner)
+        }
+        func snapshot() -> MinerActivitySnapshot {
+            MinerActivitySnapshot.resolve(
+                for: miner, priorityGames: [gameName], excludedGames: [],
+                strategy: .prioritiseSelected, includesBadgeAndEmoteCampaigns: true
+            )
+        }
+
+        XCTAssertEqual(status(), .requiresLink)
+        XCTAssertNotNil(MinerAttention.accountLinkReminderCampaign(for: miner, settings: .shared))
+        XCTAssertEqual(WebNotificationCoordinator.linkWarnings(for: miner, settings: .shared).count, 1)
+        XCTAssertEqual(snapshot().blockedPriority.count, 1)
+        XCTAssertEqual(snapshot().upNext?.requiresAccountLink, true)
+
+        miner.unreportedLinkCampaignIDs = [row.id]
+
+        XCTAssertNotEqual(status(), .requiresLink)
+        XCTAssertNil(MinerAttention.accountLinkReminderCampaign(for: miner, settings: .shared))
+        XCTAssertFalse(MinerAttention.hasPendingAttention(for: miner, settings: .shared))
+        XCTAssertTrue(WebNotificationCoordinator.linkWarnings(for: miner, settings: .shared).isEmpty)
+        XCTAssertTrue(snapshot().blockedPriority.isEmpty)
+        XCTAssertEqual(snapshot().upNext?.campaignId, row.id, "It can still be mined")
+        XCTAssertEqual(snapshot().upNext?.requiresAccountLink, false)
+    }
+
+    func testDeliveryWordingIgnoresCampaignsWithAnUnreportedLink() {
+        var miner = makeMiner(campaigns: [campaign(id: "a", claimed: true), campaign(id: "b", claimed: false)])
+        miner.unreportedLinkCampaignIDs = ["b"]
+        XCTAssertTrue(NavigationModel.linkBlockedCampaignsAreClaimed(miner: miner, gameName: gameName, gameId: gameId))
+        miner.unreportedLinkCampaignIDs = ["a", "b"]
+        XCTAssertFalse(NavigationModel.linkBlockedCampaignsAreClaimed(miner: miner, gameName: gameName, gameId: gameId))
+    }
+
     // MARK: - Grouped Drops card
 
     func testUnfinishedCampaignStateOutranksCompletedUnlinkedStateInGroupedCard() {
@@ -259,7 +299,7 @@ final class AccountLinkDeliveryTests: XCTestCase {
         XCTAssertEqual(DropsMinerSummary(accounts: accounts.reversed(), selectedAccountID: nil).accounts, summary.accounts)
     }
 
-    func testCardCollapsesOnlyForConfirmedClaimsInSelectedAccounts() {
+    func testCompletionNeedsConfirmedClaimsFromSelectedAccounts() {
         let accounts = [cardAccount("a", .claimed), cardAccount("b", .ready, progress: 1)]
         let selected = DropsMinerSummary(accounts: accounts, selectedAccountID: "a")
         XCTAssertTrue(selected.isComplete)
@@ -272,7 +312,7 @@ final class AccountLinkDeliveryTests: XCTestCase {
         XCTAssertEqual(all.completionText, "All 2 completed")
     }
 
-    func testCardNeverCollapsesAClaimThatStillNeedsLinkingOrAuthentication() {
+    func testCompletionExcludesClaimsThatStillNeedLinkingOrAuthentication() {
         for status in [AccountMiningStatus.claimedUnlinked, .blocked, .needsAuth] {
             let summary = DropsMinerSummary(
                 accounts: [cardAccount("done", .claimed), cardAccount("attention", status, progress: 1)],
@@ -290,6 +330,78 @@ final class AccountLinkDeliveryTests: XCTestCase {
         XCTAssertEqual(summary.accounts.first?.accountId, "watching")
         XCTAssertEqual(summary.accounts.count, 8)
         XCTAssertEqual(summary.completionText, "7 of 8 completed")
+    }
+
+    private func campaign(_ account: AccountState, claims: [String: Bool], minutes: Int = 0) -> CampaignViewData {
+        func drop(_ id: String, required: Int, paid: Bool, claimed: Bool, current: Int) -> DropViewData {
+            let states = claims.map { id, claimedFree in
+                DropAccountState(
+                    accountID: id, currentMinutes: current, progress: 0,
+                    isClaimed: !paid && claimedFree, isClaimable: false, isEarnable: false
+                )
+            }
+            return DropViewData(
+                id: id, name: id, description: "", imageURL: nil, rewardType: .badge,
+                requiredMinutes: required, currentMinutes: current, progress: 0,
+                isClaimed: claimed, isClaimable: false, isEarnable: false,
+                isSubscriptionRequired: paid, requiredSubs: paid ? 1 : 0, accountStates: states
+            )
+        }
+        return CampaignViewData(
+            id: "winter", gameName: "ARC Raiders", campaignName: "Winter", artworkURL: nil,
+            progress: 0, isClaimed: false, dropsClaimed: 1, totalDrops: 2, timeRemaining: nil,
+            status: "ACTIVE", startDate: .distantPast, endDate: .distantFuture,
+            drops: [
+                drop("logo", required: 30, paid: false, claimed: claims.values.contains(true), current: 0),
+                drop("duck", required: 0, paid: true, claimed: false, current: minutes)
+            ],
+            accountStates: [account]
+        )
+    }
+
+    func testOnlyAMinerWithItsOwnFreeRewardsClaimedIsLeftWithSubscriptions() {
+        let claims = ["done": true, "behind": false]
+        let done = cardAccount("done", .ready), behind = cardAccount("behind", .ready)
+        XCTAssertTrue(DropsMinerNote.subscriptionOnly(done, in: campaign(done, claims: claims)))
+        // Another miner's claim must not make this one look finished.
+        XCTAssertFalse(DropsMinerNote.subscriptionOnly(behind, in: campaign(behind, claims: claims)))
+        // It's only waiting on badges, which the engine skips while that setting is off.
+        XCTAssertTrue(DropsMinerNote.isBadgeOnly(behind, in: campaign(behind, claims: claims)))
+        XCTAssertFalse(DropsMinerNote.isBadgeOnly(cardAccount("behind", .mining), in: campaign(behind, claims: claims)))
+        let blocked = cardAccount("done", .blocked)
+        XCTAssertFalse(DropsMinerNote.subscriptionOnly(blocked, in: campaign(blocked, claims: claims)))
+    }
+
+    func testMutedMinersStayListedWithoutCountingAgainstCompletion() {
+        let muted = (account: cardAccount("muted", .blocked), note: DropsMinerNote.linkMuted)
+        let paid = (account: cardAccount("paid", .ready), note: DropsMinerNote.subscriptionRequired)
+
+        let open = DropsMinerSummary(accounts: [], noted: [muted, paid], selectedAccountID: nil)
+        XCTAssertEqual(open.accounts.map(\.accountId), ["paid", "muted"])
+        XCTAssertEqual(open.notes, ["muted": .linkMuted, "paid": .subscriptionRequired])
+        XCTAssertFalse(open.isComplete)
+
+        let finished = DropsMinerSummary(accounts: [cardAccount("done", .claimed)], noted: [muted], selectedAccountID: nil)
+        XCTAssertEqual(finished.accounts.map(\.accountId), ["done", "muted"])
+        XCTAssertTrue(finished.isComplete)
+        XCTAssertEqual(finished.completionText, "Completed")
+
+        let mutedOnly = DropsMinerSummary(accounts: [], noted: [muted], selectedAccountID: nil)
+        XCTAssertEqual(mutedOnly.accounts.count, 1)
+        XCTAssertFalse(mutedOnly.isComplete)
+        XCTAssertTrue(DropsMinerSummary(accounts: [], noted: [muted], selectedAccountID: "paid").accounts.isEmpty)
+    }
+
+    func testNotesYieldToAnotherCampaignForTheSameGame() {
+        let paid = (account: cardAccount("a", .ready), note: DropsMinerNote.subscriptionRequired)
+        let muted = (account: cardAccount("a", .blocked), note: DropsMinerNote.linkMuted)
+        let mining = DropsMinerSummary(accounts: [cardAccount("a", .mining)], noted: [paid, muted], selectedAccountID: nil)
+        XCTAssertEqual(mining.accounts.map(\.miningStatus), [.mining])
+        XCTAssertTrue(mining.notes.isEmpty)
+        // An older finished campaign doesn't hide the paid reward, but a mute stays quiet.
+        let claimed = [cardAccount("a", .claimed)]
+        XCTAssertEqual(DropsMinerSummary(accounts: claimed, noted: [paid], selectedAccountID: nil).notes["a"], .subscriptionRequired)
+        XCTAssertTrue(DropsMinerSummary(accounts: claimed, noted: [muted], selectedAccountID: nil).isComplete)
     }
 
     func testRewardTileDurationsUseHoursAndMinutes() {

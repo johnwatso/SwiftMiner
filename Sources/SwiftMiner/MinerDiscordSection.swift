@@ -576,7 +576,7 @@ struct MinerDiscordSection: View {
     }
 
     private var reminderCampaigns: [Campaign] {
-        MinerDiscordReminderGames.campaigns(miner.allCampaigns, priorityGames: navigation.priorityGames(for: miner))
+        MinerDiscordReminderGames.campaigns(miner.allCampaigns.filter(miner.needsAccountLink), priorityGames: navigation.priorityGames(for: miner))
     }
 
     private func sendLinkReminder(for campaign: Campaign) async {
@@ -584,7 +584,7 @@ struct MinerDiscordSection: View {
               reminderCampaigns.contains(where: { $0.id == campaign.id }) else { return }
         let portal = SwiftMinerPortalLink(base: NavigationModel.portalBase())
         let related = miner.allCampaigns.filter {
-            !$0.isAccountConnected && $0.game.id == campaign.game.id
+            miner.needsAccountLink($0) && $0.game.id == campaign.game.id
         }
         let issueKind: SwiftBotIssueKind = related.allSatisfy { !$0.drops.isEmpty && $0.isFullyComplete }
             ? .accountLinkDeliveryPending : .accountLinkRequired

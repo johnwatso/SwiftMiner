@@ -290,7 +290,7 @@ public enum AppPresenceMode: String, CaseIterable, Identifiable {
     public var detail: String {
         switch self {
         case .dockOnly:
-            return "Default macOS app behavior with no menu bar icon."
+            return "Default macOS app behaviour with no menu bar icon."
         case .dockAndMenuBar:
             return "Keep SwiftMiner visible in the Dock and add a menu bar icon."
         case .menuBarWhenClosed:

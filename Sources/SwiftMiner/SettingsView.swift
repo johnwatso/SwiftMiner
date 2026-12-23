@@ -8,7 +8,8 @@ import UniformTypeIdentifiers
 struct SettingsView: View {
     @Bindable private var settings = Settings.shared
     @Environment(NavigationModel.self) private var navigation
-    @State private var selectedTab: SettingsTab = .general
+    /// Stored, so Settings reopens on the last pane used even after a relaunch.
+    @AppStorage("settingsSelectedTab") private var selectedTab: SettingsTab = .general
 
     var body: some View {
         TabView(selection: $selectedTab) {
@@ -140,6 +141,54 @@ struct SettingsSecondaryText: View {
             .font(.caption)
             .foregroundStyle(tint)
             .padding(.vertical, 1)
+    }
+}
+
+/// A setting's name with its explanation underneath, for use as a control's label. Keeping
+/// both in one row stops the explanation reading as a separate setting.
+struct SettingsLabel: View {
+    let title: String
+    let detail: String
+
+    init(_ title: String, detail: String) {
+        self.title = title
+        self.detail = detail
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+            Text(detail)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// A short status line. Only the symbol carries the colour: small orange or green text is
+/// too faint to read on a light background.
+struct SettingsStatusLabel: View {
+    let text: String
+    let systemImage: String
+    let tint: Color
+
+    init(_ text: String, systemImage: String, tint: Color) {
+        self.text = text
+        self.systemImage = systemImage
+        self.tint = tint
+    }
+
+    var body: some View {
+        Label {
+            Text(text)
+                .foregroundStyle(.primary)
+                .fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: systemImage)
+                .foregroundStyle(tint)
+        }
+        .font(.caption)
     }
 }
 

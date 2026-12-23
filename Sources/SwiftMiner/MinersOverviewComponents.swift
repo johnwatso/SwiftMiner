@@ -724,7 +724,7 @@ struct PendingItem: Identifiable, Equatable {
         }
     }
 
-    var actionTitle: String { isMuted ? "Remind me" : "Dismiss" }
+    var actionTitle: String { isMuted ? "Remind me" : "Mute" }
     var actionSystemImage: String { isMuted ? "bell" : "bell.slash" }
 
     var resolutionTitle: String? {
@@ -945,7 +945,7 @@ struct PendingItemRow: View {
                 Button(action: onAction) {
                     ZStack {
                         Label("Remind me", systemImage: "bell").hidden()
-                        Label("Dismiss", systemImage: "bell.slash").hidden()
+                        Label("Mute", systemImage: "bell.slash").hidden()
 
                         Label(item.actionTitle, systemImage: item.actionSystemImage)
                             .labelStyle(.titleAndIcon)
@@ -1311,14 +1311,10 @@ struct LinkNoticeBanner: View {
 
             Spacer(minLength: 12)
 
-            Button(action: onDismiss) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 11, weight: .bold))
-                    .frame(width: 22, height: 22)
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
-            .help("Dismiss")
+            CompactIconButton(
+                title: "Dismiss", systemImage: "xmark", font: .system(size: 11, weight: .bold),
+                style: .secondary, action: onDismiss
+            )
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)

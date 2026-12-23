@@ -624,6 +624,10 @@ final class LaunchContextDelegate: NSObject, NSApplicationDelegate, ObservableOb
             wasLaunchedAtLogin = !isDefault
         }
 
+        #if DEBUG
+        MainActor.assumeIsolated { MarketingScreenshotFixture.applyAppearance() }
+        #endif
+
         previousExitWasUnclean = MainActor.assumeIsolated { CrashSentinel.armAndCheckPreviousExit() }
 
         MainActor.assumeIsolated { Self.configureWindowChrome() }

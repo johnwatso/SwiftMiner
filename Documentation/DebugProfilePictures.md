@@ -28,6 +28,12 @@ variable `SWIFTMINER_MARKETING_SCREENSHOTS=1`. Launch the app with at least one
 account and cached campaigns containing drops; the existing screenshot fixture
 uses that campaign data to populate five sample miners.
 
+Three more variables cover the published set: `SWIFTMINER_MARKETING_MINERS` sets the
+number of sample miners (the landing hero uses 2, everything else 5),
+`SWIFTMINER_MARKETING_APPEARANCE` set to `light` or `dark` changes this app's
+appearance without touching the Mac's, and `SWIFTMINER_MARKETING_SEARCH` fills in
+the Game Rules search when that sheet opens.
+
 The portraits appear wherever the app already draws an account picture: the
 Miners list and the miner detail header, plus the Discord row. Overview miner
 cards do not show one, because Release does not draw one there either.
@@ -51,6 +57,9 @@ the Discord section on regardless of `swiftBotEnabled`. An operator can reach
 each of those, so the captured screen is one a user really can see. Suppressing
 a side effect is fine too — `resendLast()` returns early so a capture session
 never actually sends a DM.
+
+Sections that exist only in Debug builds, such as Ruru Monitoring and the DM
+previews in Settings, are hidden in this mode because Release never has them.
 
 Disable the environment variable to return to the usual account presentation.
 

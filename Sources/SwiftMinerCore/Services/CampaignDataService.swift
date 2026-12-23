@@ -120,6 +120,16 @@ public actor CampaignDataService {
         await currentViewDataSnapshot().all
     }
 
+    /// Campaigns whose account link Twitch hasn't reported to this sign-in.
+    ///
+    /// TV sign-ins only learn link state from inventory, once a campaign has progress. Until
+    /// then a stored `false` means "not reported", so it must not be shown as unlinked.
+    func campaignIDsWithUnreportedLink() async -> Set<String> {
+        guard await !apiClient.canReadDropsDashboard else { return [] }
+        let reported = Set((await inventoryService.currentSnapshot())?.discoveredCampaigns.map(\.id) ?? [])
+        return Set(loadCachedCampaigns().filter { !$0.isAccountConnected }.map(\.id)).subtracting(reported)
+    }
+
     /// Performs an async fetch + merge, then updates the disk cache.
     /// Safe to call at any time; will not block callers of currentCampaigns().
     public func refreshCampaigns() async {

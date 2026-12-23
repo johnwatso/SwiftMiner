@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SwiftMiner 1.48 - Release Notes</title>
+  <meta name="description" content="SwiftMiner 1.48 shows each miner’s status at a glance on Drops cards, adds a setting for badge and emote campaigns, and makes backups, reminders and the web dashboard more reliable.">
+  <link rel="canonical" href="https://swiftminer.app/release-notes/1.48.html">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <style>
+    :root { color-scheme: light dark; }
+    body { margin: 0; padding: 32px 20px 48px; font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #f4f6f8; color: #0f1720; }
+    main { max-width: 760px; margin: 0 auto; padding: 28px; border-radius: 22px; background: rgba(255, 255, 255, .86); box-shadow: 0 20px 60px rgba(15, 23, 32, .10); border: 1px solid rgba(82, 96, 109, .12); }
+    h1 { margin: 0 0 6px; font-size: 30px; line-height: 1.15; }
+    .meta { color: #52606d; font-size: 14px; }
+    .intro { margin: 0 0 24px; color: #384454; }
+    section { margin: 18px 0 0; padding: 18px 18px 14px; border: 1px solid rgba(82, 96, 109, .18); border-radius: 16px; border-left: 5px solid #7b4bd9; background: rgba(255, 255, 255, .42); }
+    h2 { margin: 0 0 4px; color: #7b4bd9; font-size: 18px; }
+    ul { margin: 12px 0 0; padding-left: 22px; }
+    li { margin: 0 0 8px; }
+    @media (prefers-color-scheme: dark) { body { background: #0b1015; color: #edf2f7; } main { background: rgba(15, 23, 32, .88); border-color: rgba(159, 176, 194, .14); } .meta { color: #9fb0c2; } .intro { color: #c8d3df; } section { border-color: rgba(159, 176, 194, .18); background: rgba(255, 255, 255, .04); } }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>SwiftMiner 1.48</h1>
+    <p class="meta">Version 1.48 &middot; Build 2026122411 &middot; Updated 24 December 2026</p>
+    <p class="intro">SwiftMiner 1.48 shows each miner’s status at a glance on Drops cards, adds a setting for badge and emote campaigns, and makes backups, reminders and the web dashboard more reliable.</p>
+
+    <section>
+      <h2>🐝 Bug fixes</h2>
+      <ul>
+        <li>Removing a miner now frees the memory it was using, and late updates from it can no longer affect the miner that replaces it.</li>
+        <li>Quitting from the menu bar gives SwiftMiner time to save watch progress, even when the main window is closed.</li>
+        <li>Campaigns no longer trigger a completion alert before their rewards have loaded.</li>
+        <li>If Twitch leaves watch rewards or approved channels out of an update, SwiftMiner keeps the details it already has instead of losing track of the campaign.</li>
+        <li>If SwiftMiner can’t read a saved account from your Keychain, it reports the storage problem instead of asking you to sign in to Twitch again.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>🎁 Drops and Campaigns</h2>
+      <ul>
+        <li>Each miner’s status now appears as a symbol beside its name, with text only when you need to link a game or reconnect Twitch. Hover over a miner to see its progress.</li>
+        <li>A green linking symbol marks rewards that are claimed but still need a linked game account.</li>
+        <li>Every miner is listed on the card, replacing the completion count and its popover. Miners with muted reminders now stay on the list, shown in grey.</li>
+        <li>Finished campaigns keep their full card, so you can still see each reward and miner.</li>
+        <li>A pink card symbol shows when a miner has claimed everything it can earn by watching and only subscription rewards are left. These miners no longer appear to be waiting.</li>
+        <li>Drops cards and link reminders no longer say a game isn’t linked when Twitch hasn’t reported the link for that miner.</li>
+        <li>A grey pause symbol shows when a campaign only offers badges or emotes and mining those is turned off.</li>
+        <li>Turn on “Mine badge and emote campaigns” in Settings → Mining to include campaigns that only offer Twitch badges or emotes. It’s off by default and applies to all miners. While it’s off, “Up next” skips those campaigns.</li>
+        <li>SwiftMiner now ignores Twitch Creator Drops, which aren’t tied to a game. They no longer appear in Drops and are never mined or claimed. Badges in a game’s own campaign aren’t affected.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>🔔 Reminders and Discord</h2>
+      <ul>
+        <li>New campaign alerts wait until the game account is linked and the rewards are visible, so each miner gets one useful alert.</li>
+        <li>When only paid rewards remain, reminders and miner status now say that a subscription is required.</li>
+        <li>Account-link reminders open the affected miner and can return once a temporary mute ends.</li>
+        <li>In the app, the Dismiss button on a reminder is now called Mute, because the reminder stays in Pending until you turn it back on.</li>
+        <li>If a Discord message fails to send, SwiftMiner can try again the next time the event occurs, waiting longer after repeated failures. Turning off Discord integration also stops automatic retries.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>🌐 Web Dashboard and Safari</h2>
+      <ul>
+        <li>When a miner needs attention, you can filter All miners to show only those with a problem.</li>
+        <li>Campaign links open the matching reward, even in a long list or when it appears after the next refresh.</li>
+        <li>Dashboard operators can manage game exclusions for other miners as well as their priorities.</li>
+        <li>Each sign-in response can be used only once, and only the person who started linking an account can check or cancel it.</li>
+        <li>SwiftMiner and its Safari extension now coordinate Twitch compatibility updates, so a late response can’t overwrite a newer one.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>💾 Backups</h2>
+      <ul>
+        <li>Backups now include each account’s priorities, exclusions and notification preferences, along with your update schedule. Credentials stay on your Mac.</li>
+        <li>Restoring a backup applies account rules to your existing miners, keeps current service connections and leaves disabled sign-in options off.</li>
+        <li>SwiftMiner checks a backup before applying it, so a damaged file can’t leave your settings half restored.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>⚙️ Settings</h2>
+      <ul>
+        <li>The selected update channel is now clearly marked, and the automatic update options have simpler names.</li>
+        <li>When SwiftBot isn’t running, Settings offers to open it instead of asking you to pair again.</li>
+        <li>Each explanation now sits under the setting it describes, and status messages are easier to read.</li>
+        <li>Settings reopens on the pane you last used, even after you restart SwiftMiner.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>⛏️ Menu Bar</h2>
+      <ul>
+        <li>SwiftMiner’s pickaxe and gem now appear in the menu bar. The gem fills in while a miner is running and returns to an outline when they all stop.</li>
+      </ul>
+    </section>
+
+    <p class="meta"><a href="./index.html">All release notes</a></p>
+  </main>
+</body>
+</html>

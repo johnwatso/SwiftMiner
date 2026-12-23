@@ -252,6 +252,7 @@ extension MinerManager {
         let sessionStatus = session?.status ?? .idle
         let minerStatus = self.mapSessionStatus(sessionStatus)
         let allCampaigns = await engine.allCampaigns
+        let unreportedLinks = await engine.getAPIClient().campaignIDsWithUnreportedLink(in: allCampaigns)
         let currentId = await engine.currentCampaignId
         
         // Restore operational metadata (isHealthy, isStalled, workerState, etc.)
@@ -265,6 +266,7 @@ extension MinerManager {
             status: minerStatus,
             currentCampaignId: .some(currentId),
             allCampaigns: allCampaigns,
+            unreportedLinks: unreportedLinks,
             isRunning: isRunning,
             needsAuth: needsAuth
         )

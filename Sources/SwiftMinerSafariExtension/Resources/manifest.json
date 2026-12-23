@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "SwiftMiner Query Hash Discovery",
-  "version": "1.47.1",
+  "version": "1.48",
   "description": "Updates SwiftMiner's Twitch query hashes on request. Idle otherwise.",
   "action": {
     "default_title": "SwiftMiner",

@@ -112,7 +112,7 @@ struct MinerOperatorPresentation {
                     : .waitingForStream,
                 progress: aggregateProgress(for: campaign, miner: miner),
                 channelAvailability: campaignAvailability,
-                requiresAccountLink: !campaign.isAccountConnected
+                requiresAccountLink: miner.needsAccountLink(campaign)
             )
         }
 

@@ -155,7 +155,7 @@ extension WebNotificationCoordinator {
         let blockers = miner.allCampaigns.filter { campaign in
             campaign.isTimeActive
                 && campaign.status != .disabled
-                && !campaign.isAccountConnected
+                && miner.needsAccountLink(campaign)
                 && (priorityKeys.contains(NavigationModel.normalizedGameKey(campaign.game.name))
                     || priorityKeys.contains(NavigationModel.normalizedGameKey(campaign.game.id)))
         }

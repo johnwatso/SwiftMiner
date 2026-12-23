@@ -24,7 +24,7 @@ The following versions of SwiftMiner are currently being supported with security
 ### Update Security
 - **Signed Updates:** Sparkle downloads updates only from SwiftMiner&rsquo;s configured HTTPS appcast and requires the embedded EdDSA signature to verify before installation.
 - **Prompted by Default (1.37.3+):** New installations check for updates in the background, then present an update prompt. They do not download, install, or relaunch unattended by default.
-- **Unattended Updates Are Opt-In:** In **Settings &rarr; Updates**, enable **Allow unattended updates** to permit eligible signed updates to download and install in the background. Turn off **Prompt for available updates** to stop background checks entirely; manual checks remain available from the app menu. Existing users&rsquo; saved update preferences are preserved.
+- **Unattended Updates Are Opt-In:** In **Settings &rarr; Updates**, enable **Install updates automatically** to permit eligible signed updates to download and install in the background. Turn off **Check for updates automatically** to stop background checks entirely; manual checks remain available from the app menu. Existing users&rsquo; saved update preferences are preserved.
 
 ### Storage Migration
 - **One-Time Import:** Older releases stored tokens in a hardware-UUID–derived, AES-256-GCM encrypted file (`accounts.enc`) in your Application Support directory. On first launch of a Keychain-enabled release, accounts are migrated into the Keychain automatically. The migration is idempotent, non-clobbering (it only imports when the Keychain is empty), and verified before being marked complete.

@@ -174,6 +174,9 @@ public actor AggregatedCampaignDataService {
     /// Whether an account needs manual re-authentication before mining can continue.
     private var accountNeedsAuth: [String: Bool] = [:]
 
+    /// Campaigns per account whose link state Twitch hasn't reported, read with each collection.
+    private var unreportedLinks: [String: Set<String>] = [:]
+
     // MARK: - Account Management
     
     /// Optional CampaignStore to push aggregated updates to
@@ -200,6 +203,7 @@ public actor AggregatedCampaignDataService {
         accountUsernames.removeValue(forKey: accountId)
         activeCampaignIds.removeValue(forKey: accountId)
         accountNeedsAuth.removeValue(forKey: accountId)
+        unreportedLinks.removeValue(forKey: accountId)
     }
 
     /// Update the currently active campaign for an account.
@@ -509,14 +513,15 @@ public actor AggregatedCampaignDataService {
         let services = accountServices
         var snapshots: [(String, [CampaignViewData])] = []
 
-        await withTaskGroup(of: (String, [CampaignViewData]).self) { group in
+        await withTaskGroup(of: (String, [CampaignViewData], Set<String>).self) { group in
             for (accountId, service) in services {
                 group.addTask {
-                    (accountId, await service.allCampaigns())
+                    (accountId, await service.allCampaigns(), await service.campaignIDsWithUnreportedLink())
                 }
             }
-            for await snapshot in group {
-                snapshots.append(snapshot)
+            for await (accountId, campaigns, unreported) in group {
+                snapshots.append((accountId, campaigns))
+                if accountServices[accountId] != nil { unreportedLinks[accountId] = unreported }
             }
         }
 
@@ -641,6 +646,9 @@ public actor AggregatedCampaignDataService {
                 return nil
             }
 
+            // Unknown is not unlinked. Only an answer from Twitch can ask the user to link.
+            let isLinkUnreported = unreportedLinks[accountId]?.contains(campaignId) == true
+            let isUnlinked = campaign?.isAccountConnected == false && !isLinkUnreported
             let state: AccountMiningStatus
             let claimedDropCount: Int
 
@@ -648,10 +656,10 @@ public actor AggregatedCampaignDataService {
                 state = .needsAuth
             } else if campaign?.isClaimed == true || campaign?.miningStatus == .claimed {
                 // Claimed, but the reward can't reach the game until linked.
-                state = campaign?.isAccountConnected == false ? .claimedUnlinked : .claimed
+                state = isUnlinked ? .claimedUnlinked : .claimed
             } else if isActiveOnThis {
                 state = .mining
-            } else if campaign?.isAccountConnected == false {
+            } else if isUnlinked {
                 state = .blocked
             } else if campaign?.miningStatus == .available || campaign?.miningStatus == .inProgress || campaign?.miningStatus == .claimable {
                 state = .ready
@@ -674,7 +682,8 @@ public actor AggregatedCampaignDataService {
                 initials: Self.initials(from: username),
                 miningStatus: state,
                 claimedDropCount: claimedDropCount,
-                progressFraction: campaign.flatMap(Self.progressFraction(for:))
+                progressFraction: campaign.flatMap(Self.progressFraction(for:)),
+                isLinkUnreported: isLinkUnreported
             )
         }
         .sorted { lhs, rhs in

@@ -164,7 +164,7 @@ extension NavigationModel {
         gameId: String
     ) -> Bool {
         let blocked = miner.allCampaigns.filter { campaign in
-            guard campaign.isTimeActive, campaign.status != .disabled, !campaign.isAccountConnected else {
+            guard campaign.isTimeActive, campaign.status != .disabled, miner.needsAccountLink(campaign) else {
                 return false
             }
             return campaign.game.id == gameId

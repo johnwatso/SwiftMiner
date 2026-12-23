@@ -263,6 +263,7 @@ final class MinerAttentionTests: XCTestCase {
 
         XCTAssertEqual(item.resolutionTitle, "Open Twitch Drops")
         XCTAssertEqual(item.actionTitle, "Remind me")
+        XCTAssertEqual(PendingItem(kind: .accountLink(issue), isMuted: false).actionTitle, "Mute")
         XCTAssertTrue(item.subtitle.contains("Reminder muted"))
     }
 
@@ -322,8 +323,8 @@ final class MinerAttentionTests: XCTestCase {
     // MARK: - Dismissal
 
     #if DEBUG
-    /// The banner offers Dismiss only for the two reminders the user is allowed to silence.
-    /// Everything else describes a miner that cannot earn until someone acts, so a Dismiss there
+    /// The banner offers Mute only for the two reminders the user is allowed to silence.
+    /// Everything else describes a miner that cannot earn until someone acts, so a Mute there
     /// would let the reason a miner is idle be hidden — which is what the banner exists to prevent.
     func testOnlyTheCampaignRemindersCanBeDismissed() {
         var miner = makeMiner()

@@ -460,16 +460,15 @@ private struct GameRuleRow: View {
     }
 
     private var removeButton: some View {
-        Button {
+        CompactIconButton(
+            title: "Remove \(preference.gameName)",
+            systemImage: "xmark.circle.fill",
+            font: .body,
+            style: isRemoveHovered ? AnyShapeStyle(Color.red) : AnyShapeStyle(.tertiary)
+        ) {
             settings.removeGamePreference(preference)
-        } label: {
-            Image(systemName: "xmark.circle.fill")
-                .foregroundStyle(isRemoveHovered ? AnyShapeStyle(Color.red) : AnyShapeStyle(.tertiary))
         }
-        .buttonStyle(.plain)
         .onHover { isRemoveHovered = $0 }
-        .help("Remove rule")
-        .accessibilityLabel("Remove \(preference.gameName)")
     }
 
     private var artwork: some View {

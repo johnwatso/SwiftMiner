@@ -58,22 +58,76 @@ func dropsCardDisplayRewards(
     return merged.map { $0.projected(forAccountID: selectedAccountID) }
 }
 
+/// Why a listed miner isn't earning anything, when its campaign status alone would mislead.
+enum DropsMinerNote: Equatable {
+    /// Link or subscription warnings are muted. List the miner without asking for anything.
+    case linkMuted, subscriptionMuted
+    /// Every reward this miner can earn by watching is claimed. The rest are paid.
+    case subscriptionRequired
+    /// The campaign only offers badges or emotes, and mining those is turned off.
+    case badgesOff
+
+    var isMuted: Bool { self == .linkMuted || self == .subscriptionMuted }
+
+    /// The engine skips these campaigns while badge mining is off, even for a priority game.
+    static func isBadgeOnly(_ account: AccountState, in campaign: CampaignViewData) -> Bool {
+        (account.miningStatus == .ready || account.miningStatus == .idle)
+            && !campaign.drops.isEmpty
+            && campaign.drops.allSatisfy { $0.rewardType == .badge || $0.rewardType == .emote }
+    }
+
+    /// Uses this miner's own claims. The merged campaign counts a reward as claimed once
+    /// any miner has it.
+    static func subscriptionOnly(_ account: AccountState, in campaign: CampaignViewData) -> Bool {
+        guard account.miningStatus == .ready || account.miningStatus == .idle else { return false }
+        let remaining = campaign.drops
+            .map { $0.projected(forAccountID: account.accountId) }
+            .filter { !$0.isClaimed }
+        return !remaining.isEmpty && remaining.allSatisfy { $0.isSubscriptionRequired && $0.currentMinutes == 0 }
+    }
+}
+
 /// A single list feeds the completion count and the miner rows.
 /// Finishing one tier (or reaching the watch time before a claim) isn't delivery.
 struct DropsMinerSummary {
     let accounts: [AccountState]
     let completed: Int
+    let notes: [String: DropsMinerNote]
 
-    var isComplete: Bool { !accounts.isEmpty && completed == accounts.count }
+    /// Muted miners stay listed but don't count against completion.
+    private var counted: Int { accounts.count - notes.values.filter(\.isMuted).count }
+    var isComplete: Bool { completed > 0 && completed == counted }
     var completionText: String {
-        if isComplete { return accounts.count == 1 ? "Completed" : "All \(completed) completed" }
-        return "\(completed) of \(accounts.count) completed"
+        if isComplete { return completed == 1 ? "Completed" : "All \(completed) completed" }
+        return "\(completed) of \(counted) completed"
     }
 
-    init(accounts: [AccountState], selectedAccountID: String?) {
-        let scoped = accounts.filter { selectedAccountID == nil || $0.accountId == selectedAccountID }
-        let merged = Dictionary(scoped.map { ($0.accountId, $0) }, uniquingKeysWith: Self.preferred)
+    /// `noted` rows only stand in where the miner has nothing more useful to show from
+    /// another campaign for the same game.
+    init(
+        accounts: [AccountState],
+        noted: [(account: AccountState, note: DropsMinerNote)] = [],
+        selectedAccountID: String?
+    ) {
+        let inScope = { (id: String) in selectedAccountID == nil || id == selectedAccountID }
+        var merged = Dictionary(
+            accounts.filter { inScope($0.accountId) }.map { ($0.accountId, $0) }, uniquingKeysWith: Self.preferred
+        )
+        var notes: [String: DropsMinerNote] = [:]
+        // Unmuted notes first, so a muted one can't replace them.
+        for entry in noted.filter({ !$0.note.isMuted }) + noted.filter({ $0.note.isMuted }) {
+            let id = entry.account.accountId
+            guard inScope(id), notes[id] == nil else { continue }
+            let existing = merged[id]
+            guard existing == nil || (!entry.note.isMuted && existing?.miningStatus == .claimed) else { continue }
+            merged[id] = entry.account
+            notes[id] = entry.note
+        }
+        self.notes = notes
         self.accounts = merged.values.sorted {
+            let lhsMuted = notes[$0.accountId]?.isMuted == true
+            let rhsMuted = notes[$1.accountId]?.isMuted == true
+            if lhsMuted != rhsMuted { return rhsMuted }
             let lhs = dropsCardAccountStatusPriority($0.miningStatus)
             let rhs = dropsCardAccountStatusPriority($1.miningStatus)
             if lhs != rhs { return lhs < rhs }
@@ -112,22 +166,27 @@ struct GameCampaignDeckCard: View {
 
     private var minerSummary: DropsMinerSummary {
         var accounts: [AccountState] = []
+        var noted: [(account: AccountState, note: DropsMinerNote)] = []
+        let settings = Settings.shared
         for entry in group.campaigns {
             let campaign = entry.campaign
             let active = activityProvider(campaign).activeMiners
-            let subOnly = campaign.hasOnlySubscriptionRequiredRewards
             for account in campaign.accountStates {
-                // Keep the same muted warnings out of the roster. A claimed but
-                // undeliverable reward always needs to remain visible.
-                if !isDropsCardCompleted(account) {
-                    let settings = Settings.shared
-                    if account.miningStatus == .blocked,
-                       settings.isIgnoringAccountLinkWarnings(for: account.accountId, gameId: campaign.gameId ?? "") ||
-                       settings.isIgnoringAccountLinkWarnings(for: account.accountId, gameId: "all") { continue }
-                    if subOnly,
-                       settings.isIgnoringSubscriptionRequiredWarnings(for: account.accountId, campaignId: campaign.id) { continue }
+                // Muting a warning removes the prompt, not the miner.
+                if account.miningStatus == .blocked, !isDropsCardClaimedButNotLinked(account),
+                   settings.isIgnoringAccountLinkWarnings(for: account.accountId, gameId: campaign.gameId ?? "") ||
+                   settings.isIgnoringAccountLinkWarnings(for: account.accountId, gameId: "all") {
+                    noted.append((account, .linkMuted))
+                } else if DropsMinerNote.subscriptionOnly(account, in: campaign) {
+                    let muted = settings.isIgnoringSubscriptionRequiredWarnings(
+                        for: account.accountId, campaignId: campaign.id
+                    )
+                    noted.append((account, muted ? .subscriptionMuted : .subscriptionRequired))
+                } else if !settings.enableBadgesEmotes, DropsMinerNote.isBadgeOnly(account, in: campaign) {
+                    noted.append((account, .badgesOff))
+                } else {
+                    accounts.append(account)
                 }
-                accounts.append(account)
             }
 
             // The live worker may start watching before the cached feed catches up.
@@ -141,7 +200,7 @@ struct GameCampaignDeckCard: View {
                 ))
             }
         }
-        return DropsMinerSummary(accounts: accounts, selectedAccountID: selectedAccountId)
+        return DropsMinerSummary(accounts: accounts, noted: noted, selectedAccountID: selectedAccountId)
     }
 
     private var campaignExpiryText: String {
@@ -160,29 +219,23 @@ struct GameCampaignDeckCard: View {
         )
         let layout = stackMinerDetails ? AnyLayout(VStackLayout(spacing: 14)) : AnyLayout(HStackLayout(spacing: 16))
 
-        Group {
-            if miners.isComplete {
-                completedCard(miners, drops: drops)
+        layout {
+            campaignDetails(drops, accounts: miners.accounts)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if miners.accounts.isEmpty {
+                fallbackStatus
             } else {
-                layout {
-                    campaignDetails(drops, accounts: miners.accounts)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    if miners.accounts.isEmpty {
-                        fallbackStatus
-                    } else {
-                        if stackMinerDetails {
-                            Divider()
-                        } else {
-                            Divider().frame(height: miners.accounts.count > 4 ? 125 : 108)
-                        }
-                        minerPanel(miners)
-                            .frame(width: stackMinerDetails ? nil : 330)
-                    }
+                if stackMinerDetails {
+                    Divider()
+                } else {
+                    Divider().frame(height: miners.accounts.count > 4 ? 125 : 108)
                 }
+                minerPanel(miners)
+                    .frame(width: stackMinerDetails ? nil : 330)
             }
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, miners.isComplete ? 12 : 15)
+        .padding(.vertical, 15)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
             if appearance.usesTintedSurfaces {
@@ -224,10 +277,10 @@ struct GameCampaignDeckCard: View {
         }
     }
 
-    private func titleBlock(count: Int, compact: Bool) -> some View {
+    private func titleBlock(count: Int) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(group.gameName)
-                .font(.system(size: compact ? 15 : 16, weight: .semibold))
+                .font(.system(size: 16, weight: .semibold))
                 .help(group.gameName)
             HStack(spacing: 7) {
                 if let first = group.campaigns.first?.campaign {
@@ -252,7 +305,7 @@ struct GameCampaignDeckCard: View {
         ) {
             CampaignCardArtwork(url: group.artworkURL)
         } title: {
-            titleBlock(count: drops.count, compact: false)
+            titleBlock(count: drops.count)
         } rewards: {
             if drops.isEmpty {
                 Text("No rewards available").font(.caption).foregroundStyle(.secondary)
@@ -262,31 +315,11 @@ struct GameCampaignDeckCard: View {
         }
     }
 
-    private func completedCard(_ miners: DropsMinerSummary, drops: [DropViewData]) -> some View {
-        HStack(spacing: 16) {
-            CampaignCardArtwork(url: group.artworkURL).dropsArtworkFrame(width: 48)
-            VStack(alignment: .leading, spacing: 7) {
-                titleBlock(count: drops.count, compact: true)
-                if stackMinerDetails && !drops.isEmpty {
-                    rewardShelf(drops, accounts: miners.accounts, style: .thumbnail)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if !stackMinerDetails && !drops.isEmpty {
-                rewardShelf(drops, accounts: miners.accounts, style: .thumbnail)
-                    .frame(maxWidth: min(360, CGFloat(drops.count * 42)))
-                Spacer(minLength: 8)
-            }
-            minerHeader(miners)
-                .fixedSize()
-        }
-    }
-
     private func rewardShelf(
         _ drops: [DropViewData], accounts: [AccountState], style: BeautifulRewardCard.Style
     ) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            LazyHStack(spacing: style == .named ? 20 : style == .thumbnail ? 6 : 8) {
+            LazyHStack(spacing: style == .named ? 20 : 8) {
                 ForEach(drops) { drop in
                     BeautifulRewardCard(drop: drop, accountStates: accounts, style: style, compactSpacing: stackMinerDetails)
                 }
@@ -304,33 +337,26 @@ struct GameCampaignDeckCard: View {
                 alignment: .leading, spacing: 10
             ) {
                 ForEach(miners.accounts) { account in
-                    DropsMinerRow(account: account, singleColumn: singleColumn, ended: group.aggregateState == .unavailable)
+                    DropsMinerRow(
+                        account: account, note: miners.notes[account.accountId],
+                        singleColumn: singleColumn, ended: group.aggregateState == .unavailable
+                    )
                 }
             }
         }
     }
 
+    /// Each row's symbol shows who has finished; VoiceOver also gets the count.
     private func minerHeader(_ miners: DropsMinerSummary) -> some View {
-        HStack(spacing: 7) {
-            if miners.isComplete {
-                Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(.green)
-            } else {
-                Text("Miners")
-                    .font(.headline)
-                Spacer(minLength: 4)
-            }
-            Text(miners.completionText)
-                .font(miners.isComplete ? .headline : .subheadline.weight(.medium))
-                .foregroundStyle(miners.isComplete ? .primary : .secondary)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Miners for \(group.gameName), \(miners.completionText)")
+        Text("Miners")
+            .font(.headline)
+            .accessibilityLabel("Miners for \(group.gameName), \(miners.completionText)")
     }
 }
 
 private struct DropsMinerRow: View {
     let account: AccountState
+    let note: DropsMinerNote?
     let singleColumn: Bool
     let ended: Bool
     @Environment(NavigationModel.self) private var navigation
@@ -354,18 +380,30 @@ private struct DropsMinerRow: View {
             // Green: the reward is claimed. The slash says the game account still needs linking.
             return ("Claimed, game not linked", SystemSymbolCompatibility.resolvedName(for: "personalhotspot.slash"), .green)
         }
+        switch note {
+        case .linkMuted:
+            return ("Game not linked, reminders muted", "link.circle.fill", .secondary)
+        case .subscriptionRequired where !ended:
+            return ("Only subscription rewards left", "creditcard.fill", .pink)
+        case .subscriptionMuted where !ended:
+            return ("Only subscription rewards left, reminders muted", "creditcard.fill", .secondary)
+        case .badgesOff where !ended:
+            return ("Not mining, badge and emote campaigns are off in Settings", "pause.circle.fill", .secondary)
+        case .subscriptionRequired, .subscriptionMuted, .badgesOff, nil: break
+        }
         switch account.miningStatus {
         case .claimed: return ("Completed", "checkmark.circle.fill", .green)
         case .needsAuth: return ("Reconnect Twitch", "exclamationmark.circle.fill", .red)
         case .blocked, .claimedUnlinked: return ("Link game", "link.circle.fill", .orange)
         case .mining where !ended: return ("Mining", "bolt.circle.fill", .blue)
         case .mining, .ready, .idle:
-            return (ended ? "Ended" : "Waiting", "clock.fill", .secondary)
+            let waiting = account.isLinkUnreported ? "Waiting, Twitch hasn’t confirmed the game link" : "Waiting"
+            return (ended ? "Ended" : waiting, "clock.fill", .secondary)
         }
     }
 
     private var progress: Double? {
-        guard !ended, let value = account.progressFraction, value.isFinite, value > 0,
+        guard !ended, note == nil, let value = account.progressFraction, value.isFinite, value > 0,
               account.miningStatus == .mining || account.miningStatus == .ready || account.miningStatus == .idle
         else { return nil }
         return min(value, 1)
@@ -386,14 +424,17 @@ private struct DropsMinerRow: View {
             }
             .frame(width: size, height: size)
             .clipShape(Circle())
-            if singleColumn {
-                nameAndSymbol(name)
-                Spacer(minLength: 4)
-                actionText
-            } else {
-                VStack(alignment: .leading, spacing: 1) {
-                    nameAndSymbol(name)
+            HStack(spacing: 7) {
+                statusSymbol
+                if singleColumn {
+                    nameText(name)
+                    Spacer(minLength: 4)
                     actionText
+                } else {
+                    VStack(alignment: .leading, spacing: 1) {
+                        nameText(name)
+                        actionText
+                    }
                 }
             }
         }
@@ -404,19 +445,22 @@ private struct DropsMinerRow: View {
         .accessibilityLabel("\(name), \(detail)")
     }
 
-    private func nameAndSymbol(_ name: String) -> some View {
-        HStack(spacing: 6) {
-            Text(name).font(.subheadline.weight(.medium))
-            Image(systemName: status.symbol)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(symbolTint)
-                .symbolEffect(
-                    .pulse, options: .repeating.speed(0.7),
-                    isActive: !reduceMotion && controlActiveState != .inactive && !ended && account.miningStatus == .mining
-                )
-                .symbolEffect(.bounce, value: !reduceMotion && account.miningStatus == .claimed)
-                .layoutPriority(1)
-        }
+    private func nameText(_ name: String) -> some View {
+        Text(name).font(.subheadline.weight(.medium))
+    }
+
+    /// Sits before the name in a fixed-width slot, so symbols line up down the card
+    /// whatever the length of the name or the shape of the symbol.
+    private var statusSymbol: some View {
+        Image(systemName: status.symbol)
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(symbolTint)
+            .symbolEffect(
+                .pulse, options: .repeating.speed(0.7),
+                isActive: !reduceMotion && controlActiveState != .inactive && !ended && account.miningStatus == .mining
+            )
+            .symbolEffect(.bounce, value: !reduceMotion && account.miningStatus == .claimed)
+            .frame(width: 20)
     }
 
     private var symbolTint: Color {
@@ -427,7 +471,7 @@ private struct DropsMinerRow: View {
     /// The symbol covers mining, waiting, completed and claimed-but-unlinked. Words appear
     /// only when the miner needs the user to do something; everything else stays in the tooltip.
     @ViewBuilder private var actionText: some View {
-        if isDropsCardClaimedButNotLinked(account) {
+        if note != nil || isDropsCardClaimedButNotLinked(account) {
             EmptyView()
         } else {
             switch account.miningStatus {
@@ -484,7 +528,7 @@ struct BeautifulRewardCard: View {
     @State private var loadedArtwork: LoadedCampaignArtwork?
 
     enum Style {
-        case named, standard, thumbnail
+        case named, standard
     }
 
     let style: Style
@@ -494,10 +538,9 @@ struct BeautifulRewardCard: View {
         switch style {
         case .named: return 60
         case .standard: return compactSpacing ? 52 : 56
-        case .thumbnail: return 36
         }
     }
-    private var wellRadius: CGFloat { style == .thumbnail ? 6 : 8 }
+    private let wellRadius: CGFloat = 8
 
     private var resolvedURL: URL? {
         drop.imageURL?.highResolutionArtworkURL
@@ -537,8 +580,6 @@ struct BeautifulRewardCard: View {
                     durationLabel
                 }
                 .frame(width: wellSize)
-            case .thumbnail:
-                rewardWell
             }
         }
         .accessibilityElement(children: .ignore)
@@ -580,7 +621,7 @@ struct BeautifulRewardCard: View {
                 .strokeBorder(.white.opacity(isHovered ? 0.16 : 0.08), lineWidth: 1)
         }
         .overlay(alignment: .topTrailing) {
-            if style != .thumbnail { statusBadge.padding(3) }
+            statusBadge.padding(3)
         }
     }
 

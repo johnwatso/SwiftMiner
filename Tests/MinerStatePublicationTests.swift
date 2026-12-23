@@ -715,6 +715,26 @@ final class MinerEngineLifecycleTests: XCTestCase {
         XCTAssertEqual(completions.ids, [])
     }
 
+    func testOnlyTVSignInsPublishUnreportedLinks() async throws {
+        let watch = Drop(id: "watch", name: "Watch", requiredMinutes: 30)
+        let rows = [campaign("unknown", drops: [watch]),
+                    campaign("linked", drops: [watch]).withAccountConnected(true)]
+        let expectations: [(String, Set<String>)] = [(TwitchClientIDs.tv, ["unknown"]), (TwitchClientIDs.web, [])]
+        for (clientId, expected) in expectations {
+            let manager = MinerManager(clientId: clientId, tokenStore: InMemoryTokenStore())
+            manager.miners = [.init(id: "miner", accountId: "account", username: "tester", status: .idle)]
+            let engine = MinerEngine(clientId: clientId)
+            manager.engines["miner"] = engine
+            await manager.setupEngineCallbacks(engine: engine, minerId: "miner")
+            await engine.setCampaignsForTesting(rows)
+            let callback = await engine.onCampaignUpdate
+            let update = try XCTUnwrap(callback)
+            update([])
+            try await waitUntil("campaign snapshot") { manager.miners[0].allCampaigns == rows }
+            XCTAssertEqual(manager.miners[0].unreportedLinkCampaignIDs, expected)
+        }
+    }
+
     func testAuditDetectionAfterConnectionConfirmation() async throws {
         let manager = MinerManager(clientId: "test", tokenStore: InMemoryTokenStore())
         manager.miners = [.init(id: "miner", accountId: "account", username: "tester", status: .idle)]

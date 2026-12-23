@@ -536,14 +536,14 @@ struct MinersOverviewView: View {
                 }
 
                 // Only the campaign reminders offer this — see `MinerAttentionIssue.Dismissal`.
-                // It writes the same per-account mute the Pending row's Dismiss does, so the
+                // It writes the same per-account mute the Pending row's Mute does, so the
                 // banner and the list cannot disagree about whether an item is silenced, and
                 // the item stays in Pending with a "Remind me" button to undo it.
                 if let dismissal = attention.dismissal {
                     Button {
                         dismissAttention(dismissal, for: miner)
                     } label: {
-                        Label("Dismiss", systemImage: "bell.slash")
+                        Label("Mute", systemImage: "bell.slash")
                             .labelStyle(.titleAndIcon)
                     }
                     .tahoeButtonStyle()
@@ -1060,7 +1060,7 @@ struct MinersOverviewView: View {
             // current campaign before it ever reaches the link check, so filtering
             // on `.requiresLink` silently dropped the warning for the one campaign
             // actively accruing watch time toward an undeliverable reward.
-            let blockedCampaigns = campaigns.filter { !$0.isAccountConnected }
+            let blockedCampaigns = campaigns.filter(miner.needsAccountLink)
             guard !blockedCampaigns.isEmpty, let first = blockedCampaigns.first else { return nil }
 
             let isIgnored = settings.isIgnoringAccountLinkWarnings(for: miner.accountId, gameId: gameId)

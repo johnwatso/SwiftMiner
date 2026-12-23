@@ -247,9 +247,50 @@ final class AggregatedCampaignDataServiceTests: XCTestCase {
         XCTAssertFalse(merged.isClaimed)
     }
 
-    private func makeCampaignDataService(accountId: String) async -> CampaignDataService {
-        let authService = TwitchAuthService(clientId: "test_client", tokenStore: TestTokenStore())
-        let apiClient = TwitchAPIClient(authService: authService, clientId: "test_client", session: .shared, persistsCampaignCaches: false)
+    /// A TV sign-in can't ask Twitch about links, so a stored `false` isn't an answer
+    /// until inventory reports the campaign.
+    func testUnreportedLinkIsNotShownAsUnlinked() async throws {
+        let tv = UUID().uuidString, dashboard = UUID().uuidString
+        accountIds = [tv, dashboard]
+        func campaign(_ id: String) -> Campaign {
+            Campaign(
+                id: id, name: id, game: Game(id: "g", name: "Game"),
+                startDate: Date().addingTimeInterval(-600), endDate: Date().addingTimeInterval(3600),
+                drops: [Drop(id: "\(id)-drop", name: "Drop", requiredMinutes: 60, benefitID: "\(id)-benefit")],
+                isAccountConnected: false
+            )
+        }
+        let campaigns = ["claimed", "open", "reported"].map(campaign)
+        let service = AggregatedCampaignDataService()
+        for (account, client) in [(tv, TwitchClientIDs.tv), (dashboard, "test_client")] {
+            CampaignDiskCache.save(campaigns: campaigns, accountId: account)
+            InventoryDiskCache.save(InventorySnapshot(
+                accountId: account, benefitIDs: ["claimed-benefit"], progress: [],
+                discoveredCampaigns: [campaign("reported")]
+            ))
+            await service.registerAccount(
+                accountId: account, username: account,
+                service: await makeCampaignDataService(accountId: account, clientId: client)
+            )
+        }
+
+        let all = await service.allCampaigns()
+        func state(_ id: String, _ account: String) throws -> AccountState {
+            let match = try XCTUnwrap(all.first { $0.id == id })
+            return try XCTUnwrap(match.accountStates.first { $0.accountId == account })
+        }
+        XCTAssertEqual(try state("claimed", tv).miningStatus, .claimed)
+        XCTAssertEqual(try state("open", tv).miningStatus, .ready)
+        XCTAssertTrue(try state("open", tv).isLinkUnreported)
+        XCTAssertEqual(try state("reported", tv).miningStatus, .blocked)
+        XCTAssertFalse(try state("reported", tv).isLinkUnreported)
+        XCTAssertEqual(try state("claimed", dashboard).miningStatus, .claimedUnlinked)
+        XCTAssertEqual(try state("open", dashboard).miningStatus, .blocked)
+    }
+
+    private func makeCampaignDataService(accountId: String, clientId: String = "test_client") async -> CampaignDataService {
+        let authService = TwitchAuthService(clientId: clientId, tokenStore: TestTokenStore())
+        let apiClient = TwitchAPIClient(authService: authService, clientId: clientId, session: .shared, persistsCampaignCaches: false)
         let inventoryService = InventoryService(apiClient: apiClient)
         await inventoryService.setAccountId(accountId)
         return CampaignDataService(apiClient: apiClient, inventoryService: inventoryService, accountId: accountId)
