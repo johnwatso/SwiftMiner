@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SwiftMiner 1.48.1 - Release Notes</title>
+  <meta name="description" content="SwiftMiner 1.48.1 searches every live stream before going idle, keeps Pending to the games you care about, and shows miners as finished when only a sub reward is left.">
+  <link rel="canonical" href="https://swiftminer.app/release-notes/1.48.1.html">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <style>
+    :root { color-scheme: light dark; }
+    body { margin: 0; padding: 32px 20px 48px; font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #f4f6f8; color: #0f1720; }
+    main { max-width: 760px; margin: 0 auto; padding: 28px; border-radius: 22px; background: rgba(255, 255, 255, .86); box-shadow: 0 20px 60px rgba(15, 23, 32, .10); border: 1px solid rgba(82, 96, 109, .12); }
+    h1 { margin: 0 0 6px; font-size: 30px; line-height: 1.15; }
+    .meta { color: #52606d; font-size: 14px; }
+    .intro { margin: 0 0 24px; color: #384454; }
+    section { margin: 18px 0 0; padding: 18px 18px 14px; border: 1px solid rgba(82, 96, 109, .18); border-radius: 16px; border-left: 5px solid #7b4bd9; background: rgba(255, 255, 255, .42); }
+    h2 { margin: 0 0 4px; color: #7b4bd9; font-size: 18px; }
+    ul { margin: 12px 0 0; padding-left: 22px; }
+    li { margin: 0 0 8px; }
+    @media (prefers-color-scheme: dark) { body { background: #0b1015; color: #edf2f7; } main { background: rgba(15, 23, 32, .88); border-color: rgba(159, 176, 194, .14); } .meta { color: #9fb0c2; } .intro { color: #c8d3df; } section { border-color: rgba(159, 176, 194, .18); background: rgba(255, 255, 255, .04); } }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>SwiftMiner 1.48.1</h1>
+    <p class="meta">Version 1.48.1 &middot; Build 2026122512 &middot; Updated 25 December 2026</p>
+    <p class="intro">SwiftMiner 1.48.1 searches every live stream before going idle, keeps Pending to the games you care about, and shows miners as finished when only a sub reward is left.</p>
+
+    <section>
+      <h2>🐝 Bug fixes</h2>
+      <ul>
+        <li>SwiftMiner now checks every live stream Twitch lists for a game before deciding there’s nothing to watch. It used to stop after the first batch, so a restart could miss a stream it had just been earning on. Thanks to <a href="https://github.com/bisti">@bisti</a> for the detailed report in <a href="https://github.com/johnwatso/SwiftMiner/issues/14">issue #14</a>.</li>
+        <li>If you change a setting while SwiftMiner is searching for a stream, it starts a new search straight away instead of waiting for the next one.</li>
+        <li>Pending no longer lists every subscription campaign on Twitch. It shows only games the miner has linked or prioritised, and leaves out games you’ve excluded.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>🎁 Drops and Campaigns</h2>
+      <ul>
+        <li>A miner that has claimed everything it can earn by watching now shows a green tick and counts as completed, with “Sub reward left” beside it. If you’ve muted that reminder, you’ll see only the tick. The pink card symbol now appears only when every reward in a campaign needs a subscription.</li>
+        <li>Pending leaves out badge and emote campaigns while mining them is turned off.</li>
+      </ul>
+    </section>
+
+    <p class="meta"><a href="./index.html">All release notes</a></p>
+  </main>
+</body>
+</html>
