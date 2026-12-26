@@ -365,7 +365,7 @@ public final class MinerManager {
     // MARK: - Activity Summary Types
     
     /// Structured summary of a miner's current activity state for UI display.
-    public struct MinerActivitySummary: Sendable {
+    public struct MinerActivitySummary: Sendable, Equatable {
         public let minerId: String
         public let status: MinerStatus
         
@@ -395,7 +395,7 @@ public final class MinerManager {
         case none = "None"
     }
     
-    public enum SwitchReason: Sendable {
+    public enum SwitchReason: Sendable, Equatable {
         case stallDetected(minutes: Int)
         case higherPriorityChannel
         case externalDropClaimed
@@ -413,7 +413,7 @@ public final class MinerManager {
         }
     }
     
-    public struct MinerEvent: Sendable {
+    public struct MinerEvent: Sendable, Equatable {
         public let timestamp: Date
         public let type: EventType
         public let summary: String

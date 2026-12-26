@@ -5,7 +5,7 @@ public actor UnattendedHealthStore {
     /// They outlive any miner, so pruning leaves them alone.
     public static let systemSnapshotPrefix = "system:"
 
-    private struct PersistedState: Codable {
+    private struct PersistedState: Codable, Equatable {
         static let currentSchemaVersion = 1
 
         var schemaVersion = currentSchemaVersion
@@ -18,6 +18,7 @@ public actor UnattendedHealthStore {
     private let maxIncidentHistory: Int
     private let maxRecoveryHistoryPerMiner: Int
     private var state: PersistedState
+    private var lastSavedState: PersistedState?
 
     public init(
         fileURL: URL,
@@ -53,9 +54,15 @@ public actor UnattendedHealthStore {
 
         case let .twitchResponseSucceeded(minerID, at):
             var snapshot = snapshot(for: minerID, at: at)
+            // One inventory request produces both successfulPoll and inventoryRefresh.
+            // ISO 8601 on disk has second precision. Keep the exact live time, but
+            // avoid rewriting the incident history for the same recorded second.
+            let previous = lastSavedState?.snapshots[minerID]?.lastTwitchResponseAt
             snapshot.lastTwitchResponseAt = at
             snapshot.updatedAt = at
             state.snapshots[minerID] = snapshot
+            if let previous,
+               floor(previous.timeIntervalSince1970) == floor(at.timeIntervalSince1970) { return }
 
         case let .recoveryStarted(minerID, stage, detail, at):
             var snapshot = snapshot(for: minerID, at: at)
@@ -131,6 +138,9 @@ public actor UnattendedHealthStore {
             }
         }
 
+        // Resolving an already healthy miner is a common no-op. Compare against
+        // the last successful write so an I/O failure is retried on the next event.
+        guard state != lastSavedState else { return }
         try persist()
     }
 
@@ -265,8 +275,9 @@ public actor UnattendedHealthStore {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        lastSavedState = nil
         try encoder.encode(state).write(to: fileURL, options: .atomic)
+        lastSavedState = state
     }
 
     /// Reads the persisted history, falling back to an empty store when there is nothing usable.

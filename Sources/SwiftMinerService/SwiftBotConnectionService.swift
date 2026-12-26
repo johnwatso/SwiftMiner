@@ -289,6 +289,12 @@ public actor RestSwiftBotConnectionService: SwiftBotConnectionService {
               host == "localhost" || host == "127.0.0.1" else {
             return nil
         }
+        // The bundled SwiftBot HTTP listener binds IPv4 loopback. Avoid an
+        // IPv6 refusal on every poll for installations using the original default.
+        // Keep custom endpoints and TLS hostnames intact.
+        if trimmed == "http://localhost:38888" || trimmed == "http://localhost:38888/" {
+            return URL(string: "http://127.0.0.1:38888")
+        }
         return url
     }
 }

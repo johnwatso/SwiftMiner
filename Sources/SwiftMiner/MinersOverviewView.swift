@@ -332,7 +332,9 @@ struct MinersOverviewView: View {
     }
 
     private func refreshSelectedActivitySummary(for minerId: String) async {
-        selectedActivitySummary = await navigation.minerManager.getMinerActivitySummary(minerId: minerId)
+        let latest = await navigation.minerManager.getMinerActivitySummary(minerId: minerId)
+        guard !Task.isCancelled, selectedMiner?.id == minerId, latest != selectedActivitySummary else { return }
+        selectedActivitySummary = latest
     }
 
     private var selectionBinding: Binding<String?> {

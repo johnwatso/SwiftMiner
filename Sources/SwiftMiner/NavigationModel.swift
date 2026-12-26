@@ -1726,8 +1726,8 @@ public final class NavigationModel {
             map[user.id] = user.displayName
             usersMap[user.id] = user
         }
-        discordDisplayNamesById = map
-        discordUsersById = usersMap
+        if discordDisplayNamesById != map { discordDisplayNamesById = map }
+        if discordUsersById != usersMap { discordUsersById = usersMap }
     }
 
     /// Clear all events.

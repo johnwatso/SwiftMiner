@@ -2,6 +2,36 @@ import XCTest
 @testable import SwiftMinerCore
 
 final class UnattendedHealthStoreTests: XCTestCase {
+    func testResolvingAnAlreadyHealthyMinerDoesNotReplaceHistory() async throws {
+        let fileURL = temporaryStoreURL()
+        defer { try? FileManager.default.removeItem(at: fileURL.deletingLastPathComponent()) }
+        let store = UnattendedHealthStore(fileURL: fileURL)
+        try await store.record(.minerObserved(minerID: "miner", displayName: "Primary", at: Date()))
+        let stamp = Date(timeIntervalSince1970: 1_700_000_000)
+        try FileManager.default.setAttributes([.modificationDate: stamp], ofItemAtPath: fileURL.path)
+        try await store.record(.activeIncidentResolved(minerID: "miner", at: Date()))
+        let modified = try fileURL.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+        XCTAssertEqual(modified, stamp)
+    }
+
+    func testSameSecondPollKeepsPreciseLiveTimeWithoutRewritingHistory() async throws {
+        let fileURL = temporaryStoreURL()
+        defer { try? FileManager.default.removeItem(at: fileURL.deletingLastPathComponent()) }
+        let store = UnattendedHealthStore(fileURL: fileURL)
+        let first = Date(timeIntervalSince1970: 1_800_000_000)
+        let second = first.addingTimeInterval(0.25)
+        try await store.record(.twitchResponseSucceeded(minerID: "miner", at: first))
+        try FileManager.default.setAttributes([.modificationDate: first], ofItemAtPath: fileURL.path)
+        try await store.record(.twitchResponseSucceeded(minerID: "miner", at: second))
+        let live = await store.snapshot(for: "miner")
+        XCTAssertEqual(live?.lastTwitchResponseAt, second)
+        XCTAssertEqual(try fileURL.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate, first)
+        let next = first.addingTimeInterval(1)
+        try await store.record(.twitchResponseSucceeded(minerID: "miner", at: next))
+        let restored = await UnattendedHealthStore(fileURL: fileURL).snapshot(for: "miner")
+        XCTAssertEqual(restored?.lastTwitchResponseAt, next)
+    }
+
     func testHealthFactsPersistAcrossStoreInstances() async throws {
         let fileURL = temporaryStoreURL()
         defer { try? FileManager.default.removeItem(at: fileURL.deletingLastPathComponent()) }
