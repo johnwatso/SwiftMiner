@@ -51,6 +51,90 @@ final class CampaignDetailsPersistenceTests: XCTestCase {
         )
     }
 
+    func testLargeCacheCompressesAndRestoresAllCampaignsAndChannels() throws {
+        let expiry = Date().addingTimeInterval(3600)
+        let channels = (0..<50).map { Channel(id: "c-\($0)", login: "streamer\($0)", displayName: "Streamer \($0)") }
+        var details: [String: CampaignDetailsDiskCache.DetailsEntry] = [:]
+        for index in 0..<175 {
+            let id = "campaign-\(index)"
+            let campaign = Campaign(
+                id: id, name: "Campaign \(index)", game: Game(id: "g", name: "Game"),
+                startDate: Date(timeIntervalSince1970: 1_700_000_000), endDate: expiry,
+                drops: [Drop(id: "drop-\(index)", name: "Reward", requiredMinutes: 60)],
+                channels: channels
+            )
+            details[detailsKey(id)] = .init(campaign: campaign, expiresAt: expiry)
+        }
+        let plainBytes = try JSONEncoder().encode(details).count
+        let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("com.swiftminer/campaign-details/\(login).json")
+        CampaignDetailsDiskCache.save(details: details, linkStates: [:], userLogin: login)
+        let bytes = try Data(contentsOf: url).count
+        print("Campaign cache fixture: \(plainBytes) bytes of JSON, \(bytes) bytes written")
+        XCTAssertLessThan(bytes, plainBytes / 2)
+        XCTAssertEqual(CampaignDetailsDiskCache.load(userLogin: login).details, details)
+    }
+
+    func testIdleRefreshesSkipIdenticalWritesAndBatchExpiryExtensions() throws {
+        let now = Date()
+        let key = detailsKey("campaign-1")
+        let campaign = makeCampaign(id: "campaign-1", connected: true)
+        let expiry = now.addingTimeInterval(3_600)
+        let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("com.swiftminer/campaign-details/\(login).json")
+        func save(_ seconds: TimeInterval, until deadline: Date,
+                  previous: CampaignDetailsDiskCache.Contents?, linked: Bool = true) throws -> CampaignDetailsDiskCache.Contents {
+            try XCTUnwrap(CampaignDetailsDiskCache.save(
+                details: [key: .init(campaign: campaign, expiresAt: deadline)],
+                linkStates: [key: .init(isAccountConnected: linked, expiresAt: expiry)],
+                userLogin: login, previous: previous, now: now.addingTimeInterval(seconds)
+            ))
+        }
+
+        var previous = try save(0, until: expiry, previous: nil)
+        let initial = try Data(contentsOf: url)
+        for minute in 1...14 {
+            let seconds = TimeInterval(minute * 60)
+            let deadline = minute == 1 ? expiry : expiry.addingTimeInterval(seconds)
+            previous = try save(seconds, until: deadline, previous: previous)
+            XCTAssertEqual(try Data(contentsOf: url), initial, "No change to savedAt or file contents")
+        }
+        let extended = expiry.addingTimeInterval(900)
+        previous = try save(900, until: extended, previous: previous)
+        XCTAssertEqual(CampaignDetailsDiskCache.load(userLogin: login).details[key]?.expiresAt, extended)
+        previous = try save(901, until: expiry, previous: previous)
+        XCTAssertEqual(CampaignDetailsDiskCache.load(userLogin: login).details[key]?.expiresAt, expiry)
+        previous = try save(902, until: expiry, previous: previous, linked: false)
+        XCTAssertEqual(CampaignDetailsDiskCache.load(userLogin: login).linkStates[key]?.isAccountConnected, false)
+
+        CampaignDetailsDiskCache.clear(userLogin: login)
+        _ = try save(903, until: expiry, previous: previous, linked: false)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+    }
+
+    func testReconciliationThatReturnsToOriginalFactsDoesNotRewriteFile() async throws {
+        let client = makeClient()
+        await client.setUserLogin(login)
+        let now = Date()
+        let campaign = Campaign(
+            id: "active", name: "Active", game: Game(id: "g", name: "Game"),
+            startDate: now.addingTimeInterval(-60), endDate: now.addingTimeInterval(3600),
+            drops: [Drop(id: "a", name: "Reward", requiredMinutes: 60)]
+        )
+        _ = await client.reconcilingCampaign(campaign)
+        await client.persistCampaignCachesIfNeeded()
+        let first = CampaignDetailsDiskCache.load(userLogin: login)
+        XCTAssertNotNil(first.rememberedCampaigns[campaign.id])
+        let changed = campaign.withDrops([Drop(id: "a", name: "Reward", requiredMinutes: 30)])
+        _ = await client.reconcilingCampaign(changed)
+        _ = await client.reconcilingCampaign(campaign)
+        await client.persistCampaignCachesIfNeeded()
+        XCTAssertEqual(CampaignDetailsDiskCache.load(userLogin: login).savedAt, first.savedAt)
+        _ = await client.reconcilingCampaign(changed)
+        await client.persistCampaignCachesIfNeeded()
+        XCTAssertEqual(CampaignDetailsDiskCache.load(userLogin: login).rememberedCampaigns[campaign.id]?.drops.first?.requiredMinutes, 30)
+    }
+
     /// The point of the whole change: a fresh client must answer from the restored file
     /// rather than the network. `NetworkGuard` fails the test if any request escapes, so a
     /// broken restore (or a key-format mismatch) shows up here as a network failure.

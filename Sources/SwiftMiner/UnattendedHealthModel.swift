@@ -43,9 +43,9 @@ final class UnattendedHealthModel: ObservableObject {
             snapshots = []
             return
         }
-        snapshots = await store.allSnapshots()
         await notificationService?.deliverPendingNotifications()
-        snapshots = await store.allSnapshots()
+        let latest = await store.allSnapshots()
+        if latest != snapshots { snapshots = latest }
     }
 
     func recordSystemIncident(

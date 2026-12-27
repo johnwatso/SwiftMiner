@@ -12,8 +12,8 @@ import Foundation
 /// Entries keep the expiry they were given in memory: nothing is resurrected past the
 /// lifetime it would otherwise have had, and expired entries are dropped on load. In
 /// particular the account link-state window is untouched, so linking or unlinking a game
-/// account is still picked up within `campaignLinkStateTTL` — a restart neither extends
-/// nor shortens that.
+/// account is still picked up within `campaignLinkStateTTL`. A deferred extension can
+/// cause an earlier refresh after relaunch, never a later one.
 ///
 /// Files are per account (keyed by Twitch login, which is what the cache keys embed) and
 /// contain campaign/drop state plus a boolean link flag, but no credentials or OAuth
@@ -24,12 +24,12 @@ enum CampaignDetailsDiskCache {
     static let maxApprovedChannelEntries = 600
     static let maxRememberedCampaignEntries = 600
 
-    struct DetailsEntry: Codable {
+    struct DetailsEntry: Codable, Equatable {
         let campaign: Campaign
         let expiresAt: Date
     }
 
-    struct LinkStateEntry: Codable {
+    struct LinkStateEntry: Codable, Equatable {
         let isAccountConnected: Bool
         let expiresAt: Date
     }
@@ -41,7 +41,7 @@ enum CampaignDetailsDiskCache {
     /// nothing to subscribe to — the campaign is visible and unmineable. Remembering the
     /// list across launches is what makes it recoverable at all: within a session there may
     /// simply never have been a fetch that carried it.
-    struct ApprovedChannelsEntry: Codable {
+    struct ApprovedChannelsEntry: Codable, Equatable {
         let channels: [Channel]
         /// The campaign's own end date: past it the list can never be useful again.
         let expiresAt: Date
@@ -51,7 +51,7 @@ enum CampaignDetailsDiskCache {
     /// deliberately invalidates account-specific details, but it must not erase the last
     /// complete drop definition or the last explicit restriction answer needed to repair
     /// the response that follows.
-    struct RememberedCampaignEntry: Codable {
+    struct RememberedCampaignEntry: Codable, Equatable {
         let drops: [Drop]
         let allowIsEnabled: Bool?
         let expiresAt: Date
@@ -60,6 +60,7 @@ enum CampaignDetailsDiskCache {
     }
 
     struct Contents {
+        let savedAt: Date
         let details: [String: DetailsEntry]
         let linkStates: [String: LinkStateEntry]
         let approvedChannels: [String: ApprovedChannelsEntry]
@@ -72,7 +73,31 @@ enum CampaignDetailsDiskCache {
                 && rememberedCampaigns.isEmpty
         }
 
+        // Reconciliation can temporarily change a definition and then restore it in
+        // the same pass. Compare the final snapshot before encoding megabytes of JSON.
+        // A later deadline alone can wait for the next checkpoint. A restart in the
+        // meantime merely refetches sooner. Never defer a shorter lifetime or new data.
+        func canReuse(for next: Contents) -> Bool {
+            guard approvedChannels == next.approvedChannels,
+                  rememberedCampaigns == next.rememberedCampaigns else { return false }
+            if details == next.details && linkStates == next.linkStates { return true }
+            let elapsed = next.savedAt.timeIntervalSince(savedAt)
+            guard (0..<(15 * 60)).contains(elapsed),
+                  details.count == next.details.count,
+                  linkStates.count == next.linkStates.count else { return false }
+            for (key, entry) in next.details {
+                guard let old = details[key], old.expiresAt <= entry.expiresAt,
+                      old.campaign == entry.campaign else { return false }
+            }
+            for (key, entry) in next.linkStates {
+                guard let old = linkStates[key], old.expiresAt <= entry.expiresAt,
+                      old.isAccountConnected == entry.isAccountConnected else { return false }
+            }
+            return true
+        }
+
         static let empty = Contents(
+            savedAt: .distantPast,
             details: [:],
             linkStates: [:],
             approvedChannels: [:],
@@ -88,6 +113,32 @@ enum CampaignDetailsDiskCache {
         let approvedChannels: [String: ApprovedChannelsEntry]?
         /// Absent in files written before refresh reconciliation was persisted.
         let rememberedCampaigns: [String: RememberedCampaignEntry]?
+    }
+
+    // Keep one atomic file per login. Large snapshots repeat the same channel
+    // lists and rewards many times. A versioned JSON wrapper lets older builds
+    // treat the file as a cache miss without leaving a second stale copy behind.
+    private struct CompressedEnvelope: Codable {
+        let lzfseV1: Data
+    }
+
+    private static func encode(_ envelope: Envelope) throws -> Data {
+        let encoder = JSONEncoder()
+        let plain = try encoder.encode(envelope)
+        guard plain.count >= 64 * 1024,
+              let compressed = try? (plain as NSData).compressed(using: .lzfse),
+              let wrapped = try? encoder.encode(CompressedEnvelope(lzfseV1: compressed as Data)),
+              wrapped.count < plain.count else { return plain }
+        return wrapped
+    }
+
+    private static func decode(_ data: Data) throws -> Envelope {
+        let decoder = JSONDecoder()
+        if let wrapped = try? decoder.decode(CompressedEnvelope.self, from: data) {
+            let plain = try (wrapped.lzfseV1 as NSData).decompressed(using: .lzfse)
+            return try decoder.decode(Envelope.self, from: plain as Data)
+        }
+        return try decoder.decode(Envelope.self, from: data)
     }
 
     /// Twitch logins are `[a-zA-Z0-9_]`, but the value reaches us from the API, so it is
@@ -109,22 +160,22 @@ enum CampaignDetailsDiskCache {
 
     private static func fileURL(userLogin: String) -> URL? {
         guard let name = sanitized(userLogin) else { return nil }
-        let directory = directoryURL()
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        return directory.appendingPathComponent("\(name).json")
+        return directoryURL().appendingPathComponent("\(name).json")
     }
 
+    @discardableResult
     static func save(
         details: [String: DetailsEntry],
         linkStates: [String: LinkStateEntry],
         approvedChannels: [String: ApprovedChannelsEntry] = [:],
         rememberedCampaigns: [String: RememberedCampaignEntry] = [:],
-        userLogin: String
-    ) {
-        guard let url = fileURL(userLogin: userLogin) else { return }
+        userLogin: String,
+        previous: Contents? = nil,
+        now: Date = Date()
+    ) -> Contents? {
+        guard let url = fileURL(userLogin: userLogin) else { return nil }
         // Expired entries are worthless to a future launch; drop them before writing so
         // the file cannot grow without bound across cycles.
-        let now = Date()
         let liveDetails = details.filter { $0.value.expiresAt > now }
         let liveLinkStates = linkStates.filter { $0.value.expiresAt > now }
         // Approved channels expire with the campaign rather than with its details window:
@@ -143,15 +194,20 @@ enum CampaignDetailsDiskCache {
                 .prefix(maxRememberedCampaignEntries)
                 .map { ($0.key, $0.value) }
         )
-        guard !liveDetails.isEmpty
-                || !liveLinkStates.isEmpty
-                || !liveApprovedChannels.isEmpty
-                || !liveRememberedCampaigns.isEmpty else {
-            try? FileManager.default.removeItem(at: url)
-            return
-        }
-
+        let next = Contents(
+            savedAt: now, details: liveDetails, linkStates: liveLinkStates,
+            approvedChannels: liveApprovedChannels, rememberedCampaigns: liveRememberedCampaigns
+        )
         do {
+            if next.isEmpty {
+                if FileManager.default.fileExists(atPath: url.path) {
+                    try FileManager.default.removeItem(at: url)
+                }
+                return .empty
+            }
+            if let previous, previous.canReuse(for: next), FileManager.default.fileExists(atPath: url.path) {
+                return previous
+            }
             let envelope = Envelope(
                 savedAt: now,
                 details: liveDetails,
@@ -159,17 +215,20 @@ enum CampaignDetailsDiskCache {
                 approvedChannels: liveApprovedChannels,
                 rememberedCampaigns: liveRememberedCampaigns
             )
-            let data = try JSONEncoder().encode(envelope)
+            let data = try encode(envelope)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try data.write(to: url, options: .atomic)
+            return next
         } catch {
             Logger.campaigns.error("[CampaignDetailsDiskCache] Save failed: \(error.localizedDescription)")
+            return nil
         }
     }
 
     static func load(userLogin: String) -> Contents {
         guard let url = fileURL(userLogin: userLogin),
               let data = try? Data(contentsOf: url),
-              let envelope = try? JSONDecoder().decode(Envelope.self, from: data) else {
+              let envelope = try? decode(data) else {
             return .empty
         }
 
@@ -185,6 +244,7 @@ enum CampaignDetailsDiskCache {
         let approvedChannels = (envelope.approvedChannels ?? [:]).filter { $0.value.expiresAt > now }
         let rememberedCampaigns = (envelope.rememberedCampaigns ?? [:]).filter { $0.value.expiresAt > now }
         return Contents(
+            savedAt: envelope.savedAt,
             details: details,
             linkStates: linkStates,
             approvedChannels: approvedChannels,

@@ -452,7 +452,6 @@ public actor MinerEngine {
     /// endpoint, a rejected topic — is visible within one reconcile cycle rather than never.
     static let defaultRealtimeEventsOutageGrace: TimeInterval = 10 * 60
     static let failoverCooldown: TimeInterval = 10 * 60
-    static let subscriptionWarningRepeatInterval: TimeInterval = 6 * 60 * 60
     static let noCandidateBackoffBaseInterval: UInt64 = 300 * 1_000_000_000
     // Reliability takes precedence over idle request reduction: a newly-started short campaign
     // must never wait 10–15 minutes to be discovered just because earlier scans were empty.
@@ -550,6 +549,7 @@ public actor MinerEngine {
     var showClaimNotifications: Bool = false
     var ignoredAccountLinkWarningGames: Set<String> = []
     var warnedUnlinkedPriorityGames: Set<String> = []
+    /// Campaign and paid reward IDs already reported, expiring when the campaign ends.
     var subscriptionWarningKeys: [String: Date] = [:]
     /// Internal/test drops already reported as skipped. Twitch leaves them claimable
     /// indefinitely, so reporting on every two-minute inventory check was pure noise.

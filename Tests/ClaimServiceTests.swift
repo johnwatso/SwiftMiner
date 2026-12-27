@@ -264,11 +264,42 @@ final class ClaimServiceTests: XCTestCase {
         let otherAccount = RepeatClaimGuard(fileURL: directory.appendingPathComponent("second.json"))
         XCTAssertFalse(otherAccount.isSuppressed("instance"))
 
+        XCTAssertTrue(suppressed.markReported("instance"))
+        suppressed = RepeatClaimGuard(fileURL: firstURL)
+        XCTAssertFalse(suppressed.markReported("instance"), "Restarting must not replay the warning")
+        suppressed.allowRetryAfterLinking("instance", accountConnected: nil)
+        XCTAssertTrue(suppressed.isSuppressed("instance"))
         suppressed.allowRetryAfterLinking("instance", accountConnected: false)
         XCTAssertTrue(suppressed.isSuppressed("instance"))
         suppressed.allowRetryAfterLinking("instance", accountConnected: true)
         XCTAssertFalse(suppressed.isSuppressed("instance"), "Linking repairs the reason for suppression")
         XCTAssertFalse(RepeatClaimGuard(fileURL: firstURL).isSuppressed("instance"))
+    }
+
+    func testLateLinkEvidenceReopensSuppressedClaimOnlyAfterLinking() {
+        var history = RepeatClaimGuard()
+        for _ in 0..<RepeatClaimGuard.maxAcceptedClaims {
+            history.recordAcceptedClaim("pending")
+        }
+        history.allowRetryAfterLinking("pending", accountConnected: nil)
+        history.allowRetryAfterLinking("pending", accountConnected: false)
+        XCTAssertTrue(history.isSuppressed("pending"))
+        history.allowRetryAfterLinking("pending", accountConnected: true)
+        XCTAssertFalse(history.isSuppressed("pending"))
+    }
+
+    func testMissingClaimLinkStateIsNotAnUnlinkedAccount() async {
+        let engine = MinerEngine(clientId: "test", tokenStore: InMemoryTokenStore())
+        let campaign = Campaign(
+            id: "c", name: "Campaign", game: Game(id: "g", name: "Game"),
+            startDate: Date().addingTimeInterval(-60), endDate: Date().addingTimeInterval(3600)
+        )
+        await engine._testSetClaimCampaign(campaign)
+        let unlinked = await engine.claimLinkState(for: "c")
+        XCTAssertEqual(unlinked, false)
+        await engine._testAwaitClaimLinkState("c")
+        let unknown = await engine.claimLinkState(for: "c")
+        XCTAssertNil(unknown)
     }
 
     func testPollingAndPubSubCannotClaimTheSameInstanceConcurrently() {
@@ -353,6 +384,8 @@ final class ClaimServiceTests: XCTestCase {
 
 
 extension MinerEngine {
+    func _testAwaitClaimLinkState(_ id: String) { campaignsAwaitingLinkState.insert(id) }
+
     func _testSetClaimCampaign(_ campaign: Campaign) { allCampaigns = [campaign] }
 
     func _testSyncClaimInventory(_ snapshot: InventorySnapshot) async {

@@ -89,19 +89,23 @@ extension MinerEngine {
         let priorityMatcher = PriorityGameMatcher(priorityGames)
         guard !priorityMatcher.rules.isEmpty else { return }
 
+        let excluded = Set(excludedGames.map(normalizedGameKey).filter { !$0.isEmpty })
         let now = Date()
+        subscriptionWarningKeys = subscriptionWarningKeys.filter { $0.value > now }
         for campaign in campaigns {
-            guard campaign.isTimeActive,
+            guard campaign.isTimeActive, campaign.status != .disabled,
                   !campaign.isLikelyInternalTestCampaign,
+                  !excluded.contains(normalizedGameKey(campaign.game.id)),
+                  !excluded.contains(normalizedGameKey(campaign.gameName)),
+                  enableBadgesEmotes || !campaign.forDisplay.hasOnlyBadgesOrEmotes,
                   priorityMatcher.matches(gameId: campaign.game.id, gameName: campaign.gameName) else { continue }
             let drops = campaign.forDisplay.subscriptionRequiredDrops
             guard !drops.isEmpty else { continue }
             let key = ([campaign.id] + drops.map(\.id).sorted()).joined(separator: "|")
-            if let lastWarnedAt = subscriptionWarningKeys[key],
-               now.timeIntervalSince(lastWarnedAt) < Self.subscriptionWarningRepeatInterval {
-                continue
-            }
-            subscriptionWarningKeys[key] = now
+            // A partial refresh can omit the campaign. Keep its history until the
+            // end date, and report a different set of paid rewards immediately.
+            let previousEnd = subscriptionWarningKeys.updateValue(campaign.endDate, forKey: key)
+            guard previousEnd == nil else { continue }
             let dropNames = drops.map(\.name).joined(separator: ", ")
             log("Subscription required: \(campaign.name) has drops that require purchasing Twitch subscriptions: \(dropNames). These drops are being skipped.")
         }

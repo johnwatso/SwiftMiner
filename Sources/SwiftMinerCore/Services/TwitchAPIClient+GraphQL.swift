@@ -219,6 +219,7 @@ extension TwitchAPIClient {
         hasLoadedPersistedCampaignCaches = true
 
         let contents = CampaignDetailsDiskCache.load(userLogin: userLogin)
+        persistedCampaignCaches = contents
         guard !contents.isEmpty else { return }
 
         for (key, entry) in contents.details where campaignDetailsByKey[key] == nil {
@@ -275,9 +276,7 @@ extension TwitchAPIClient {
     /// one per campaign, and an all-cache-hit cycle costs nothing.
     func persistCampaignCachesIfNeeded() {
         guard persistsCampaignCaches, campaignCachesNeedPersisting, !userLogin.isEmpty else { return }
-        campaignCachesNeedPersisting = false
-
-        CampaignDetailsDiskCache.save(
+        guard let persisted = CampaignDetailsDiskCache.save(
             details: campaignDetailsByKey.mapValues {
                 CampaignDetailsDiskCache.DetailsEntry(campaign: $0.campaign, expiresAt: $0.expiresAt)
             },
@@ -296,8 +295,11 @@ extension TwitchAPIClient {
                     channelWatchDrops: $0.channelWatchDrops
                 )
             },
-            userLogin: userLogin
-        )
+            userLogin: userLogin,
+            previous: persistedCampaignCaches
+        ) else { return } // Keep the dirty flag on a failed write.
+        persistedCampaignCaches = persisted
+        campaignCachesNeedPersisting = false
     }
 
     /// A successful claim changes the account-specific drop state held inside the claimed
@@ -709,10 +711,11 @@ extension TwitchAPIClient {
     /// answers are recorded — an empty list never overwrites a list we already have, which
     /// is what makes the remembered copy a floor rather than a mirror of the last response.
     private func remember(_ campaign: Campaign, update: CampaignFactUpdate) {
-        if !campaign.channels.isEmpty {
+        if !campaign.channels.isEmpty && campaign.allowIsEnabled != false {
             // A list we did not have before is exactly what a future launch needs, so make
             // sure the cycle writes it out rather than relying on some other change to.
-            if lastKnownApprovedChannels[campaign.id] != campaign.channels {
+            if lastKnownApprovedChannels[campaign.id] != campaign.channels
+                || lastKnownApprovedChannelExpiry[campaign.id] != campaign.endDate {
                 campaignCachesNeedPersisting = true
             }
             lastKnownApprovedChannels[campaign.id] = campaign.channels

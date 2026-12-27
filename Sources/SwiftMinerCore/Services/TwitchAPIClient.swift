@@ -206,6 +206,7 @@ public actor TwitchAPIClient {
     /// Set whenever a real fetch (or a shared-metadata reconstruction) adds something the
     /// persisted copy does not have yet, so an all-cache-hit cycle writes nothing.
     var campaignCachesNeedPersisting = false
+    var persistedCampaignCaches: CampaignDetailsDiskCache.Contents?
     var availableDropsByChannel: [String: AvailableDropsCacheEntry] = [:]
     var liveChannelsByLookup: [String: LiveChannelsCacheEntry] = [:]
     private var slugCandidatesByLookup: [String: SlugCandidatesCacheEntry] = [:]
@@ -398,6 +399,7 @@ public actor TwitchAPIClient {
         tvSubscriptionRewards.removeAll(keepingCapacity: true)
         campaignLinkStateByKey.removeAll(keepingCapacity: true)
         campaignCachesNeedPersisting = false
+        persistedCampaignCaches = nil
         self.userLogin = login
         hasLoadedPersistedCampaignCaches = false
     }
@@ -444,6 +446,9 @@ public actor TwitchAPIClient {
             self.transportMetricsCollector = nil
         } else {
             let config = URLSessionConfiguration.default
+            // This client owns the data lifetimes. Keep the HTTP response cache off
+            // disk without changing cookies, transport or injected test sessions.
+            config.urlCache = URLCache(memoryCapacity: 4 * 1024 * 1024, diskCapacity: 0)
             config.timeoutIntervalForRequest = 30
             config.timeoutIntervalForResource = 60
             let collector = TwitchHTTPTransportMetricsCollector()
