@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SwiftMiner 1.48.1 - Release Notes</title>
-  <meta name="description" content="SwiftMiner 1.48.1 searches every live stream before going idle, keeps Pending to the games you care about, and shows miners as finished when only a sub reward is left.">
+  <meta name="description" content="SwiftMiner 1.48.1 writes less to disk, finds streams it used to miss and keeps Pending focused on your games.">
   <link rel="canonical" href="https://swiftminer.app/release-notes/1.48.1.html">
   <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
@@ -26,14 +26,16 @@
 <body>
   <main>
     <h1>SwiftMiner 1.48.1</h1>
-    <p class="meta">Version 1.48.1 &middot; Build 2026122512 &middot; Updated 25 December 2026</p>
-    <p class="intro">SwiftMiner 1.48.1 searches every live stream before going idle, keeps Pending to the games you care about, and shows miners as finished when only a sub reward is left.</p>
+    <p class="meta">Version 1.48.1 &middot; Build 2026122715 &middot; Updated 27 December 2026</p>
+    <p class="intro">SwiftMiner 1.48.1 writes less to disk, finds streams it used to miss and keeps Pending focused on your games.</p>
 
     <section>
       <h2>🐝 Bug fixes</h2>
       <ul>
+        <li>SwiftMiner skips unchanged campaign saves and compresses large updates, reducing disk writes when miners run all day.</li>
         <li>SwiftMiner now checks every live stream Twitch lists for a game before deciding there’s nothing to watch. It used to stop after the first batch, so a restart could miss a stream it had just been earning on. Thanks to <a href="https://github.com/bisti">@bisti</a> for the detailed report in <a href="https://github.com/johnwatso/SwiftMiner/issues/14">issue #14</a>.</li>
         <li>If you change a setting while SwiftMiner is searching for a stream, it starts a new search straight away instead of waiting for the next one.</li>
+        <li>If Twitch accepts a claim without confirming it, restarting SwiftMiner no longer repeats the warning. SwiftMiner can retry once it sees the game account become linked.</li>
         <li>Pending no longer lists every subscription campaign on Twitch. It shows only games the miner has linked or prioritised, and leaves out games you’ve excluded.</li>
       </ul>
     </section>
@@ -41,8 +43,10 @@
     <section>
       <h2>🎁 Drops and Campaigns</h2>
       <ul>
-        <li>A miner that has claimed everything it can earn by watching now shows a green tick and counts as completed, with “Sub reward left” beside it. If you’ve muted that reminder, you’ll see only the tick. The pink card symbol now appears only when every reward in a campaign needs a subscription.</li>
-        <li>Pending leaves out badge and emote campaigns while mining them is turned off.</li>
+        <li>The Activity Log no longer repeats the same subscription warning every six hours.</li>
+        <li>A miner that has claimed everything it can earn by watching now shows a green tick and counts as completed, with “Sub reward left” beside it. If you’ve muted that reminder, you’ll see only the tick.</li>
+        <li>The pink card symbol now appears only when every reward in a campaign needs a subscription.</li>
+        <li>Pending leaves out badge and emote campaigns while mining them is turned off, and the setting now explains that it covers only games each miner has linked or prioritised.</li>
       </ul>
     </section>
 

@@ -15,7 +15,7 @@ extension NavigationModel {
             return
         }
         let newState = await swiftBotConnectionService.checkHealth()
-        self.swiftBotState = newState
+        if swiftBotState != newState { swiftBotState = newState }
         if newState == .connected {
             // Health and the user directory become ready independently while
             // SwiftBot launches. Refreshing identities on every connected

@@ -69,7 +69,7 @@ extension MinerEngine {
             log("Skipped auto-claim for internal/test drop event: \(event.dropId)")
             return
         }
-        repeatClaimGuard.allowRetryAfterLinking(event.dropInstanceId, accountConnected: campaign?.isAccountConnected)
+        repeatClaimGuard.allowRetryAfterLinking(event.dropInstanceId, accountConnected: campaign.flatMap { claimLinkState(for: $0.id) })
         let drop = campaign?.drops.first { $0.id == event.dropId }
         let progress = Progress(
             id: event.dropInstanceId, dropId: event.dropId,

@@ -846,7 +846,7 @@ struct IntegrationsSettingsView: View {
     @State private var showCustomNotificationSettings = false
     @State private var forceCustomNotificationPreset = false
 
-    private let defaultSwiftBotEndpoint = "http://localhost:38888"
+    private let defaultSwiftBotEndpoint = "http://127.0.0.1:38888"
 
     var body: some View {
         Form {

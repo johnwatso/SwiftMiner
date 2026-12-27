@@ -214,7 +214,7 @@ final class MinerAvatarTests: XCTestCase {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [MockURLProtocol.self]
         let session = URLSession(configuration: configuration)
-        let endpoint = "http://127.0.0.1:38888"
+        let endpoint = "http://localhost:38888"
         let expectedAvatar = "https://cdn.discordapp.com/avatars/123/avatar.png?size=96"
         var attempts = 0
 
@@ -252,6 +252,7 @@ final class MinerAvatarTests: XCTestCase {
         let recovered = await service.fetchDiscordUsers()
 
         XCTAssertEqual(attempts, 2)
+        XCTAssertEqual(MockURLProtocol.lastRequest?.url?.host, "127.0.0.1")
         XCTAssertEqual(MockURLProtocol.lastRequest?.url?.path, "/v1/users")
         XCTAssertEqual(recovered.count, 1)
         XCTAssertEqual(recovered.first?.id, "123")

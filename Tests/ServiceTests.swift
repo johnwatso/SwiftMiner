@@ -2772,6 +2772,28 @@ final class LiveChannelCampaignMergeTests: XCTestCase {
         XCTAssertEqual(open.first?.channels, [])
     }
 
+    func testPaidRewardWarningsSurvivePartialRefreshAndIgnoreExcludedGames() async {
+        let engine = MinerEngine(clientId: "test", tokenStore: InMemoryTokenStore())
+        let counter = Counter()
+        await engine.setLogMessageHandler { message in
+            if message.contains("Subscription required:") { _ = counter.next() }
+        }
+        await engine.updateMiningPreferences(priorityGames: ["WARDOGS"], excludedGames: ["743893402"])
+        await engine.warnForSubscriptionRequiredCampaigns(in: [channelCampaign])
+        XCTAssertEqual(counter.value, 0)
+        await engine.updateMiningPreferences(priorityGames: ["WARDOGS"], excludedGames: [])
+        let original = channelCampaign
+        await engine.warnForSubscriptionRequiredCampaigns(in: [original])
+        await engine.warnForSubscriptionRequiredCampaigns(in: [])
+        await engine.warnForSubscriptionRequiredCampaigns(in: [original])
+        XCTAssertEqual(counter.value, 1)
+        let warnings = await engine.subscriptionWarningKeys
+        XCTAssertEqual(warnings["wardogs|warlord"], original.endDate)
+        let added = drop("second", minutes: 0, subs: 1, type: .inGame)
+        await engine.warnForSubscriptionRequiredCampaigns(in: [original.withDrops(original.drops + [added])])
+        XCTAssertEqual(counter.value, 2)
+    }
+
     @MainActor
     func testAuditTVNativeSubscriptionReminder() async throws {
         let client = tvClient()
