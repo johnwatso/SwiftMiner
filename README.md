@@ -77,6 +77,12 @@ It also became a practical way to explore modern Swift, SwiftUI, and Swift Concu
 
 SwiftMiner is an Xcode project built primarily with Swift 6, SwiftUI, and macOS frameworks. Start with the [development guide](Documentation/DEVELOPMENT.md), [architecture overview](Documentation/ARCHITECTURE.md), and [engine architecture](Documentation/EngineArchitecture.md).
 
+## Contributing
+
+Have a fix for SwiftMiner? I’d love to see it in a [pull request](https://github.com/johnwatso/SwiftMiner/compare). Technical fixes are the top priority, especially improvements to the mining logic that selects channels, tracks progress, and claims Drops. A short description of what went wrong and how to reproduce it helps me review your fix.
+
+To keep SwiftMiner feeling familiar, I’m unlikely to merge interface changes unless they follow [Apple’s Human Interface Guidelines](https://developer.apple.com/design/human-interface-guidelines/) or fit SwiftMiner’s existing design language. If you’re unsure, feel free to [open an issue](https://github.com/johnwatso/SwiftMiner/issues/new) with a screenshot or mockup so we can talk it through before you start coding.
+
 ## Releases
 
 [GitHub Releases](https://github.com/johnwatso/SwiftMiner/releases) contain stable builds. The `main` branch may include unreleased or incomplete work.
